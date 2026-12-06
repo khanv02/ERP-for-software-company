@@ -1,0 +1,2 @@
+# Supabase local configuration (run `supabase init` or update project_id when linking)
+project_id = "erp-software-company"

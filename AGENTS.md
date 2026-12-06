@@ -1,0 +1,78 @@
+# AGENTS.md
+
+## 1. Project Context & Tech Stack
+**ERP for a software company** built as a **Connected Modular Monolith**, unifying HR, PM, Finance, and Admin on a single source of truth (**Supabase PostgreSQL**).
+
+- **Runtime & Package Manager:** Node.js `>=20.0.0` (dev: `v24.13.0`), `pnpm` workspaces (`>=9.0.0`).
+- **Frontend (`frontend/`):** Next.js `^15.2.0` (App Router), React `^19.0.0`, TypeScript `^5.8.2`, `@supabase/ssr` `^0.5.2`, `@supabase/supabase-js` `^2.49.1`, `lucide-react` `^1.88.0`.
+- **Backend (`backend/`):** Hono `^4.7.4` (`@hono/node-server` `^1.14.0`), TypeScript `^5.8.2`, `tsx` `^4.19.3`, `@supabase/supabase-js` `^2.49.1`, Zod `^3.24.2`.
+- **Shared (`shared/`):** `@erp/shared` package containing Zod `^3.24.2`, shared TypeScript types/DTOs, and constants.
+- **Database & Auth (`supabase/`):** Supabase (PostgreSQL + RLS + Auth JWT + Storage + Migrations).
+
+---
+
+## 2. Commands
+Run from repo root (`erp/`):
+```bash
+pnpm install        # Install dependencies across all workspaces
+pnpm dev            # Run frontend (:3000) and backend (:4000) in parallel
+pnpm dev:fe         # Run frontend only
+pnpm dev:be         # Run backend only
+pnpm build          # Build all packages
+pnpm typecheck      # Typecheck entire repo (tsc --noEmit)
+docker compose -f docker/docker-compose.yml up --build   # Run frontend + backend containers
+```
+*(Note: `test` and `lint` scripts are not configured yet — update this section when added to `package.json`).*
+
+---
+
+## 3. Architecture & Directory Map
+Dependency flow: `frontend` → `@erp/shared` ← `backend` → `supabase`.
+Frontend must **not** contain heavy business logic or secret keys; all business operations go through the Backend API (with Supabase JWT in `Authorization: Bearer <token>`).
+
+```text
+erp/
+├── docker/               # Docker setup (docker-compose.yml, frontend.Dockerfile, backend.Dockerfile)
+├── docs/figma/           # UI design references (kept outside src/)
+├── frontend/src/
+│   ├── app/              # Next.js App Router ((app)/{dashboard,admin,master-data,transactions,reports})
+│   ├── features/         # Colocated domain slices (UI, api.ts, local types per feature)
+│   ├── components/       # Shared UI reused across >= 2 features (layout/, ui/)
+│   └── lib/              # i18n.tsx, api-client.ts, supabase.ts (Auth & Storage only)
+├── backend/src/
+│   ├── main.ts           # Hono server entry point, CORS, route mounting
+│   ├── common/           # Shared backend utilities (auth middleware, error handler, supabase)
+│   └── modules/          # Domain modules added on demand (*.routes.ts + *.service.ts)
+├── shared/src/
+│   ├── index.ts          # Barrel export
+│   ├── constants.ts      # ROLES, APPROVAL_STATUSES
+│   └── contracts/        # Domain contracts: Zod schema + inferred z.infer type in one file
+└── supabase/
+    ├── migrations/       # SQL migrations (tables, RLS, triggers, pg_cron)
+    ├── seed.sql          # Dev seed data
+    └── config.toml       # Supabase config
+```
+
+---
+
+## 4. Code Style & Conventions
+- **Type-safety:** 100% TypeScript `strict: true`. Avoid `any`; use `unknown` + Zod parsing or types from `@erp/shared`.
+- **Naming:**
+  - Files/folders: `kebab-case` (e.g., `leave-request.service.ts`). React components: `PascalCase` exports inside `kebab-case` files.
+  - Database SQL: `snake_case` with plural table names (`profiles`, `leave_requests`, `timesheets`).
+- **Validation & Contracts:** Define Zod schemas and inferred DTOs in `shared/src/` and import from `@erp/shared` in both `frontend` and `backend`. Never duplicate schemas.
+- **State & Data Fetching:** Prefer React Server Components for list/static views; colocate feature API calls in `frontend/src/features/<domain>/api.ts` using `lib/api-client.ts`.
+- **Error Handling:** Backend returns standardized JSON errors via middleware in `backend/src/common/`; never swallow errors (`empty catch`).
+- **Prefer:** `zod`, `@erp/shared`, Supabase Auth & RLS.
+- **Documentation:** Write all documentation (docs, specs, code comments, etc.) in **English** to save tokens and optimize agent comprehension, except `README.md`.
+- **Avoid:** Calling `SUPABASE_SERVICE_ROLE_KEY` in `frontend/`; adding heavy ORMs or extra state libraries unless strictly needed.
+
+---
+
+## 5. Boundaries (Do's & Don'ts)
+- **DO NOT** edit SQL files in `supabase/migrations/` that have already been applied; always create a new migration file for schema changes.
+- **DO NOT** manually edit `pnpm-lock.yaml`, commit `.env` / `.env.local`, or hardcode API keys/JWT secrets.
+- **DO NOT** bypass Supabase JWT verification, backend role guards, or disable RLS in `supabase/` for convenience.
+- **DO NOT** allow editing/deleting records in `locked` status (locked timesheets/leaves for payroll or invoicing).
+- **DO NOT** automatically run the test suite after code edits; only run tests when explicitly requested by the user (prefer `pnpm typecheck` for quick checks).
+- **KEEP IT MINIMAL:** Avoid premature infrastructure (Redis, queues, microservices) until scale-out is explicitly required.

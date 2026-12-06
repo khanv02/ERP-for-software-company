@@ -1,0 +1,14 @@
+node_modules
+.next
+dist
+out
+build
+.git
+.agents
+.env*
+!.env.example
+*.pem
+*.key
+docs
+*.log
+supabase/.temp

@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Environment & Secrets
+.env*
+!.env.example
+*.pem
+*.key
+
+# Build outputs
+.next/
+dist/
+out/
+build/
+
+# Logs & OS
+*.log
+.DS_Store
+Thumbs.db
+
+# Supabase local
+supabase/.temp/

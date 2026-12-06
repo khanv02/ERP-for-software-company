@@ -1,0 +1,1 @@
+-- Seed data for development (departments, sample roles, etc.)
