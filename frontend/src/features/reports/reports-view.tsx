@@ -1,0 +1,91 @@
+'use client';
+
+import { useState } from 'react';
+import { Download } from 'lucide-react';
+import { Pagination } from '@/components/ui/pagination';
+import styles from '@/components/ui/data-page.module.css';
+import { formatCurrencyAmount } from '@/features/dashboard/mock-data';
+import { useLanguage } from '@/lib/i18n';
+
+const REPORTS = [
+  { id: 1, nameEn: 'Profit & Loss Statement', nameVi: 'Báo cáo Kết quả kinh doanh (P&L)', period: 'Q4 2026', scopeEn: 'Company-wide', scopeVi: 'Toàn công ty', totalUsd: 47700, status: 'ready' as const },
+  { id: 2, nameEn: 'Monthly Cash Flow', nameVi: 'Báo cáo Lưu chuyển tiền tệ', period: 'Dec 2026', scopeEn: 'Finance', scopeVi: 'Tài chính', totalUsd: 18450, status: 'ready' as const },
+  { id: 3, nameEn: 'Project Margin & Utilization', nameVi: 'Biên lợi nhuận & Hiệu suất dự án', period: 'Dec 2026', scopeEn: 'Delivery', scopeVi: 'Dự án', totalUsd: 31200, status: 'ready' as const },
+  { id: 4, nameEn: 'Payroll & Overtime Summary', nameVi: 'Tổng hợp Bảng lương & OT', period: 'Dec 2026', scopeEn: 'People & HR', scopeVi: 'Nhân sự', totalUsd: 24800, status: 'draft' as const },
+];
+
+export function ReportsView() {
+  const { locale, t } = useLanguage();
+  const [page, setPage] = useState(1);
+
+  return (
+    <div className={styles.page}>
+      <div className={styles.kpiGrid}>
+        <article className={`${styles.kpiCard} ${styles.kpiLavender}`}>
+          <p className={styles.kpiLabel}>{t.reportsPage.revenue}</p>
+          <p className={styles.kpiValue}>{formatCurrencyAmount(112000, 'USD', true)}</p>
+        </article>
+        <article className={`${styles.kpiCard} ${styles.kpiLight}`}>
+          <p className={styles.kpiLabel}>{t.reportsPage.operatingCost}</p>
+          <p className={styles.kpiValue}>{formatCurrencyAmount(64300, 'USD', true)}</p>
+        </article>
+        <article className={`${styles.kpiCard} ${styles.kpiPink}`}>
+          <p className={styles.kpiLabel}>{t.reportsPage.netProfit}</p>
+          <p className={styles.kpiValue}>{formatCurrencyAmount(47700, 'USD', true)}</p>
+        </article>
+      </div>
+
+      <section className={styles.card} aria-labelledby="reports-title">
+        <div className={styles.header}>
+          <div>
+            <h2 id="reports-title" className={styles.title}>
+              {t.reportsPage.title}
+            </h2>
+            <p className={styles.subtitle}>{t.reportsPage.subtitle}</p>
+          </div>
+          <button type="button" className={styles.primaryBtn}>
+            <Download size={15} aria-hidden />
+            {t.common.downloadCsv}
+          </button>
+        </div>
+
+        <div className={styles.tableWrap}>
+          <table className={styles.table}>
+            <thead>
+              <tr>
+                <th>{t.reportsPage.reportName}</th>
+                <th>{t.reportsPage.period}</th>
+                <th>{t.reportsPage.department}</th>
+                <th className={styles.alignRight}>{t.reportsPage.total}</th>
+                <th>{t.reportsPage.status}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {REPORTS.map((r) => (
+                <tr key={r.id}>
+                  <td className={styles.strong}>
+                    {locale === 'vi' ? r.nameVi : r.nameEn}
+                  </td>
+                  <td className={styles.tabular}>{r.period}</td>
+                  <td>{locale === 'vi' ? r.scopeVi : r.scopeEn}</td>
+                  <td className={`${styles.alignRight} ${styles.tabular}`}>
+                    {formatCurrencyAmount(r.totalUsd, 'USD', true)}
+                  </td>
+                  <td>
+                    <span
+                      className={`${styles.badge} ${r.status === 'ready' ? styles.badgeGreen : styles.badgeMuted}`}
+                    >
+                      {r.status === 'ready' ? t.reportsPage.ready : t.reportsPage.draft}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <Pagination page={page} totalPages={6} onChange={setPage} />
+      </section>
+    </div>
+  );
+}
