@@ -8,6 +8,10 @@ export const ROLES = [
 
 export type UserRole = (typeof ROLES)[number];
 
+export function isUserRole(value: unknown): value is UserRole {
+  return typeof value === 'string' && (ROLES as readonly string[]).includes(value);
+}
+
 export const APPROVAL_STATUSES = [
   'draft',
   'submitted',
@@ -53,3 +57,15 @@ export const ROLE_ROUTES: Record<UserRole, readonly AppRoute[]> = {
   pm: ['/dashboard', '/projects', '/reports', '/my-workspace'],
   employee: ['/my-workspace'],
 };
+
+export function getDefaultRoute(role: UserRole): AppRoute {
+  return role === 'employee' ? '/my-workspace' : '/dashboard';
+}
+
+/** `/` is the role landing page; every other path must be listed in ROLE_ROUTES (V2). */
+export function canAccessRoute(role: UserRole, pathname: string): boolean {
+  if (pathname === '/') return role !== 'employee';
+  return ROLE_ROUTES[role].some(
+    (route) => pathname === route || pathname.startsWith(`${route}/`),
+  );
+}

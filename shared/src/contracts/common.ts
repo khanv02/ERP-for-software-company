@@ -1,0 +1,50 @@
+import { z } from 'zod';
+
+/** Entity id (UUID in Supabase). */
+export const idSchema = z.string().uuid();
+
+/** Calendar date `YYYY-MM-DD` (no time zone). */
+export const isoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD');
+
+/** Timestamp ISO-8601 string. */
+export const timestampSchema = z.string().datetime({ offset: true });
+
+/** Money in base currency USD, max 2 decimals (V8). */
+export const usdSchema = z
+  .number()
+  .finite()
+  .nonnegative()
+  .refine((n) => Math.round(n * 100) === n * 100, 'Max 2 decimal places');
+
+/** Keyset pagination query (V9): cursor encodes `(created_at, id)`. */
+export const cursorQuerySchema = z.object({
+  cursor: z.string().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+export type CursorQuery = z.infer<typeof cursorQuerySchema>;
+
+export const pageMetaSchema = z.object({
+  nextCursor: z.string().nullable(),
+  limit: z.number().int(),
+});
+export type PageMeta = z.infer<typeof pageMetaSchema>;
+
+/** Success envelope for list endpoints: `{ data: T[], meta }`. */
+export function paginatedSchema<T extends z.ZodTypeAny>(item: T) {
+  return z.object({ data: z.array(item), meta: pageMetaSchema });
+}
+
+export interface Paginated<T> {
+  data: T[];
+  meta: PageMeta;
+}
+
+/** Error envelope returned by backend error middleware. */
+export const apiErrorSchema = z.object({
+  error: z.object({
+    code: z.string(),
+    message: z.string(),
+    details: z.unknown().optional(),
+  }),
+});
+export type ApiError = z.infer<typeof apiErrorSchema>;
