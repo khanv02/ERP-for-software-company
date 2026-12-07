@@ -4,8 +4,9 @@ import { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { Pagination } from '@/components/ui/pagination';
 import styles from '@/components/ui/data-page.module.css';
-import { formatCurrencyAmount } from '@/features/dashboard/mock-data';
+import { formatCurrencyAmount } from '@/lib/currency';
 import { useLanguage } from '@/lib/i18n';
+import { paginate } from '@/lib/paginate';
 
 const ACCOUNTS = [
   { code: '1110', nameEn: 'Cash & Bank', nameVi: 'Tiền mặt & Ngân hàng', catEn: 'Asset', catVi: 'Tài sản', balanceUsd: 68450 },
@@ -45,11 +46,10 @@ export function MasterDataView() {
     });
   }, [locale, query, rows]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const currentPage = Math.min(page, totalPages);
-  const paginated = filtered.slice(
-    (currentPage - 1) * PAGE_SIZE,
-    currentPage * PAGE_SIZE,
+  const { items: paginated, page: currentPage, totalPages } = paginate(
+    filtered,
+    page,
+    PAGE_SIZE,
   );
 
   return (

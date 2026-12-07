@@ -13,9 +13,10 @@ import {
   Upload,
 } from 'lucide-react';
 import { Pagination } from '@/components/ui/pagination';
-import { formatCurrencyAmount } from '@/features/dashboard/mock-data';
 import { downloadCsv } from '@/lib/csv';
+import { formatCurrencyAmount } from '@/lib/currency';
 import { useLanguage } from '@/lib/i18n';
+import { paginate } from '@/lib/paginate';
 import { corporateCard, invoiceList, journalEntries } from './mock-data';
 import styles from './transactions.module.css';
 
@@ -52,19 +53,18 @@ export function TransactionsView() {
     });
   }, [locale, query]);
 
-  const journalTotalPages = Math.max(1, Math.ceil(filteredEntries.length / PAGE_SIZE));
-  const currentJournalPage = Math.min(journalPage, journalTotalPages);
-  const paginatedEntries = filteredEntries.slice(
-    (currentJournalPage - 1) * PAGE_SIZE,
-    currentJournalPage * PAGE_SIZE,
-  );
+  const {
+    items: paginatedEntries,
+    page: currentJournalPage,
+    totalPages: journalTotalPages,
+    offset: journalOffset,
+  } = paginate(filteredEntries, journalPage, PAGE_SIZE);
 
-  const invoiceTotalPages = Math.max(1, Math.ceil(invoiceList.length / PAGE_SIZE));
-  const currentInvoicePage = Math.min(invoicePage, invoiceTotalPages);
-  const paginatedInvoices = invoiceList.slice(
-    (currentInvoicePage - 1) * PAGE_SIZE,
-    currentInvoicePage * PAGE_SIZE,
-  );
+  const {
+    items: paginatedInvoices,
+    page: currentInvoicePage,
+    totalPages: invoiceTotalPages,
+  } = paginate(invoiceList, invoicePage, PAGE_SIZE);
 
   const limitPercent = Math.min(
     100,
@@ -202,7 +202,7 @@ export function TransactionsView() {
                 </tr>
               ) : (
                 paginatedEntries.map((entry, idx) => {
-                  const rowNum = (currentJournalPage - 1) * PAGE_SIZE + idx + 1;
+                  const rowNum = journalOffset + idx + 1;
                   const isOpen = expandedId === entry.id;
                   const desc =
                     locale === 'vi' ? entry.descriptionVi : entry.descriptionEn;

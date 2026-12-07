@@ -3,19 +3,14 @@
 import { useRef, useState } from 'react';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
+import { formatCurrencyAmount, type CurrencyCode } from '@/lib/currency';
 import { useLanguage } from '@/lib/i18n';
 import { useRole } from '@/lib/role-context';
 import { CurrencySelector } from './currency-selector';
 import { DateRangeCalendar } from './date-range-calendar';
 import { DistributionChart } from './distribution-chart';
 import { HrDashboardView, PmDashboardView } from './role-dashboard-views';
-import {
-  categoryShares,
-  formatCurrencyAmount,
-  transactions,
-  walletSummary,
-  type CurrencyCode,
-} from './mock-data';
+import { categoryShares, transactions, walletSummary } from './mock-data';
 import styles from './dashboard.module.css';
 
 gsap.registerPlugin(useGSAP);

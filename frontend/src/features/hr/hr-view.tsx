@@ -12,8 +12,9 @@ import { KpiGrid } from '@/components/ui/kpi-grid';
 import { Pagination } from '@/components/ui/pagination';
 import { approvalStatusTone } from '@/components/ui/status-badge';
 import styles from '@/components/ui/data-page.module.css';
-import { formatCurrencyAmount } from '@/features/dashboard/mock-data';
+import { formatCurrencyAmount } from '@/lib/currency';
 import { useLanguage } from '@/lib/i18n';
+import { paginate } from '@/lib/paginate';
 import {
   INITIAL_LEAVE_REQUESTS,
   INITIAL_PAYROLL_PERIODS,
@@ -61,24 +62,19 @@ export function HrView() {
     );
   }, [profiles, query]);
 
-  const activeTotal =
+  const leaveSlice = paginate(filteredLeaves, page, PAGE_SIZE);
+  const profileSlice = paginate(filteredProfiles, page, PAGE_SIZE);
+  const activeSlice =
     tab === 'leaves'
-      ? filteredLeaves.length
+      ? leaveSlice
       : tab === 'employees'
-        ? filteredProfiles.length
-        : periods.length;
+        ? profileSlice
+        : paginate(periods, page, PAGE_SIZE);
 
-  const totalPages = Math.max(1, Math.ceil(activeTotal / PAGE_SIZE));
-  const currentPage = Math.min(page, totalPages);
-
-  const paginatedLeaves = filteredLeaves.slice(
-    (currentPage - 1) * PAGE_SIZE,
-    currentPage * PAGE_SIZE,
-  );
-  const paginatedProfiles = filteredProfiles.slice(
-    (currentPage - 1) * PAGE_SIZE,
-    currentPage * PAGE_SIZE,
-  );
+  const totalPages = activeSlice.totalPages;
+  const currentPage = activeSlice.page;
+  const paginatedLeaves = leaveSlice.items;
+  const paginatedProfiles = profileSlice.items;
 
   const handleLeaveDecision = (leave: LeaveRequest, decision: 'approved' | 'rejected') => {
     setErrorMsg(null);

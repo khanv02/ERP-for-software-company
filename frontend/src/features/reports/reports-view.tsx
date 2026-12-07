@@ -5,9 +5,10 @@ import { Download } from 'lucide-react';
 import { KpiGrid } from '@/components/ui/kpi-grid';
 import { Pagination } from '@/components/ui/pagination';
 import styles from '@/components/ui/data-page.module.css';
-import { formatCurrencyAmount } from '@/features/dashboard/mock-data';
 import { downloadCsv } from '@/lib/csv';
+import { formatCurrencyAmount } from '@/lib/currency';
 import { useLanguage } from '@/lib/i18n';
+import { paginate } from '@/lib/paginate';
 import { ReportsCharts } from './reports-charts';
 
 const REPORTS = [
@@ -26,11 +27,10 @@ export function ReportsView() {
   const { locale, t } = useLanguage();
   const [page, setPage] = useState(1);
 
-  const totalPages = Math.max(1, Math.ceil(REPORTS.length / PAGE_SIZE));
-  const currentPage = Math.min(page, totalPages);
-  const paginated = REPORTS.slice(
-    (currentPage - 1) * PAGE_SIZE,
-    currentPage * PAGE_SIZE,
+  const { items: paginated, page: currentPage, totalPages } = paginate(
+    REPORTS,
+    page,
+    PAGE_SIZE,
   );
 
   return (

@@ -6,6 +6,7 @@ import { ROLES, inviteUserSchema, type UserRole } from '@erp/shared';
 import { Pagination } from '@/components/ui/pagination';
 import styles from '@/components/ui/data-page.module.css';
 import { useLanguage } from '@/lib/i18n';
+import { paginate } from '@/lib/paginate';
 
 interface MockUser {
   id: number;
@@ -65,11 +66,10 @@ export function AdminView() {
     );
   }, [query, users]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const currentPage = Math.min(page, totalPages);
-  const paginated = filtered.slice(
-    (currentPage - 1) * PAGE_SIZE,
-    currentPage * PAGE_SIZE,
+  const { items: paginated, page: currentPage, totalPages } = paginate(
+    filtered,
+    page,
+    PAGE_SIZE,
   );
 
   const handleInviteUser = (e: FormEvent) => {
