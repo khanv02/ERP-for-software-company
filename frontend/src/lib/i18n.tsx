@@ -148,6 +148,15 @@ export const TRANSLATIONS = {
       status: 'Status',
       ready: 'Ready',
       draft: 'Draft',
+      revenueVsCost: 'Revenue vs Operating Cost (H2 2026)',
+      costBreakdown: 'Cost Breakdown',
+      netMargin: 'Net Margin',
+      costBuckets: {
+        engineering: 'Engineering',
+        cloud: 'Cloud & SaaS',
+        operations: 'Operations',
+        designQa: 'Design & QA',
+      },
     },
     loginPage: {
       title: 'Sign In',
@@ -401,6 +410,15 @@ export const TRANSLATIONS = {
       status: 'Trạng thái',
       ready: 'Sẵn sàng',
       draft: 'Bản nháp',
+      revenueVsCost: 'Doanh thu & Chi phí (6 tháng cuối 2026)',
+      costBreakdown: 'Cơ cấu chi phí',
+      netMargin: 'Biên lợi nhuận',
+      costBuckets: {
+        engineering: 'Kỹ thuật',
+        cloud: 'Cloud & SaaS',
+        operations: 'Vận hành',
+        designQa: 'Thiết kế & QA',
+      },
     },
     loginPage: {
       title: 'Đăng nhập',

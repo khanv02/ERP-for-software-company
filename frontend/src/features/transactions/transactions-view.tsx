@@ -1,6 +1,8 @@
 'use client';
 
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useMemo, useRef, useState } from 'react';
+import gsap from 'gsap';
+import { useGSAP } from '@gsap/react';
 import {
   ArrowUpDown,
   Download,
@@ -19,8 +21,11 @@ import styles from './transactions.module.css';
 
 const PAGE_SIZE = 5;
 
+gsap.registerPlugin(useGSAP);
+
 export function TransactionsView() {
   const { locale, t } = useLanguage();
+  const paymentRef = useRef<HTMLElement>(null);
   const [query, setQuery] = useState('');
   const [expandedId, setExpandedId] = useState<number | null>(1);
   const [journalPage, setJournalPage] = useState(1);
@@ -64,6 +69,30 @@ export function TransactionsView() {
   const limitPercent = Math.min(
     100,
     Math.round((corporateCard.monthlyUsedUsd / corporateCard.monthlyLimitUsd) * 100),
+  );
+
+  useGSAP(
+    () => {
+      const mm = gsap.matchMedia();
+      mm.add('(prefers-reduced-motion: no-preference)', () => {
+        gsap.from('.corp-card', {
+          scale: 0.96,
+          opacity: 0,
+          duration: 0.45,
+          ease: 'power2.out',
+          clearProps: 'transform,opacity',
+        });
+        gsap.from('.limit-bar-fill', {
+          scaleX: 0,
+          duration: 0.7,
+          delay: 0.15,
+          ease: 'power2.out',
+          transformOrigin: 'left center',
+          clearProps: 'transform',
+        });
+      });
+    },
+    { scope: paymentRef },
   );
 
   return (
@@ -315,14 +344,14 @@ export function TransactionsView() {
           )}
         </section>
 
-        <section className={styles.card} aria-labelledby="payments-title">
+        <section ref={paymentRef} className={styles.card} aria-labelledby="payments-title">
           <h2 id="payments-title" className={styles.cardTitle}>
             {t.transactionsPage.paymentsExpenses}
           </h2>
 
           <div className={styles.paymentBody}>
             <div
-              className={`${styles.virtualCard} ${cardDisabled ? styles.virtualCardDisabled : ''}`}
+              className={`corp-card ${styles.virtualCard} ${cardDisabled ? styles.virtualCardDisabled : ''}`}
             >
               <div className={styles.cardTop}>
                 <span className={styles.cardBrand}>{corporateCard.brand}</span>
@@ -395,7 +424,7 @@ export function TransactionsView() {
           <div className={styles.limitWrap}>
             <div className={styles.limitTrack}>
               <div
-                className={styles.limitFill}
+                className={`limit-bar-fill ${styles.limitFill}`}
                 style={{ width: `${limitPercent}%` }}
               />
             </div>
