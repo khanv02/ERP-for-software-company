@@ -1,14 +1,17 @@
 'use client';
 
 import { Bell, Mail, Search } from 'lucide-react';
+import { ROLES, type UserRole } from '@erp/shared';
 import { useLanguage, type Locale } from '@/lib/i18n';
+import { ROLE_PROFILES, useRole } from '@/lib/role-context';
 import styles from './app-shell.module.css';
 
 const LOCALES: Locale[] = ['vi', 'en'];
 
-// TODO: replace hardcoded company/user info with session data once auth module is implemented
+// TODO: replace dev role switcher with Supabase Auth session in SPEC.md T4/T15
 export function Topbar() {
   const { locale, setLocale, t } = useLanguage();
+  const { role, setRole, profile } = useRole();
 
   return (
     <header className={styles.topbar}>
@@ -56,11 +59,24 @@ export function Topbar() {
 
         <div className={styles.user}>
           <span className={styles.avatar} aria-hidden>
-            A
+            {profile.initial}
           </span>
           <div className={styles.userMeta}>
-            <p className={styles.userName}>Andrew</p>
-            <p className={styles.userRole}>{t.topbar.role}</p>
+            <p className={styles.userName}>{profile.name}</p>
+            <select
+              className={styles.roleSelect}
+              value={role}
+              onChange={(e) => setRole(e.target.value as UserRole)}
+              aria-label="Switch dev role"
+            >
+              {ROLES.map((item) => (
+                <option key={item} value={item}>
+                  {locale === 'vi'
+                    ? ROLE_PROFILES[item].labelVi
+                    : ROLE_PROFILES[item].labelEn}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
       </div>

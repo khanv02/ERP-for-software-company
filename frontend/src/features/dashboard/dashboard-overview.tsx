@@ -63,9 +63,13 @@ export function DashboardOverview() {
         <div className={styles.walletTiles}>
           {walletSummary.map((item) => (
             <article key={item.key} className={`${styles.tile} ${toneClass[item.tone]}`}>
-              <p className={styles.tileLabel}>{t.dashboard[item.key]}</p>
-              <p className={styles.tileCurrency}>{currency}</p>
-              <p className={styles.tileAmount}>
+              <div className={styles.tileHeader}>
+                <p className={styles.tileLabel}>{t.dashboard[item.key]}</p>
+                <span className={styles.tileCurrency}>{currency}</span>
+              </div>
+              <p
+                className={`${styles.tileAmount} ${currency === 'VND' ? styles.tileAmountCompact : ''}`}
+              >
                 {formatCurrencyAmount(item.amountUsd, currency, true)}
               </p>
             </article>

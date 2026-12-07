@@ -7,13 +7,18 @@ import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import {
   Banknote,
+  Briefcase,
   Files,
+  FolderKanban,
   LayoutGrid,
   LogOut,
   Settings,
+  UserCircle,
   Users,
 } from 'lucide-react';
+import { type AppRoute } from '@erp/shared';
 import { useLanguage } from '@/lib/i18n';
+import { useRole } from '@/lib/role-context';
 import styles from './app-shell.module.css';
 
 gsap.registerPlugin(useGSAP);
@@ -21,18 +26,25 @@ gsap.registerPlugin(useGSAP);
 export function Sidebar() {
   const pathname = usePathname();
   const { t } = useLanguage();
+  const { allowedRoutes, defaultRoute, role } = useRole();
   const sidebarRef = useRef<HTMLElement>(null);
   const indicatorRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<(HTMLLIElement | null)[]>([]);
   const prevIndexRef = useRef<number | null>(null);
 
-  const navItems = [
+  const allNavItems: { href: AppRoute; label: string; icon: typeof LayoutGrid }[] = [
     { href: '/dashboard', label: t.nav.dashboard, icon: LayoutGrid },
     { href: '/admin', label: t.nav.admin, icon: Users },
     { href: '/master-data', label: t.nav.masterData, icon: Files },
+    { href: '/hr', label: t.nav.hr, icon: Briefcase },
+    { href: '/projects', label: t.nav.projects, icon: FolderKanban },
     { href: '/transactions', label: t.nav.transactions, icon: Banknote },
     { href: '/reports', label: t.nav.reports, icon: Settings },
+    { href: '/my-workspace', label: t.nav.myWorkspace, icon: UserCircle },
   ];
+
+  const navItems = allNavItems.filter((item) => allowedRoutes.includes(item.href));
+  itemRefs.current.length = navItems.length;
 
   const activeIndex = navItems.findIndex(
     ({ href }) => pathname === href || pathname.startsWith(`${href}/`),
@@ -119,7 +131,7 @@ export function Sidebar() {
         });
       }
     },
-    { scope: sidebarRef, dependencies: [activeIndex] },
+    { scope: sidebarRef, dependencies: [activeIndex, role] },
   );
 
   const handleLogoEnter = contextSafe(() => {
@@ -171,7 +183,7 @@ export function Sidebar() {
   return (
     <aside ref={sidebarRef} className={styles.sidebar}>
       <Link
-        href="/"
+        href={defaultRoute}
         className={styles.brand}
         aria-label={t.nav.homeAria}
         onMouseEnter={handleLogoEnter}

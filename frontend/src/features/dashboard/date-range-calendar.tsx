@@ -1,19 +1,23 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useLanguage } from '@/lib/i18n';
 import styles from './dashboard.module.css';
 
 type Range = { start: Date | null; end: Date | null };
 
+const DEFAULT_VIEW = { year: 2026, month: 11 };
+
 export function DateRangeCalendar() {
   const { t } = useLanguage();
-  const [view, setView] = useState(() => {
-    const now = new Date();
-    return { year: now.getFullYear(), month: now.getMonth() };
-  });
+  const [view, setView] = useState(DEFAULT_VIEW);
   const [range, setRange] = useState<Range>({ start: null, end: null });
+
+  useEffect(() => {
+    const now = new Date();
+    setView({ year: now.getFullYear(), month: now.getMonth() });
+  }, []);
 
   const shiftMonth = (delta: number) =>
     setView(({ year, month }) => {

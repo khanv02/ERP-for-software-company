@@ -16,6 +16,8 @@ import { useLanguage } from '@/lib/i18n';
 import { corporateCard, invoiceList, journalEntries } from './mock-data';
 import styles from './transactions.module.css';
 
+const PAGE_SIZE = 5;
+
 export function TransactionsView() {
   const { locale, t } = useLanguage();
   const [query, setQuery] = useState('');
@@ -43,6 +45,20 @@ export function TransactionsView() {
       );
     });
   }, [locale, query]);
+
+  const journalTotalPages = Math.max(1, Math.ceil(filteredEntries.length / PAGE_SIZE));
+  const currentJournalPage = Math.min(journalPage, journalTotalPages);
+  const paginatedEntries = filteredEntries.slice(
+    (currentJournalPage - 1) * PAGE_SIZE,
+    currentJournalPage * PAGE_SIZE,
+  );
+
+  const invoiceTotalPages = Math.max(1, Math.ceil(invoiceList.length / PAGE_SIZE));
+  const currentInvoicePage = Math.min(invoicePage, invoiceTotalPages);
+  const paginatedInvoices = invoiceList.slice(
+    (currentInvoicePage - 1) * PAGE_SIZE,
+    currentInvoicePage * PAGE_SIZE,
+  );
 
   const limitPercent = Math.min(
     100,
@@ -79,7 +95,10 @@ export function TransactionsView() {
               <input
                 type="search"
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setJournalPage(1);
+                }}
                 placeholder={t.common.searchPlaceholder}
               />
               <Search size={15} aria-hidden />
@@ -130,21 +149,22 @@ export function TransactionsView() {
               </tr>
             </thead>
             <tbody>
-              {filteredEntries.length === 0 ? (
+              {paginatedEntries.length === 0 ? (
                 <tr>
                   <td colSpan={7} className={styles.empty}>
                     {t.common.noResults}
                   </td>
                 </tr>
               ) : (
-                filteredEntries.map((entry, idx) => {
+                paginatedEntries.map((entry, idx) => {
+                  const rowNum = (currentJournalPage - 1) * PAGE_SIZE + idx + 1;
                   const isOpen = expandedId === entry.id;
                   const desc =
                     locale === 'vi' ? entry.descriptionVi : entry.descriptionEn;
                   return (
                     <Fragment key={entry.id}>
                       <tr className={styles.entryRow}>
-                        <td className={styles.tabular}>{idx + 1}.</td>
+                        <td className={styles.tabular}>{rowNum}.</td>
                         <td className={styles.tabular}>
                           {dateFormat.format(new Date(entry.date))}
                         </td>
@@ -230,7 +250,13 @@ export function TransactionsView() {
           </table>
         </div>
 
-        <Pagination page={journalPage} totalPages={32} onChange={setJournalPage} />
+        {journalTotalPages > 1 && (
+          <Pagination
+            page={currentJournalPage}
+            totalPages={journalTotalPages}
+            onChange={setJournalPage}
+          />
+        )}
       </section>
 
       <div className={styles.bottomGrid}>
@@ -248,7 +274,7 @@ export function TransactionsView() {
               </tr>
             </thead>
             <tbody>
-              {invoiceList.map((inv) => (
+              {paginatedInvoices.map((inv) => (
                 <tr key={inv.id}>
                   <td className={styles.recipient}>{inv.recipient}</td>
                   <td>{t.dashboard.categories[inv.category]}</td>
@@ -264,7 +290,13 @@ export function TransactionsView() {
               ))}
             </tbody>
           </table>
-          <Pagination page={invoicePage} totalPages={32} onChange={setInvoicePage} />
+          {invoiceTotalPages > 1 && (
+            <Pagination
+              page={currentInvoicePage}
+              totalPages={invoiceTotalPages}
+              onChange={setInvoicePage}
+            />
+          )}
         </section>
 
         <section className={styles.card} aria-labelledby="payments-title">

@@ -25,6 +25,8 @@ const MOCK_USERS: MockUser[] = [
   { id: 5, name: 'Nam Vu', email: 'nam.vu@kapzet.tech', department: 'Engineering', role: 'employee', status: 'invited' },
 ];
 
+const PAGE_SIZE = 5;
+
 export function AdminView() {
   const { t } = useLanguage();
   const [query, setQuery] = useState('');
@@ -40,6 +42,13 @@ export function AdminView() {
         u.role.toLowerCase().includes(q),
     );
   }, [query]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const paginated = filtered.slice(
+    (currentPage - 1) * PAGE_SIZE,
+    currentPage * PAGE_SIZE,
+  );
 
   return (
     <div className={styles.page}>
@@ -57,7 +66,10 @@ export function AdminView() {
               <input
                 type="search"
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setPage(1);
+                }}
                 placeholder={t.common.searchPlaceholder}
               />
               <Search size={15} aria-hidden />
@@ -81,14 +93,14 @@ export function AdminView() {
               </tr>
             </thead>
             <tbody>
-              {filtered.length === 0 ? (
+              {paginated.length === 0 ? (
                 <tr>
                   <td colSpan={5} className={styles.empty}>
                     {t.common.noResults}
                   </td>
                 </tr>
               ) : (
-                filtered.map((user) => (
+                paginated.map((user) => (
                   <tr key={user.id}>
                     <td className={styles.strong}>{user.name}</td>
                     <td>{user.email}</td>
@@ -112,7 +124,9 @@ export function AdminView() {
           </table>
         </div>
 
-        <Pagination page={page} totalPages={5} onChange={setPage} />
+        {totalPages > 1 && (
+          <Pagination page={currentPage} totalPages={totalPages} onChange={setPage} />
+        )}
       </section>
     </div>
   );

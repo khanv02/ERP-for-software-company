@@ -49,6 +49,11 @@
   padding: 20px 24px;
 }
 
+.wallet .cardTitle {
+  font-size: 22px;
+  margin-bottom: 16px;
+}
+
 .walletTiles {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -59,9 +64,10 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  min-height: 112px;
-  padding: 14px 16px;
-  border-radius: 12px;
+  gap: 18px;
+  min-height: 132px;
+  padding: 18px 20px;
+  border-radius: 14px;
   color: #2d2c48;
 }
 
@@ -78,29 +84,44 @@
   background: #f7a2e5;
 }
 
+.tileHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .tileLabel {
   margin: 0;
-  font-size: 14px;
-  font-weight: 500;
+  font-size: 16px;
+  font-weight: 600;
   line-height: 1.3;
-  opacity: 0.9;
+  opacity: 0.92;
 }
 
 .tileCurrency {
-  margin: 10px 0 0;
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(45, 44, 72, 0.12);
   font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  opacity: 0.72;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  line-height: 1.4;
 }
 
 .tileAmount {
-  margin: 2px 0 0;
-  font-size: 20px;
+  margin: 0;
+  font-size: clamp(30px, 2.6vw, 38px);
   font-weight: 700;
-  line-height: 1.2;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
-  word-break: break-word;
+  white-space: nowrap;
+}
+
+.tileAmountCompact {
+  font-size: clamp(22px, 1.8vw, 27px);
 }
 
 /* ---------- Currency ---------- */

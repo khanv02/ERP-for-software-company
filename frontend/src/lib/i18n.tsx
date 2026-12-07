@@ -17,8 +17,11 @@ export const TRANSLATIONS = {
       dashboard: 'Dashboard',
       admin: 'Administration',
       masterData: 'Master Data',
+      hr: 'HR & People',
+      projects: 'Projects',
       transactions: 'Transactions',
       reports: 'Reports',
+      myWorkspace: 'My Workspace',
       logout: 'Logout',
     },
     topbar: {
@@ -153,8 +156,11 @@ export const TRANSLATIONS = {
       dashboard: 'Tổng quan',
       admin: 'Quản trị',
       masterData: 'Dữ liệu gốc',
+      hr: 'Nhân sự (HR)',
+      projects: 'Dự án (PM)',
       transactions: 'Giao dịch',
       reports: 'Báo cáo',
+      myWorkspace: 'Cá nhân',
       logout: 'Đăng xuất',
     },
     topbar: {

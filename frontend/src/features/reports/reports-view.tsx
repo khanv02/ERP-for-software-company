@@ -14,9 +14,18 @@ const REPORTS = [
   { id: 4, nameEn: 'Payroll & Overtime Summary', nameVi: 'Tổng hợp Bảng lương & OT', period: 'Dec 2026', scopeEn: 'People & HR', scopeVi: 'Nhân sự', totalUsd: 24800, status: 'draft' as const },
 ];
 
+const PAGE_SIZE = 5;
+
 export function ReportsView() {
   const { locale, t } = useLanguage();
   const [page, setPage] = useState(1);
+
+  const totalPages = Math.max(1, Math.ceil(REPORTS.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const paginated = REPORTS.slice(
+    (currentPage - 1) * PAGE_SIZE,
+    currentPage * PAGE_SIZE,
+  );
 
   return (
     <div className={styles.page}>
@@ -61,7 +70,7 @@ export function ReportsView() {
               </tr>
             </thead>
             <tbody>
-              {REPORTS.map((r) => (
+              {paginated.map((r) => (
                 <tr key={r.id}>
                   <td className={styles.strong}>
                     {locale === 'vi' ? r.nameVi : r.nameEn}
@@ -84,7 +93,9 @@ export function ReportsView() {
           </table>
         </div>
 
-        <Pagination page={page} totalPages={6} onChange={setPage} />
+        {totalPages > 1 && (
+          <Pagination page={currentPage} totalPages={totalPages} onChange={setPage} />
+        )}
       </section>
     </div>
   );

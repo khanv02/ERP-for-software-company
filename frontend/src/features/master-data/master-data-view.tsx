@@ -22,6 +22,8 @@ const DEPARTMENTS = [
   { code: 'HRM', nameEn: 'Human Resources', nameVi: 'Nhân sự', catEn: 'Operations', catVi: 'Vận hành', balanceUsd: 8400 },
 ];
 
+const PAGE_SIZE = 5;
+
 export function MasterDataView() {
   const { locale, t } = useLanguage();
   const [tab, setTab] = useState<'accounts' | 'departments'>('accounts');
@@ -38,6 +40,13 @@ export function MasterDataView() {
     });
   }, [locale, query, rows]);
 
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const paginated = filtered.slice(
+    (currentPage - 1) * PAGE_SIZE,
+    currentPage * PAGE_SIZE,
+  );
+
   return (
     <div className={styles.page}>
       <section className={styles.card} aria-labelledby="master-title">
@@ -53,7 +62,10 @@ export function MasterDataView() {
             <input
               type="search"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setPage(1);
+              }}
               placeholder={t.common.searchPlaceholder}
             />
             <Search size={15} aria-hidden />
@@ -99,14 +111,14 @@ export function MasterDataView() {
               </tr>
             </thead>
             <tbody>
-              {filtered.length === 0 ? (
+              {paginated.length === 0 ? (
                 <tr>
                   <td colSpan={5} className={styles.empty}>
                     {t.common.noResults}
                   </td>
                 </tr>
               ) : (
-                filtered.map((item) => (
+                paginated.map((item) => (
                   <tr key={item.code}>
                     <td className={`${styles.strong} ${styles.tabular}`}>{item.code}</td>
                     <td>{locale === 'vi' ? item.nameVi : item.nameEn}</td>
@@ -126,7 +138,9 @@ export function MasterDataView() {
           </table>
         </div>
 
-        <Pagination page={page} totalPages={4} onChange={setPage} />
+        {totalPages > 1 && (
+          <Pagination page={currentPage} totalPages={totalPages} onChange={setPage} />
+        )}
       </section>
     </div>
   );

@@ -1,4 +1,5 @@
 import { PageTransition } from './page-transition';
+import { RouteGuard } from './route-guard';
 import { Sidebar } from './sidebar';
 import { Topbar } from './topbar';
 import styles from './app-shell.module.css';
@@ -21,7 +22,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </svg>
         <Topbar />
         <main className={styles.content}>
-          <PageTransition>{children}</PageTransition>
+          <RouteGuard>
+            <PageTransition>{children}</PageTransition>
+          </RouteGuard>
         </main>
       </div>
     </div>
