@@ -11,8 +11,9 @@ import { KpiGrid } from '@/components/ui/kpi-grid';
 import { Pagination } from '@/components/ui/pagination';
 import { approvalStatusTone } from '@/components/ui/status-badge';
 import styles from '@/components/ui/data-page.module.css';
-import { formatCurrencyAmount } from '@/features/dashboard/mock-data';
+import { formatCurrencyAmount } from '@/lib/currency';
 import { useLanguage } from '@/lib/i18n';
+import { paginate } from '@/lib/paginate';
 import { INITIAL_PROJECTS, INITIAL_TIMESHEETS } from './mock-data';
 
 type ProjectsTab = 'projects' | 'timesheets';
@@ -69,19 +70,13 @@ export function ProjectsView() {
     );
   }, [query, timesheets]);
 
-  const totalCount =
-    tab === 'projects' ? filteredProjects.length : filteredTimesheets.length;
-  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
-  const currentPage = Math.min(page, totalPages);
-
-  const paginatedProjects = filteredProjects.slice(
-    (currentPage - 1) * PAGE_SIZE,
-    currentPage * PAGE_SIZE,
-  );
-  const paginatedTimesheets = filteredTimesheets.slice(
-    (currentPage - 1) * PAGE_SIZE,
-    currentPage * PAGE_SIZE,
-  );
+  const projectSlice = paginate(filteredProjects, page, PAGE_SIZE);
+  const timesheetSlice = paginate(filteredTimesheets, page, PAGE_SIZE);
+  const activeSlice = tab === 'projects' ? projectSlice : timesheetSlice;
+  const totalPages = activeSlice.totalPages;
+  const currentPage = activeSlice.page;
+  const paginatedProjects = projectSlice.items;
+  const paginatedTimesheets = timesheetSlice.items;
 
   const handleCreateProject = (e: FormEvent) => {
     e.preventDefault();

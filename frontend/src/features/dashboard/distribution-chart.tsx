@@ -3,12 +3,9 @@
 import { useRef } from 'react';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
+import { formatCurrencyAmount, type CurrencyCode } from '@/lib/currency';
 import { useLanguage } from '@/lib/i18n';
-import {
-  formatCurrencyAmount,
-  weeklyDistribution,
-  type CurrencyCode,
-} from './mock-data';
+import { weeklyDistribution } from './mock-data';
 import styles from './dashboard.module.css';
 
 gsap.registerPlugin(useGSAP);

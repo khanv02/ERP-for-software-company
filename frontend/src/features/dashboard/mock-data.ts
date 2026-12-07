@@ -1,13 +1,5 @@
 // Mock UI data for a software company ERP; replace with backend API calls in SPEC.md T15.
 
-export const currencies = [
-  { code: 'USD', symbol: '$', rateFromUsd: 1, decimals: 2 },
-  { code: 'VND', symbol: '₫', rateFromUsd: 25400, decimals: 0 },
-  { code: 'EUR', symbol: '€', rateFromUsd: 0.92, decimals: 2 },
-] as const;
-
-export type CurrencyCode = (typeof currencies)[number]['code'];
-
 export type WalletKey = 'savings' | 'totalExpenses' | 'totalInvestments';
 
 export const walletSummary = [
@@ -46,18 +38,3 @@ export const categoryShares: {
   { category: 'shopping', percent: 24, color: '#fde6d6' },
   { category: 'travel', percent: 18, color: '#e3eefc' },
 ];
-
-export function formatCurrencyAmount(
-  amountUsd: number,
-  code: CurrencyCode,
-  compact = false,
-): string {
-  const currency = currencies.find((c) => c.code === code) ?? currencies[0];
-  const converted = amountUsd * currency.rateFromUsd;
-  const formatted = new Intl.NumberFormat('en-US', {
-    minimumFractionDigits: compact ? 0 : currency.decimals,
-    maximumFractionDigits: compact ? 0 : currency.decimals,
-  }).format(converted);
-
-  return code === 'VND' ? `${formatted} ₫` : `${currency.symbol}${formatted}`;
-}

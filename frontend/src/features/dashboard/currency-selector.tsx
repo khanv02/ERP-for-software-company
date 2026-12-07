@@ -1,8 +1,8 @@
 'use client';
 
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { currencies, type CurrencyCode } from '@/lib/currency';
 import { useLanguage } from '@/lib/i18n';
-import { currencies, type CurrencyCode } from './mock-data';
 import styles from './dashboard.module.css';
 
 function CurrencyCoinIcon({ code }: { code: CurrencyCode }) {
