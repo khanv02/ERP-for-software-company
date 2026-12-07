@@ -14,7 +14,10 @@ export const usdSchema = z
   .number()
   .finite()
   .nonnegative()
-  .refine((n) => Math.round(n * 100) === n * 100, 'Max 2 decimal places');
+  .refine(
+    (n) => Math.abs(n * 100 - Math.round(n * 100)) < 1e-6,
+    'Max 2 decimal places',
+  );
 
 /** Keyset pagination query (V9): cursor encodes `(created_at, id)`. */
 export const cursorQuerySchema = z.object({
