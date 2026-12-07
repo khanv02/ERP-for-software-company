@@ -46,35 +46,35 @@ export function StatusScreen({
         </svg>
       )}
 
-      <section className={styles.card} aria-labelledby={`${uid}-title`}>
-        {fullPage && (
-          <header className={styles.cardHeader}>
-            <Link href={defaultRoute} className={styles.brand}>
-              <svg className={styles.brandSvg} viewBox="0 0 56 56" fill="none" aria-hidden>
-                <defs>
-                  <linearGradient id={logoGrad} x1="6" y1="6" x2="50" y2="50" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stopColor="#67d5f0" />
-                    <stop offset="50%" stopColor="#9896f1" />
-                    <stop offset="100%" stopColor="#f7a2e5" />
-                  </linearGradient>
-                </defs>
-                <polygon
-                  points="28,4 49,16 49,40 28,52 7,40 7,16"
-                  stroke={`url(#${logoGrad})`}
-                  strokeWidth="2.8"
-                  fill="rgba(152, 150, 241, 0.14)"
-                  strokeLinejoin="round"
-                />
-                <circle cx="28" cy="28" r="4.2" fill="#67d5f0" />
-              </svg>
-              <span>ERP System</span>
-            </Link>
-            <span className={`${styles.codeBadge} ${isError ? styles.codeBadgeError : ''}`}>
-              {badgeText}
-            </span>
-          </header>
-        )}
+      {fullPage && (
+        <header className={styles.pageHeader}>
+          <Link href={defaultRoute} className={styles.brand}>
+            <svg className={styles.brandSvg} viewBox="0 0 56 56" fill="none" aria-hidden>
+              <defs>
+                <linearGradient id={logoGrad} x1="6" y1="6" x2="50" y2="50" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#67d5f0" />
+                  <stop offset="50%" stopColor="#9896f1" />
+                  <stop offset="100%" stopColor="#f7a2e5" />
+                </linearGradient>
+              </defs>
+              <polygon
+                points="28,4 49,16 49,40 28,52 7,40 7,16"
+                stroke={`url(#${logoGrad})`}
+                strokeWidth="2.8"
+                fill="rgba(152, 150, 241, 0.14)"
+                strokeLinejoin="round"
+              />
+              <circle cx="28" cy="28" r="4.2" fill="#67d5f0" />
+            </svg>
+            <span>ERP System</span>
+          </Link>
+          <span className={`${styles.codeBadge} ${isError ? styles.codeBadgeError : ''}`}>
+            {badgeText}
+          </span>
+        </header>
+      )}
 
+      <div className={styles.stage} role="region" aria-labelledby={`${uid}-title`}>
         <div className={styles.grid}>
           <div className={styles.copy}>
             {!fullPage && (
@@ -250,7 +250,7 @@ export function StatusScreen({
                   strokeWidth="2"
                 />
                 <ellipse cx="211" cy="180" rx="11" ry="8.5" fill="#ffffff" />
-                <circle className={styles.robotEye} cx="209" cy="181" r="4.2" fill="#1b1a33" />
+                <circle cx="209" cy="181" r="4.2" fill="#1b1a33" />
                 <circle cx="207.5" cy="179.5" r="1.4" fill="#67d5f0" />
 
                 {/* Left noodle arm */}
@@ -345,7 +345,7 @@ export function StatusScreen({
             </svg>
           </div>
         </div>
-      </section>
+      </div>
     </div>
   );
 }
