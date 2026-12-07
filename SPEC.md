@@ -83,7 +83,7 @@ T2|x|Define Zod contracts & DTOs in `shared/src/contracts/` (`auth`, `admin`, `m
 T3|x|Fix `DateRangeCalendar` SSR date hydration & slice/wire `Pagination` across `transactions`, `admin`, `master-data`, `reports` views|V9,V11
 T4|x|Build `/login` page + `@supabase/ssr` session helper & replace Dev Role Switcher (`RouteGuard` + `ROLE_ROUTES` done)|V1,V2,I.ui
 T5|x|Build `/hr` UI (`leave_requests` approval, `profiles` directory, `payroll_periods` close modal) with `@erp/shared` mock shapes|V5,V10,I.ui
-T6|.|Build `/projects` UI (`projects` list/form, weekly `timesheets` approval table) with `@erp/shared` mock shapes|V3,V10,I.ui
+T6|x|Build `/projects` UI (`projects` list/form, weekly `timesheets` approval table) with `@erp/shared` mock shapes|V3,V10,I.ui
 T7|.|Build `/my-workspace` UI (personal weekly timesheet form, leave request form, payslip/lock status) & role-aware `/dashboard` widgets|V2,V8,I.ui
 T8|.|Create `supabase/migrations/0001_core_schema.sql` (10 tables, FKs, `USD` checks, `reports` views)|V6,V8,I.db
 T9|.|Create `supabase/migrations/0002_rls_and_lock_triggers.sql` (RLS policies ∀ table, `locked` update/delete/insert triggers, deferred journal balance trigger, `seed.sql`)|V3,V4,V5,V6,V12,I.db
