@@ -1,20 +1,19 @@
-import { serve } from '@hono/node-server';
-import { Hono } from 'hono';
-import { cors } from 'hono/cors';
+import 'reflect-metadata';
+import { NestFactory } from '@nestjs/core';
+import { AppModule } from './app.module.js';
 
-const app = new Hono();
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule);
+  app.setGlobalPrefix('api/v1', { exclude: ['', 'health'] });
 
-app.use(
-  '*',
-  cors({
+  app.enableCors({
     origin: process.env.FRONTEND_URL ?? 'http://localhost:3000',
     credentials: true,
-  }),
-);
+  });
 
-app.get('/health', (c) => c.json({ status: 'ok', service: 'erp-backend' }));
+  const port = Number(process.env.PORT ?? 4000);
+  await app.listen(port);
+  console.log(`Backend listening on http://localhost:${port}`);
+}
 
-const port = Number(process.env.PORT ?? 4000);
-console.log(`Backend listening on http://localhost:${port}`);
-
-serve({ fetch: app.fetch, port });
+void bootstrap();

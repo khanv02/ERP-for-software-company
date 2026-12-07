@@ -1,0 +1,122 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Inject,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
+import {
+  createLeaveRequestSchema,
+  createPayrollPeriodSchema,
+  cursorQuerySchema,
+  idSchema,
+  rejectSchema,
+  updateLeaveRequestSchema,
+  type CreateLeaveRequestInput,
+  type CreatePayrollPeriodInput,
+  type CursorQuery,
+  type RejectInput,
+  type UpdateLeaveRequestInput,
+} from '@erp/shared';
+import type { AuthUser } from '../../common/auth.types.js';
+import { CurrentUser, Roles } from '../../common/decorators.js';
+import { ZodValidationPipe } from '../../common/zod-validation.pipe.js';
+import { HrService } from './hr.service.js';
+
+@Controller('leave-requests')
+export class LeaveRequestsController {
+  constructor(@Inject(HrService) private readonly hrService: HrService) {}
+
+  @Get()
+  async list(
+    @CurrentUser() user: AuthUser,
+    @Query(new ZodValidationPipe(cursorQuerySchema)) query: CursorQuery,
+  ) {
+    return this.hrService.listLeaveRequests(user, query);
+  }
+
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  async create(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(createLeaveRequestSchema)) body: CreateLeaveRequestInput,
+  ) {
+    return { data: await this.hrService.createLeaveRequest(user, body) };
+  }
+
+  @Patch(':id')
+  async update(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ZodValidationPipe(idSchema)) id: string,
+    @Body(new ZodValidationPipe(updateLeaveRequestSchema)) body: UpdateLeaveRequestInput,
+  ) {
+    return { data: await this.hrService.updateLeaveRequest(user, id, body) };
+  }
+
+  @Post(':id/submit')
+  @HttpCode(HttpStatus.OK)
+  async submit(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ZodValidationPipe(idSchema)) id: string,
+  ) {
+    return { data: await this.hrService.submitLeaveRequest(user, id) };
+  }
+
+  @Post(':id/approve')
+  @HttpCode(HttpStatus.OK)
+  @Roles('admin', 'hr')
+  async approve(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ZodValidationPipe(idSchema)) id: string,
+  ) {
+    return { data: await this.hrService.approveLeaveRequest(user, id) };
+  }
+
+  @Post(':id/reject')
+  @HttpCode(HttpStatus.OK)
+  @Roles('admin', 'hr')
+  async reject(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ZodValidationPipe(idSchema)) id: string,
+    @Body(new ZodValidationPipe(rejectSchema)) body: RejectInput,
+  ) {
+    return { data: await this.hrService.rejectLeaveRequest(user, id, body) };
+  }
+}
+
+@Controller('payroll-periods')
+@Roles('admin', 'hr')
+export class PayrollPeriodsController {
+  constructor(@Inject(HrService) private readonly hrService: HrService) {}
+
+  @Get()
+  async list(
+    @CurrentUser() user: AuthUser,
+    @Query(new ZodValidationPipe(cursorQuerySchema)) query: CursorQuery,
+  ) {
+    return this.hrService.listPayrollPeriods(user, query);
+  }
+
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  async create(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(createPayrollPeriodSchema)) body: CreatePayrollPeriodInput,
+  ) {
+    return { data: await this.hrService.createPayrollPeriod(user, body) };
+  }
+
+  @Post(':id/lock')
+  @HttpCode(HttpStatus.OK)
+  async lock(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ZodValidationPipe(idSchema)) id: string,
+  ) {
+    return { data: await this.hrService.lockPayrollPeriod(user, id) };
+  }
+}

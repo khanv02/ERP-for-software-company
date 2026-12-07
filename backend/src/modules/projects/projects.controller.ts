@@ -1,0 +1,126 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Inject,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
+import {
+  createProjectSchema,
+  createTimesheetSchema,
+  cursorQuerySchema,
+  idSchema,
+  rejectSchema,
+  updateProjectSchema,
+  updateTimesheetSchema,
+  type CreateProjectInput,
+  type CreateTimesheetInput,
+  type CursorQuery,
+  type RejectInput,
+  type UpdateProjectInput,
+  type UpdateTimesheetInput,
+} from '@erp/shared';
+import type { AuthUser } from '../../common/auth.types.js';
+import { CurrentUser, Roles } from '../../common/decorators.js';
+import { ZodValidationPipe } from '../../common/zod-validation.pipe.js';
+import { ProjectsService } from './projects.service.js';
+
+@Controller('projects')
+export class ProjectsController {
+  constructor(@Inject(ProjectsService) private readonly projectsService: ProjectsService) {}
+
+  @Get()
+  @Roles('admin', 'pm', 'finance', 'hr', 'employee')
+  async list(
+    @CurrentUser() user: AuthUser,
+    @Query(new ZodValidationPipe(cursorQuerySchema)) query: CursorQuery,
+  ) {
+    return this.projectsService.listProjects(user, query);
+  }
+
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  @Roles('admin', 'pm')
+  async create(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(createProjectSchema)) body: CreateProjectInput,
+  ) {
+    return { data: await this.projectsService.createProject(user, body) };
+  }
+
+  @Patch(':id')
+  @Roles('admin', 'pm')
+  async update(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ZodValidationPipe(idSchema)) id: string,
+    @Body(new ZodValidationPipe(updateProjectSchema)) body: UpdateProjectInput,
+  ) {
+    return { data: await this.projectsService.updateProject(user, id, body) };
+  }
+}
+
+@Controller('timesheets')
+export class TimesheetsController {
+  constructor(@Inject(ProjectsService) private readonly projectsService: ProjectsService) {}
+
+  @Get()
+  async list(
+    @CurrentUser() user: AuthUser,
+    @Query(new ZodValidationPipe(cursorQuerySchema)) query: CursorQuery,
+  ) {
+    return this.projectsService.listTimesheets(user, query);
+  }
+
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  async create(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(createTimesheetSchema)) body: CreateTimesheetInput,
+  ) {
+    return { data: await this.projectsService.createTimesheet(user, body) };
+  }
+
+  @Patch(':id')
+  async update(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ZodValidationPipe(idSchema)) id: string,
+    @Body(new ZodValidationPipe(updateTimesheetSchema)) body: UpdateTimesheetInput,
+  ) {
+    return { data: await this.projectsService.updateTimesheet(user, id, body) };
+  }
+
+  @Post(':id/submit')
+  @HttpCode(HttpStatus.OK)
+  async submit(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ZodValidationPipe(idSchema)) id: string,
+  ) {
+    return { data: await this.projectsService.submitTimesheet(user, id) };
+  }
+
+  @Post(':id/approve')
+  @HttpCode(HttpStatus.OK)
+  @Roles('admin', 'pm')
+  async approve(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ZodValidationPipe(idSchema)) id: string,
+  ) {
+    return { data: await this.projectsService.decideTimesheet(user, id, 'approved') };
+  }
+
+  @Post(':id/reject')
+  @HttpCode(HttpStatus.OK)
+  @Roles('admin', 'pm')
+  async reject(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ZodValidationPipe(idSchema)) id: string,
+    @Body(new ZodValidationPipe(rejectSchema)) body: RejectInput,
+  ) {
+    return { data: await this.projectsService.decideTimesheet(user, id, 'rejected', body) };
+  }
+}
