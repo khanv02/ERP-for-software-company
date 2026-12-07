@@ -6,11 +6,11 @@ import {
   createLeaveRequestSchema,
   createTimesheetSchema,
   isDateInPeriod,
-  type ApprovalStatus,
   type LeaveRequest,
   type Timesheet,
 } from '@erp/shared';
 import { Pagination } from '@/components/ui/pagination';
+import { approvalStatusTone } from '@/components/ui/status-badge';
 import styles from '@/components/ui/data-page.module.css';
 import {
   INITIAL_LEAVE_REQUESTS,
@@ -19,35 +19,26 @@ import {
 } from '@/features/hr/mock-data';
 import { INITIAL_PROJECTS, INITIAL_TIMESHEETS } from '@/features/projects/mock-data';
 import { useLanguage } from '@/lib/i18n';
+import { useRole } from '@/lib/role-context';
 
 type WorkspaceTab = 'timesheets' | 'leaves';
 type ModalKind = 'timesheet' | 'leave' | null;
 
 const PAGE_SIZE = 5;
-const CURRENT_EMPLOYEE_ID = '11111111-1111-4111-8111-111111111105';
-const CURRENT_EMPLOYEE_NAME = 'Nam Vu';
-
-const statusTone: Record<ApprovalStatus, string> = {
-  draft: styles.badgeMuted,
-  submitted: styles.badgeAmber,
-  approved: styles.badgeGreen,
-  rejected: styles.badgeRed,
-  locked: styles.badgeBlue,
-};
 
 export function MyWorkspaceView() {
   const { t } = useLanguage();
+  const { profile } = useRole();
   const [tab, setTab] = useState<WorkspaceTab>('timesheets');
   const [page, setPage] = useState(1);
   const [modal, setModal] = useState<ModalKind>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const [timesheets, setTimesheets] = useState<Timesheet[]>(() =>
-    INITIAL_TIMESHEETS.filter((ts) => ts.employeeId === CURRENT_EMPLOYEE_ID),
-  );
-  const [leaves, setLeaves] = useState<LeaveRequest[]>(() =>
-    INITIAL_LEAVE_REQUESTS.filter((l) => l.employeeId === CURRENT_EMPLOYEE_ID),
-  );
+  const [allTimesheets, setAllTimesheets] = useState<Timesheet[]>(INITIAL_TIMESHEETS);
+  const [allLeaves, setAllLeaves] = useState<LeaveRequest[]>(INITIAL_LEAVE_REQUESTS);
+
+  const timesheets = allTimesheets.filter((ts) => ts.employeeId === profile.profileId);
+  const leaves = allLeaves.filter((l) => l.employeeId === profile.profileId);
 
   // Timesheet form state (2026-12-07 is a Monday)
   const [projectId, setProjectId] = useState(INITIAL_PROJECTS[0]?.id ?? '');
@@ -62,7 +53,7 @@ export function MyWorkspaceView() {
   const [days, setDays] = useState('2');
   const [reason, setReason] = useState('');
 
-  const myProfile = INITIAL_PROFILES.find((p) => p.id === CURRENT_EMPLOYEE_ID);
+  const myProfile = INITIAL_PROFILES.find((p) => p.id === profile.profileId);
   const lockedPeriods = INITIAL_PAYROLL_PERIODS.filter((p) => p.status === 'locked');
   const latestLocked = lockedPeriods[0];
   const hoursThisWeek = timesheets[0]?.hours ?? 0;
@@ -104,8 +95,8 @@ export function MyWorkspaceView() {
     const project = INITIAL_PROJECTS.find((p) => p.id === parsed.data.projectId);
     const created: Timesheet = {
       id: crypto.randomUUID(),
-      employeeId: CURRENT_EMPLOYEE_ID,
-      employeeName: CURRENT_EMPLOYEE_NAME,
+      employeeId: profile.profileId,
+      employeeName: profile.name,
       projectId: parsed.data.projectId,
       projectCode: project?.code ?? 'PRJ',
       weekStart: parsed.data.weekStart,
@@ -116,7 +107,7 @@ export function MyWorkspaceView() {
       payrollPeriodId: null,
       createdAt: new Date().toISOString(),
     };
-    setTimesheets((prev) => [created, ...prev]);
+    setAllTimesheets((prev) => [created, ...prev]);
     setNote('');
     setModal(null);
   };
@@ -145,15 +136,15 @@ export function MyWorkspaceView() {
 
     const created: LeaveRequest = {
       id: crypto.randomUUID(),
-      employeeId: CURRENT_EMPLOYEE_ID,
-      employeeName: CURRENT_EMPLOYEE_NAME,
+      employeeId: profile.profileId,
+      employeeName: profile.name,
       ...parsed.data,
       status: 'draft',
       approvedBy: null,
       payrollPeriodId: null,
       createdAt: new Date().toISOString(),
     };
-    setLeaves((prev) => [created, ...prev]);
+    setAllLeaves((prev) => [created, ...prev]);
     setReason('');
     setModal(null);
   };
@@ -267,7 +258,7 @@ export function MyWorkspaceView() {
                       </td>
                       <td>{ts.note ?? '—'}</td>
                       <td>
-                        <span className={`${styles.badge} ${statusTone[ts.status]}`}>
+                        <span className={`${styles.badge} ${approvalStatusTone[ts.status]}`}>
                           {t.approvalStatuses[ts.status]}
                         </span>
                       </td>
@@ -277,7 +268,7 @@ export function MyWorkspaceView() {
                             type="button"
                             className={`${styles.actionBtn} ${styles.approveBtn}`}
                             onClick={() =>
-                              setTimesheets((prev) =>
+                              setAllTimesheets((prev) =>
                                 prev.map((item) =>
                                   item.id === ts.id
                                     ? { ...item, status: 'submitted' }
@@ -330,7 +321,7 @@ export function MyWorkspaceView() {
                       </td>
                       <td>{leave.reason ?? '—'}</td>
                       <td>
-                        <span className={`${styles.badge} ${statusTone[leave.status]}`}>
+                        <span className={`${styles.badge} ${approvalStatusTone[leave.status]}`}>
                           {t.approvalStatuses[leave.status]}
                         </span>
                       </td>
@@ -340,7 +331,7 @@ export function MyWorkspaceView() {
                             type="button"
                             className={`${styles.actionBtn} ${styles.approveBtn}`}
                             onClick={() =>
-                              setLeaves((prev) =>
+                              setAllLeaves((prev) =>
                                 prev.map((item) =>
                                   item.id === leave.id
                                     ? { ...item, status: 'submitted' }

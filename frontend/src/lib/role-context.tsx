@@ -19,6 +19,7 @@ import {
 import { isSupabaseConfigured } from './supabase';
 
 export interface RoleProfile {
+  profileId: string;
   name: string;
   initial: string;
   labelEn: string;
@@ -27,11 +28,41 @@ export interface RoleProfile {
 
 // Dev-only persona map; replaced by GET /api/v1/me profile in SPEC.md T15.
 export const ROLE_PROFILES: Record<UserRole, RoleProfile> = {
-  admin: { name: 'Andrew', initial: 'A', labelEn: 'Admin', labelVi: 'Quản trị' },
-  hr: { name: 'Linh Tran', initial: 'L', labelEn: 'HR', labelVi: 'Nhân sự' },
-  finance: { name: 'Minh Pham', initial: 'M', labelEn: 'Finance', labelVi: 'Tài chính' },
-  pm: { name: 'Hoa Le', initial: 'H', labelEn: 'PM', labelVi: 'Quản lý DA' },
-  employee: { name: 'Nam Vu', initial: 'N', labelEn: 'Employee', labelVi: 'Nhân viên' },
+  admin: {
+    profileId: '11111111-1111-4111-8111-111111111101',
+    name: 'Andrew Nguyen',
+    initial: 'A',
+    labelEn: 'Admin',
+    labelVi: 'Quản trị',
+  },
+  hr: {
+    profileId: '11111111-1111-4111-8111-111111111102',
+    name: 'Linh Tran',
+    initial: 'L',
+    labelEn: 'HR',
+    labelVi: 'Nhân sự',
+  },
+  finance: {
+    profileId: '11111111-1111-4111-8111-111111111103',
+    name: 'Minh Pham',
+    initial: 'M',
+    labelEn: 'Finance',
+    labelVi: 'Tài chính',
+  },
+  pm: {
+    profileId: '11111111-1111-4111-8111-111111111104',
+    name: 'Hoa Le',
+    initial: 'H',
+    labelEn: 'PM',
+    labelVi: 'Quản lý DA',
+  },
+  employee: {
+    profileId: '11111111-1111-4111-8111-111111111105',
+    name: 'Nam Vu',
+    initial: 'N',
+    labelEn: 'Employee',
+    labelVi: 'Nhân viên',
+  },
 };
 
 interface RoleContextValue {
