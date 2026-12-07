@@ -4,9 +4,11 @@ import { useRef, useState } from 'react';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import { useLanguage } from '@/lib/i18n';
+import { useRole } from '@/lib/role-context';
 import { CurrencySelector } from './currency-selector';
 import { DateRangeCalendar } from './date-range-calendar';
 import { DistributionChart } from './distribution-chart';
+import { HrDashboardView, PmDashboardView } from './role-dashboard-views';
 import {
   categoryShares,
   formatCurrencyAmount,
@@ -26,11 +28,13 @@ const toneClass = {
 
 export function DashboardOverview() {
   const { locale, t } = useLanguage();
+  const { role } = useRole();
   const [currency, setCurrency] = useState<CurrencyCode>('USD');
   const sharesRef = useRef<HTMLUListElement>(null);
 
   useGSAP(
     () => {
+      if (role !== 'admin' && role !== 'finance') return;
       const mm = gsap.matchMedia();
       mm.add('(prefers-reduced-motion: no-preference)', () => {
         gsap.from('.share-bar-fill', {
@@ -44,8 +48,16 @@ export function DashboardOverview() {
         });
       });
     },
-    { scope: sharesRef },
+    { scope: sharesRef, dependencies: [role] },
   );
+
+  // Role-scoped dashboard (V2): hide sensitive Finance Wallet from HR & PM
+  if (role === 'hr') {
+    return <HrDashboardView />;
+  }
+  if (role === 'pm') {
+    return <PmDashboardView />;
+  }
 
   const dateFormat = new Intl.DateTimeFormat(locale === 'vi' ? 'vi-VN' : 'en-GB', {
     day: '2-digit',

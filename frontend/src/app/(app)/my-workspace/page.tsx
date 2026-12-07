@@ -1,17 +1,11 @@
 import type { Metadata } from 'next';
-import styles from '@/components/ui/data-page.module.css';
+import { MyWorkspaceView } from '@/features/my-workspace/my-workspace-view';
 
 export const metadata: Metadata = {
   title: 'My Workspace',
-  description: 'Personal timesheets, leave requests, and payslips',
+  description: 'Personal weekly timesheets, leave requests, and payroll lock status',
 };
 
 export default function MyWorkspacePage() {
-  return (
-    <div className={styles.page}>
-      <section className={styles.card}>
-        <h2 className={styles.title}>My Workspace</h2>
-      </section>
-    </div>
-  );
+  return <MyWorkspaceView />;
 }
