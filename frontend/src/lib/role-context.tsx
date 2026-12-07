@@ -16,6 +16,7 @@ import {
   type AppRoute,
   type UserRole,
 } from '@erp/shared';
+import { fetchMe } from '@/features/admin/api';
 import { isSupabaseConfigured } from './supabase';
 
 export interface RoleProfile {
@@ -79,22 +80,68 @@ interface RoleContextValue {
   defaultRoute: AppRoute;
   canAccess: (pathname: string) => boolean;
   isDevAuth: boolean;
+  setDevMode: (enabled: boolean) => void;
 }
 
 const STORAGE_KEY = 'erp-dev-role';
+const DEV_MODE_KEY = 'erp-dev-mode';
 
 const RoleContext = createContext<RoleContextValue | null>(null);
 
 export function RoleProvider({ children }: { children: ReactNode }) {
   const [role, setRoleState] = useState<UserRole>('admin');
-  const isDevAuth = !isSupabaseConfigured();
+  const [liveProfile, setLiveProfile] = useState<RoleProfile | null>(null);
+  const [devMode, setDevModeState] = useState<boolean>(() => !isSupabaseConfigured());
 
   useEffect(() => {
-    const saved = window.localStorage.getItem(STORAGE_KEY);
-    if (isUserRole(saved)) {
-      setRoleState(saved);
+    if (!isSupabaseConfigured()) {
+      setDevModeState(true);
+      return;
+    }
+    const savedMode = window.localStorage.getItem(DEV_MODE_KEY);
+    if (savedMode === 'true' || savedMode === 'false') {
+      setDevModeState(savedMode === 'true');
     }
   }, []);
+
+  const setDevMode = (enabled: boolean) => {
+    if (!enabled && !isSupabaseConfigured()) return;
+    setDevModeState(enabled);
+    window.localStorage.setItem(DEV_MODE_KEY, String(enabled));
+    if (enabled) {
+      setLiveProfile(null);
+    }
+  };
+
+  useEffect(() => {
+    if (devMode) {
+      const saved = window.localStorage.getItem(STORAGE_KEY);
+      if (isUserRole(saved)) {
+        setRoleState(saved);
+      }
+      return;
+    }
+
+    let cancelled = false;
+    void fetchMe()
+      .then(({ data }) => {
+        if (cancelled) return;
+        const base = ROLE_PROFILES[data.role];
+        setRoleState(data.role);
+        setLiveProfile({
+          ...base,
+          profileId: data.id,
+          name: data.fullName,
+          initial: data.fullName.trim().charAt(0).toUpperCase() || base.initial,
+        });
+      })
+      .catch(() => {
+        // Backend offline or session not signed in yet
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [devMode]);
 
   const setRole = (next: UserRole) => {
     setRoleState(next);
@@ -105,13 +152,14 @@ export function RoleProvider({ children }: { children: ReactNode }) {
     return {
       role,
       setRole,
-      profile: ROLE_PROFILES[role],
+      profile: liveProfile ?? ROLE_PROFILES[role],
       allowedRoutes: ROLE_ROUTES[role],
       defaultRoute: getDefaultRoute(role),
       canAccess: (pathname: string) => canAccessRoute(role, pathname),
-      isDevAuth,
+      isDevAuth: devMode,
+      setDevMode,
     };
-  }, [isDevAuth, role]);
+  }, [devMode, liveProfile, role]);
 
   return <RoleContext.Provider value={value}>{children}</RoleContext.Provider>;
 }

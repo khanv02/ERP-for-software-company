@@ -13,15 +13,17 @@ gsap.registerPlugin(useGSAP);
 const W = 560;
 const H = 196;
 const PAD = { top: 28, right: 12, bottom: 32, left: 38 };
-const MAX = 300;
-const TICKS = [0, 100, 200, 300];
 
 type Point = { x: number; y: number };
 
 const plotW = W - PAD.left - PAD.right;
 const plotH = H - PAD.top - PAD.bottom;
 const baseY = PAD.top + plotH;
-const toY = (value: number) => PAD.top + plotH * (1 - value / MAX);
+
+function computeNiceMax(values: readonly number[], step = 100): number {
+  const peak = Math.max(0, ...values);
+  return Math.max(step, Math.ceil((peak * 1.15) / step) * step);
+}
 
 // Catmull-Rom -> cubic Bezier for a smooth curve through every point
 function smoothPath(points: Point[]) {
@@ -37,10 +39,13 @@ function smoothPath(points: Point[]) {
 }
 
 export function DistributionChart({ currency }: { currency: CurrencyCode }) {
-  const { t } = useLanguage();
+  const { locale, t } = useLanguage();
   const chartRef = useRef<HTMLElement>(null);
   const { values, highlightIndex } = weeklyDistribution;
   const labels = t.dashboard.shortDays;
+  const maxVal = computeNiceMax(values, 100);
+  const ticks = [0, Math.round(maxVal / 3), Math.round((maxVal * 2) / 3), maxVal];
+  const toY = (value: number) => PAD.top + plotH * (1 - value / maxVal);
 
   useGSAP(
     () => {
@@ -74,7 +79,7 @@ export function DistributionChart({ currency }: { currency: CurrencyCode }) {
   const line = smoothPath(points);
   const area = `${line} L${points[points.length - 1].x},${baseY} L${points[0].x},${baseY} Z`;
   const hl = points[highlightIndex];
-  const tooltipText = formatCurrencyAmount(values[highlightIndex], currency, true);
+  const tooltipText = formatCurrencyAmount(values[highlightIndex], currency, true, locale);
   const tooltipWidth = Math.max(44, tooltipText.length * 6.5 + 14);
 
   return (
@@ -99,7 +104,7 @@ export function DistributionChart({ currency }: { currency: CurrencyCode }) {
           </linearGradient>
         </defs>
 
-        {TICKS.map((tick) => (
+        {ticks.map((tick) => (
           <text
             key={tick}
             x={PAD.left - 12}

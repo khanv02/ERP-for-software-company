@@ -1,34 +1,109 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import gsap from 'gsap';
+import { useGSAP } from '@gsap/react';
 import { Bell, Check, ChevronDown, Mail, Search } from 'lucide-react';
 import { ROLES, type UserRole } from '@erp/shared';
 import { useCompanySettings } from '@/lib/company-settings';
+import { useErpStore } from '@/lib/erp-store';
 import { useLanguage, type Locale } from '@/lib/i18n';
 import { ROLE_PROFILES, useRole } from '@/lib/role-context';
 import styles from './app-shell.module.css';
 
+gsap.registerPlugin(useGSAP);
+
 const LOCALES: Locale[] = ['vi', 'en'];
 
-// TODO: replace dev role switcher with Supabase Auth session in SPEC.md T15
+type OpenPopover = 'mail' | 'notifications' | 'role' | null;
+
+interface FeedItem {
+  id: string;
+  title: string;
+  meta: string;
+  href: string;
+}
+
 export function Topbar() {
   const { locale, setLocale, t } = useLanguage();
   const { settings } = useCompanySettings();
   const { role, setRole, profile, isDevAuth } = useRole();
-  const [roleMenuOpen, setRoleMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const { leaveRequests, timesheets, invoices, payrollPeriods } = useErpStore();
+
+  const [openPopover, setOpenPopover] = useState<OpenPopover>(null);
+  const [readIds, setReadIds] = useState<Set<string>>(() => new Set());
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const prevLocaleRef = useRef(locale);
+
+  useGSAP(
+    () => {
+      if (openPopover !== 'mail' && openPopover !== 'notifications') return;
+      const mm = gsap.matchMedia();
+      mm.add('(prefers-reduced-motion: no-preference)', () => {
+        gsap.fromTo(
+          '[data-popover-panel]',
+          { opacity: 0, y: -8, scale: 0.96 },
+          {
+            opacity: 1,
+            y: 0,
+            scale: 1,
+            duration: 0.22,
+            ease: 'power2.out',
+            clearProps: 'transform,opacity',
+          },
+        );
+        gsap.fromTo(
+          '[data-popover-item]',
+          { opacity: 0, y: 6 },
+          {
+            opacity: 1,
+            y: 0,
+            duration: 0.2,
+            stagger: 0.04,
+            delay: 0.04,
+            ease: 'power2.out',
+            clearProps: 'transform,opacity',
+          },
+        );
+      });
+    },
+    { scope: actionsRef, dependencies: [openPopover] },
+  );
+
+  useGSAP(
+    () => {
+      if (prevLocaleRef.current === locale) return;
+      prevLocaleRef.current = locale;
+      const mm = gsap.matchMedia();
+      mm.add('(prefers-reduced-motion: no-preference)', () => {
+        gsap.fromTo(
+          '[data-lang-active="true"]',
+          { scale: 0.88, opacity: 0.7 },
+          {
+            scale: 1,
+            opacity: 1,
+            duration: 0.22,
+            ease: 'back.out(2)',
+            clearProps: 'transform,opacity',
+          },
+        );
+      });
+    },
+    { scope: actionsRef, dependencies: [locale] },
+  );
 
   useEffect(() => {
-    if (!roleMenuOpen) return;
+    if (!openPopover) return;
 
     const handlePointerDown = (e: PointerEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setRoleMenuOpen(false);
+      if (actionsRef.current && !actionsRef.current.contains(e.target as Node)) {
+        setOpenPopover(null);
       }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setRoleMenuOpen(false);
+        setOpenPopover(null);
       }
     };
 
@@ -38,26 +113,132 @@ export function Topbar() {
       document.removeEventListener('pointerdown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [roleMenuOpen]);
+  }, [openPopover]);
+
+  const notifications = useMemo<FeedItem[]>(() => {
+    const items: FeedItem[] = [];
+    const pendingLeaves = leaveRequests.filter((l) => l.status === 'submitted');
+    const pendingTs = timesheets.filter((ts) => ts.status === 'submitted');
+    const pendingInv = invoices.filter((inv) => inv.status === 'submitted');
+
+    if ((role === 'admin' || role === 'hr') && pendingLeaves.length > 0) {
+      items.push({
+        id: `notif-leaves-${pendingLeaves.length}`,
+        title:
+          locale === 'vi'
+            ? `${pendingLeaves.length} đơn nghỉ phép chờ duyệt`
+            : `${pendingLeaves.length} leave request(s) pending approval`,
+        meta: locale === 'vi' ? 'Nhân sự · HR' : 'People & HR',
+        href: '/hr',
+      });
+    }
+    if ((role === 'admin' || role === 'pm') && pendingTs.length > 0) {
+      items.push({
+        id: `notif-ts-${pendingTs.length}`,
+        title:
+          locale === 'vi'
+            ? `${pendingTs.length} timesheet tuần chờ duyệt`
+            : `${pendingTs.length} weekly timesheet(s) pending`,
+        meta: locale === 'vi' ? 'Dự án · PM' : 'Projects',
+        href: '/projects',
+      });
+    }
+    if ((role === 'admin' || role === 'finance') && pendingInv.length > 0) {
+      items.push({
+        id: `notif-inv-${pendingInv.length}`,
+        title:
+          locale === 'vi'
+            ? `${pendingInv.length} hóa đơn chờ hạch toán`
+            : `${pendingInv.length} invoice(s) awaiting approval`,
+        meta: locale === 'vi' ? 'Tài chính · Giao dịch' : 'Transactions',
+        href: '/transactions',
+      });
+    }
+    if (role === 'employee') {
+      const mySubmitted =
+        timesheets.filter((ts) => ts.employeeId === profile.profileId && ts.status === 'submitted')
+          .length +
+        leaveRequests.filter((l) => l.employeeId === profile.profileId && l.status === 'submitted')
+          .length;
+      if (mySubmitted > 0) {
+        items.push({
+          id: `notif-my-${mySubmitted}`,
+          title:
+            locale === 'vi'
+              ? `Bạn có ${mySubmitted} yêu cầu đang chờ duyệt`
+              : `You have ${mySubmitted} pending submission(s)`,
+          meta: locale === 'vi' ? 'Không gian cá nhân' : 'My Workspace',
+          href: '/my-workspace',
+        });
+      }
+    }
+    return items;
+  }, [invoices, leaveRequests, locale, profile.profileId, role, timesheets]);
+
+  const messages = useMemo<FeedItem[]>(() => {
+    const items: FeedItem[] = [];
+    const latestLocked = payrollPeriods.find((p) => p.status === 'locked');
+    if (latestLocked) {
+      items.push({
+        id: `mail-payroll-${latestLocked.periodKey}`,
+        title:
+          locale === 'vi'
+            ? `Đã chốt kỳ lương ${latestLocked.periodKey}`
+            : `Payroll period ${latestLocked.periodKey} locked`,
+        meta: locale === 'vi' ? 'Thông báo nội bộ · HR' : 'Internal Memo · HR',
+        href: role === 'employee' ? '/my-workspace' : '/hr',
+      });
+    }
+    const latestOpen = payrollPeriods.find((p) => p.status === 'open');
+    if (latestOpen) {
+      items.push({
+        id: `mail-open-${latestOpen.periodKey}`,
+        title:
+          locale === 'vi'
+            ? `Nhắc nộp timesheet cho kỳ ${latestOpen.periodKey}`
+            : `Timesheet reminder for period ${latestOpen.periodKey}`,
+        meta: locale === 'vi' ? 'PMO · Nhắc việc' : 'PMO · Reminder',
+        href: '/my-workspace',
+      });
+    }
+    return items;
+  }, [locale, payrollPeriods, role]);
+
+  const unreadNotifs = notifications.filter((item) => !readIds.has(item.id)).length;
+  const unreadMails = messages.filter((item) => !readIds.has(item.id)).length;
+
+  const markAllRead = (items: FeedItem[]) => {
+    setReadIds((prev) => {
+      const next = new Set(prev);
+      for (const item of items) next.add(item.id);
+      return next;
+    });
+  };
 
   const roleLabel = locale === 'vi' ? profile.labelVi : profile.labelEn;
 
   const handleSelectRole = (next: UserRole) => {
     setRole(next);
-    setRoleMenuOpen(false);
+    setOpenPopover(null);
   };
+
+  const roleMenuOpen = openPopover === 'role';
 
   return (
     <header className={styles.topbar}>
       <h1 className={styles.company}>{settings.companyName || t.topbar.company}</h1>
 
-      <label className={styles.search}>
+      <label className={styles.search} title={t.common.comingSoon}>
         <span className="sr-only">{t.topbar.searchLabel}</span>
-        <input type="search" placeholder={t.topbar.searchPlaceholder} />
+        <input
+          type="search"
+          placeholder={`${t.topbar.searchPlaceholder} (${t.common.comingSoon})`}
+          disabled
+        />
         <Search size={16} aria-hidden />
       </label>
 
-      <div className={styles.actions}>
+      <div ref={actionsRef} className={styles.actions}>
         <div
           className={styles.langSwitch}
           role="group"
@@ -68,6 +249,7 @@ export function Topbar() {
               key={item}
               type="button"
               className={`${styles.langBtn} ${locale === item ? styles.langBtnActive : ''}`}
+              data-lang-active={locale === item ? 'true' : 'false'}
               onClick={() => setLocale(item)}
               aria-pressed={locale === item}
             >
@@ -76,27 +258,128 @@ export function Topbar() {
           ))}
         </div>
 
-        <button
-          type="button"
-          className={styles.iconButton}
-          aria-label={t.topbar.messages}
-        >
-          <Mail size={20} aria-hidden />
-        </button>
-        <button
-          type="button"
-          className={`${styles.iconButton} ${styles.hasBadge}`}
-          aria-label={t.topbar.notifications}
-        >
-          <Bell size={19} aria-hidden />
-        </button>
+        <div className={styles.popoverWrap}>
+          <button
+            type="button"
+            className={`${styles.iconButton} ${unreadMails > 0 ? styles.hasBadge : ''}`}
+            aria-label={t.topbar.messages}
+            aria-expanded={openPopover === 'mail'}
+            onClick={() => setOpenPopover((cur) => (cur === 'mail' ? null : 'mail'))}
+          >
+            <Mail size={20} aria-hidden />
+          </button>
+
+          {openPopover === 'mail' && (
+            <div
+              className={styles.popoverPanel}
+              data-popover-panel
+              role="dialog"
+              aria-label={t.topbar.messages}
+            >
+              <div className={styles.popoverHeader}>
+                <span>{t.topbar.messages}</span>
+                {unreadMails > 0 && (
+                  <button
+                    type="button"
+                    className={styles.popoverMarkBtn}
+                    onClick={() => markAllRead(messages)}
+                  >
+                    {locale === 'vi' ? 'Đã đọc hết' : 'Mark read'}
+                  </button>
+                )}
+              </div>
+              {messages.length === 0 ? (
+                <p className={styles.popoverEmpty}>
+                  {locale === 'vi' ? 'Không có tin nhắn mới' : 'No messages'}
+                </p>
+              ) : (
+                <ul className={styles.popoverList}>
+                  {messages.map((item) => (
+                    <li key={item.id} data-popover-item>
+                      <Link
+                        href={item.href}
+                        className={`${styles.popoverItem} ${!readIds.has(item.id) ? styles.popoverItemUnread : ''}`}
+                        onClick={() => {
+                          setReadIds((prev) => new Set(prev).add(item.id));
+                          setOpenPopover(null);
+                        }}
+                      >
+                        <span className={styles.popoverItemTitle}>{item.title}</span>
+                        <span className={styles.popoverItemMeta}>{item.meta}</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className={styles.popoverWrap}>
+          <button
+            type="button"
+            className={`${styles.iconButton} ${unreadNotifs > 0 ? styles.hasBadge : ''}`}
+            aria-label={t.topbar.notifications}
+            aria-expanded={openPopover === 'notifications'}
+            onClick={() =>
+              setOpenPopover((cur) => (cur === 'notifications' ? null : 'notifications'))
+            }
+          >
+            <Bell size={19} aria-hidden />
+          </button>
+
+          {openPopover === 'notifications' && (
+            <div
+              className={styles.popoverPanel}
+              data-popover-panel
+              role="dialog"
+              aria-label={t.topbar.notifications}
+            >
+              <div className={styles.popoverHeader}>
+                <span>{t.topbar.notifications}</span>
+                {unreadNotifs > 0 && (
+                  <button
+                    type="button"
+                    className={styles.popoverMarkBtn}
+                    onClick={() => markAllRead(notifications)}
+                  >
+                    {locale === 'vi' ? 'Đã đọc hết' : 'Mark read'}
+                  </button>
+                )}
+              </div>
+              {notifications.length === 0 ? (
+                <p className={styles.popoverEmpty}>
+                  {locale === 'vi' ? 'Không có thông báo mới' : 'All caught up'}
+                </p>
+              ) : (
+                <ul className={styles.popoverList}>
+                  {notifications.map((item) => (
+                    <li key={item.id} data-popover-item>
+                      <Link
+                        href={item.href}
+                        className={`${styles.popoverItem} ${!readIds.has(item.id) ? styles.popoverItemUnread : ''}`}
+                        onClick={() => {
+                          setReadIds((prev) => new Set(prev).add(item.id));
+                          setOpenPopover(null);
+                        }}
+                      >
+                        <span className={styles.popoverItemTitle}>{item.title}</span>
+                        <span className={styles.popoverItemMeta}>{item.meta}</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
 
         {isDevAuth ? (
-          <div ref={menuRef} className={styles.roleWrap}>
+          <div className={styles.roleWrap}>
             <button
               type="button"
               className={`${styles.userTrigger} ${roleMenuOpen ? styles.userTriggerOpen : ''}`}
-              onClick={() => setRoleMenuOpen((open) => !open)}
+              onClick={() => setOpenPopover((cur) => (cur === 'role' ? null : 'role'))}
               aria-haspopup="listbox"
               aria-expanded={roleMenuOpen}
               aria-label="Switch dev role"

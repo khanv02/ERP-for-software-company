@@ -83,6 +83,19 @@ export function CurrencySelector({ value, onChange }: CurrencySelectorProps) {
     >
       <h2 id="currency-title" className={styles.currencyTitle}>
         {t.dashboard.selectCurrency}
+        {value !== 'USD' && (
+          <span
+            style={{
+              display: 'block',
+              fontSize: 11,
+              fontWeight: 400,
+              color: 'var(--text-muted)',
+              marginTop: 2,
+            }}
+          >
+            {t.dashboard.referenceRateNote}
+          </span>
+        )}
       </h2>
       <div className={styles.currencyRow}>
         <button

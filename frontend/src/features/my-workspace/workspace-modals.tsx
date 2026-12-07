@@ -2,14 +2,17 @@
 
 import { useState, type FormEvent } from 'react';
 import {
+  calculateWorkingDays,
   createLeaveRequestSchema,
   createTimesheetSchema,
   isDateInPeriod,
+  isTimesheetInPeriod,
   type LeaveRequest,
   type PayrollPeriod,
   type Project,
   type Timesheet,
 } from '@erp/shared';
+import { Modal } from '@/components/ui/modal';
 import styles from '@/components/ui/data-page.module.css';
 import { useLanguage } from '@/lib/i18n';
 
@@ -52,7 +55,7 @@ export function TimesheetModal({
       return;
     }
 
-    if (lockedPeriods.some((p) => isDateInPeriod(parsed.data.weekStart, p))) {
+    if (lockedPeriods.some((p) => isTimesheetInPeriod(parsed.data.weekStart, p))) {
       setFormError(t.myWorkspacePage.lockedPeriodError);
       return;
     }
@@ -76,7 +79,7 @@ export function TimesheetModal({
   };
 
   return (
-    <div className={styles.modalBackdrop} role="dialog" aria-modal="true">
+    <Modal open onClose={onClose} ariaLabel={t.myWorkspacePage.logTime}>
       <form className={styles.modal} onSubmit={handleSubmit}>
         <h3 className={styles.modalTitle}>{t.myWorkspacePage.logTime}</h3>
         <div className={styles.formGrid}>
@@ -141,7 +144,7 @@ export function TimesheetModal({
           </button>
         </div>
       </form>
-    </div>
+    </Modal>
   );
 }
 
@@ -164,19 +167,28 @@ export function LeaveRequestModal({
   const [leaveType, setLeaveType] = useState<LeaveRequest['leaveType']>('annual');
   const [startDate, setStartDate] = useState('2026-12-21');
   const [endDate, setEndDate] = useState('2026-12-22');
-  const [days, setDays] = useState('2');
+  const [isHalfDay, setIsHalfDay] = useState(false);
   const [reason, setReason] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+
+  const workingDays = calculateWorkingDays(startDate, endDate);
+  const isSingleWorkingDay = startDate === endDate && workingDays === 1;
+  const computedDays = isSingleWorkingDay && isHalfDay ? 0.5 : workingDays;
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     setFormError(null);
 
+    if (workingDays === 0) {
+      setFormError(t.myWorkspacePage.noWorkingDays);
+      return;
+    }
+
     const parsed = createLeaveRequestSchema.safeParse({
       leaveType,
       startDate,
       endDate,
-      days: Number(days),
+      days: computedDays,
       reason: reason.trim() || null,
     });
     if (!parsed.success) {
@@ -203,7 +215,7 @@ export function LeaveRequestModal({
   };
 
   return (
-    <div className={styles.modalBackdrop} role="dialog" aria-modal="true">
+    <Modal open onClose={onClose} ariaLabel={t.myWorkspacePage.requestLeave}>
       <form className={styles.modal} onSubmit={handleSubmit}>
         <h3 className={styles.modalTitle}>{t.myWorkspacePage.requestLeave}</h3>
         <div className={styles.formGrid}>
@@ -219,25 +231,22 @@ export function LeaveRequestModal({
               <option value="unpaid">{t.hrPage.leaveTypes.unpaid}</option>
             </select>
           </label>
-          <label className={styles.formField}>
-            <span className={styles.formLabel}>{t.hrPage.days}</span>
-            <input
-              type="number"
-              min={0.5}
-              step={0.5}
-              className={styles.formInput}
-              value={days}
-              onChange={(e) => setDays(e.target.value)}
-              required
-            />
-          </label>
+          <div className={styles.formField}>
+            <span className={styles.formLabel}>{t.myWorkspacePage.workingDaysLabel}</span>
+            <output className={styles.formInput} style={{ display: 'flex', alignItems: 'center' }}>
+              {computedDays} {t.myWorkspacePage.daysUnit}
+            </output>
+          </div>
           <label className={styles.formField}>
             <span className={styles.formLabel}>{t.myWorkspacePage.startDate}</span>
             <input
               type="date"
               className={styles.formInput}
               value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
+              onChange={(e) => {
+                setStartDate(e.target.value);
+                if (e.target.value !== endDate) setIsHalfDay(false);
+              }}
               required
             />
           </label>
@@ -247,10 +256,26 @@ export function LeaveRequestModal({
               type="date"
               className={styles.formInput}
               value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
+              onChange={(e) => {
+                setEndDate(e.target.value);
+                if (startDate !== e.target.value) setIsHalfDay(false);
+              }}
               required
             />
           </label>
+          {isSingleWorkingDay && (
+            <label
+              className={`${styles.formField} ${styles.formFieldFull}`}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
+            >
+              <input
+                type="checkbox"
+                checked={isHalfDay}
+                onChange={(e) => setIsHalfDay(e.target.checked)}
+              />
+              <span className={styles.formLabel}>{t.myWorkspacePage.halfDay}</span>
+            </label>
+          )}
           <label className={`${styles.formField} ${styles.formFieldFull}`}>
             <span className={styles.formLabel}>{t.myWorkspacePage.reason}</span>
             <input
@@ -275,6 +300,6 @@ export function LeaveRequestModal({
           </button>
         </div>
       </form>
-    </div>
+    </Modal>
   );
 }

@@ -4,16 +4,18 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { FolderPlus, Search } from 'lucide-react';
 import {
   createProjectSchema,
+  isTimesheetInPeriod,
   type Project,
-  type Timesheet,
 } from '@erp/shared';
+import { Modal } from '@/components/ui/modal';
 import { Pagination } from '@/components/ui/pagination';
 import { approvalStatusTone } from '@/components/ui/status-badge';
 import styles from '@/components/ui/data-page.module.css';
 import { formatCurrencyAmount } from '@/lib/currency';
+import { useErpStore } from '@/lib/erp-store';
 import { useLanguage } from '@/lib/i18n';
 import { paginate } from '@/lib/paginate';
-import { INITIAL_PROJECTS, INITIAL_TIMESHEETS } from './mock-data';
+import { useRole } from '@/lib/role-context';
 
 type ProjectsTab = 'projects' | 'timesheets';
 
@@ -27,13 +29,20 @@ const projectTone: Record<Project['status'], string> = {
 };
 
 export function ProjectsView() {
-  const { t } = useLanguage();
+  const { locale, t } = useLanguage();
+  const { role, profile } = useRole();
+  const {
+    profiles,
+    projects,
+    timesheets,
+    payrollPeriods,
+    addProject,
+    decideTimesheet,
+  } = useErpStore();
   const [tab, setTab] = useState<ProjectsTab>('projects');
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
 
-  const [projects, setProjects] = useState<Project[]>(INITIAL_PROJECTS);
-  const [timesheets, setTimesheets] = useState<Timesheet[]>(INITIAL_TIMESHEETS);
   const [modalOpen, setModalOpen] = useState(false);
 
   const [code, setCode] = useState('');
@@ -42,9 +51,26 @@ export function ProjectsView() {
   const [budgetHours, setBudgetHours] = useState('320');
   const [budgetUsd, setBudgetUsd] = useState('25000');
   const [formError, setFormError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const pmCandidates = useMemo(
+    () => profiles.filter((p) => p.role === 'pm' || p.role === 'admin'),
+    [profiles],
+  );
+  const [selectedPmId, setSelectedPmId] = useState(
+    role === 'pm' ? profile.profileId : (pmCandidates[0]?.id ?? DEFAULT_PM_ID),
+  );
 
   const activeProjectsCount = projects.filter((p) => p.status === 'active').length;
-  const monthHours = timesheets.reduce((sum, ts) => sum + ts.hours, 0);
+  const activePeriod = payrollPeriods[0];
+  const approvedTimesheets = timesheets.filter(
+    (ts) => ts.status === 'approved' || ts.status === 'locked',
+  );
+  const monthHours = activePeriod
+    ? approvedTimesheets
+        .filter((ts) => isTimesheetInPeriod(ts.weekStart, activePeriod))
+        .reduce((sum, ts) => sum + ts.hours, 0)
+    : approvedTimesheets.reduce((sum, ts) => sum + ts.hours, 0);
   const pendingTimesheets = timesheets.filter((ts) => ts.status === 'submitted').length;
 
   const filteredProjects = useMemo(() => {
@@ -81,11 +107,13 @@ export function ProjectsView() {
     e.preventDefault();
     setFormError(null);
 
+    const pmId = role === 'pm' ? profile.profileId : selectedPmId || DEFAULT_PM_ID;
+    const pmOwner = profiles.find((p) => p.id === pmId);
     const parsed = createProjectSchema.safeParse({
       code: code.trim().toUpperCase(),
       name: name.trim(),
       clientName: clientName.trim(),
-      pmId: DEFAULT_PM_ID,
+      pmId,
       budgetHours: Number(budgetHours),
       budgetUsd: Number(budgetUsd),
       status: 'active',
@@ -99,10 +127,10 @@ export function ProjectsView() {
     const created: Project = {
       id: crypto.randomUUID(),
       ...parsed.data,
-      pmName: 'Hoa Le',
+      pmName: pmOwner?.fullName ?? profile.name,
       loggedHours: 0,
     };
-    setProjects((prev) => [created, ...prev]);
+    addProject(created);
     setCode('');
     setName('');
     setClientName('');
@@ -110,11 +138,11 @@ export function ProjectsView() {
   };
 
   const handleTimesheetDecision = (id: string, decision: 'approved' | 'rejected') => {
-    setTimesheets((prev) =>
-      prev.map((ts) =>
-        ts.id === id && ts.status === 'submitted' ? { ...ts, status: decision } : ts,
-      ),
-    );
+    setActionError(null);
+    const result = decideTimesheet(id, decision, profile.profileId);
+    if (!result.ok && result.code === 'PERIOD_LOCKED') {
+      setActionError(t.projectsPage.periodLockedError);
+    }
   };
 
   return (
@@ -181,6 +209,7 @@ export function ProjectsView() {
               onClick={() => {
                 setTab(key);
                 setPage(1);
+                setActionError(null);
               }}
             >
               {key === 'projects'
@@ -189,6 +218,12 @@ export function ProjectsView() {
             </button>
           ))}
         </div>
+
+        {actionError && (
+          <p className={styles.formError} role="alert">
+            {actionError}
+          </p>
+        )}
 
         <div className={styles.tableWrap}>
           {tab === 'projects' ? (
@@ -224,7 +259,7 @@ export function ProjectsView() {
                         {project.loggedHours} / {project.budgetHours} h
                       </td>
                       <td className={`${styles.alignRight} ${styles.tabular}`}>
-                        {formatCurrencyAmount(project.budgetUsd, 'USD', true)}
+                        {formatCurrencyAmount(project.budgetUsd, 'USD', true, locale)}
                       </td>
                       <td>
                         <span className={`${styles.badge} ${projectTone[project.status]}`}>
@@ -306,9 +341,12 @@ export function ProjectsView() {
         )}
       </section>
 
-      {modalOpen && (
-        <div className={styles.modalBackdrop} role="dialog" aria-modal="true">
-          <form className={styles.modal} onSubmit={handleCreateProject}>
+      <Modal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        ariaLabel={t.projectsPage.newProject}
+      >
+        <form className={styles.modal} onSubmit={handleCreateProject}>
             <h3 className={styles.modalTitle}>{t.projectsPage.newProject}</h3>
             <div className={styles.formGrid}>
               <label className={styles.formField}>
@@ -341,6 +379,22 @@ export function ProjectsView() {
                   required
                 />
               </label>
+              {role === 'admin' && pmCandidates.length > 0 && (
+                <label className={`${styles.formField} ${styles.formFieldFull}`}>
+                  <span className={styles.formLabel}>PM</span>
+                  <select
+                    className={styles.formInput}
+                    value={selectedPmId}
+                    onChange={(e) => setSelectedPmId(e.target.value)}
+                  >
+                    {pmCandidates.map((pm) => (
+                      <option key={pm.id} value={pm.id}>
+                        {pm.fullName} ({pm.role})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <label className={styles.formField}>
                 <span className={styles.formLabel}>{t.projectsPage.budgetHours}</span>
                 <input
@@ -383,8 +437,7 @@ export function ProjectsView() {
               </button>
             </div>
           </form>
-        </div>
-      )}
+      </Modal>
     </div>
   );
 }

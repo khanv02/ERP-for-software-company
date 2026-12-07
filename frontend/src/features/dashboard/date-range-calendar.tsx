@@ -136,7 +136,12 @@ export function DateRangeCalendar() {
           {t.dashboard.cancel}
         </button>
         {/* TODO: wire filter action to backend transactions query */}
-        <button type="button" className={styles.btnPrimary} disabled={!range.end}>
+        <button
+          type="button"
+          className={styles.btnPrimary}
+          disabled
+          title={t.common.comingSoon}
+        >
           {t.dashboard.filter}
         </button>
       </div>

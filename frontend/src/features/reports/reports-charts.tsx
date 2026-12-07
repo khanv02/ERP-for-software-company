@@ -26,17 +26,25 @@ const COST_BREAKDOWN = [
   { key: 'designQa', pct: 10, color: '#34d399' },
 ] as const;
 
-const MAX_VALUE = 25000;
 const PLOT_TOP = 16;
 const PLOT_BOTTOM = 164;
 const PLOT_HEIGHT = PLOT_BOTTOM - PLOT_TOP;
 const RADIUS = 62;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
+function computeNiceAxisMax(values: readonly number[], step = 5000): number {
+  const peak = Math.max(0, ...values);
+  return Math.max(step * 2, Math.ceil((peak * 1.1) / step) * step);
+}
+
 export function ReportsCharts() {
-  const { t } = useLanguage();
+  const { locale, t } = useLanguage();
   const rootRef = useRef<HTMLDivElement>(null);
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const maxValue = computeNiceAxisMax(
+    MONTHLY_SERIES.flatMap((item) => [item.revenue, item.cost]),
+  );
+  const yTicks = [0, maxValue / 2, maxValue];
 
   useGSAP(
     () => {
@@ -92,8 +100,8 @@ export function ReportsCharts() {
           role="img"
           aria-label={t.reportsPage.revenueVsCost}
         >
-          {[0, 12500, 25000].map((tick) => {
-            const y = PLOT_BOTTOM - (tick / MAX_VALUE) * PLOT_HEIGHT;
+          {yTicks.map((tick) => {
+            const y = PLOT_BOTTOM - (tick / maxValue) * PLOT_HEIGHT;
             return (
               <g key={tick}>
                 <line x1={38} y1={y} x2={446} y2={y} className={styles.gridLine} />
@@ -106,8 +114,8 @@ export function ReportsCharts() {
 
           {MONTHLY_SERIES.map((item, idx) => {
             const groupX = 56 + idx * 66;
-            const revH = (item.revenue / MAX_VALUE) * PLOT_HEIGHT;
-            const costH = (item.cost / MAX_VALUE) * PLOT_HEIGHT;
+            const revH = (item.revenue / maxValue) * PLOT_HEIGHT;
+            const costH = (item.cost / maxValue) * PLOT_HEIGHT;
             const isHovered = hoveredIdx === idx;
 
             return (
@@ -160,8 +168,8 @@ export function ReportsCharts() {
                       fontSize="10"
                       fontWeight="600"
                     >
-                      {formatCurrencyAmount(item.revenue, 'USD', true)} /{' '}
-                      {formatCurrencyAmount(item.cost, 'USD', true)}
+                      {formatCurrencyAmount(item.revenue, 'USD', true, locale)} /{' '}
+                      {formatCurrencyAmount(item.cost, 'USD', true, locale)}
                     </text>
                   </g>
                 )}

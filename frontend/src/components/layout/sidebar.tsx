@@ -241,9 +241,9 @@ export function Sidebar() {
         </svg>
       </Link>
 
-      <nav aria-label="Main">
+      <nav aria-label="Main" className={styles.navWrap}>
+        <div ref={indicatorRef} className={styles.navIndicator} aria-hidden />
         <ul className={styles.nav}>
-          <div ref={indicatorRef} className={styles.navIndicator} aria-hidden />
           {navItems.map(({ href, label, icon: Icon }, index) => {
             const active = index === activeIndex;
             return (

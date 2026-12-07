@@ -189,6 +189,10 @@
   padding: 22px 24px 16px;
 }
 
+.tableWrap {
+  overflow-x: auto;
+}
+
 .table {
   width: 100%;
   margin-top: 8px;
@@ -467,9 +471,53 @@
   text-align: right;
 }
 
+@media (max-width: 1360px) and (min-width: 1201px) {
+  .tile {
+    padding: 14px 14px;
+  }
+
+  .tileAmount {
+    font-size: clamp(22px, 2vw, 30px);
+  }
+
+  .tileAmountCompact {
+    font-size: clamp(18px, 1.5vw, 22px);
+  }
+}
+
 @media (max-width: 1200px) {
   .grid,
   .bottomRow {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 720px) {
+  .wallet,
+  .history,
+  .calendar,
+  .chartCard {
+    padding: 16px;
+  }
+
+  .walletTiles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tile {
+    min-height: 96px;
+    gap: 10px;
+  }
+}
+
+@media (max-width: 520px) {
+  .share {
+    grid-template-columns: 32px minmax(0, 1fr) 46px;
+    gap: 10px;
+  }
+
+  .shareSwatch {
+    width: 32px;
+    height: 32px;
   }
 }

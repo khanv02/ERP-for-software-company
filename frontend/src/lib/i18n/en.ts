@@ -29,6 +29,7 @@ export const en = {
     prevPage: 'Previous page',
     nextPage: 'Next page',
     noResults: 'No matching records found.',
+    comingSoon: 'Coming soon',
   },
   dashboard: {
     wallet: 'Wallet',
@@ -36,6 +37,7 @@ export const en = {
     totalExpenses: 'Total Expenses',
     totalInvestments: 'Total Investments',
     selectCurrency: 'Select Currency',
+    referenceRateNote: 'Reference display rate',
     prevCurrency: 'Previous currency',
     nextCurrency: 'Next currency',
     transactionHistory: 'Transaction History',
@@ -93,9 +95,9 @@ export const en = {
     cardDeactivated: 'Card Deactivated',
     monthlyLimit: 'Monthly Limit',
     statuses: {
-      posted: 'Posted',
-      pending: 'Pending',
       draft: 'Draft',
+      posted: 'Posted',
+      locked: 'Locked',
     },
   },
   adminPage: {
@@ -202,6 +204,7 @@ export const en = {
       'Locking this period freezes all approved timesheets and leave requests inside the date range. Locked records cannot be edited or deleted.',
     confirmLock: 'Confirm Lock',
     insufficientLeave: 'Employee does not have enough annual leave balance.',
+    periodLockedError: 'Cannot approve or reject records in a locked payroll period.',
     leaveTypes: {
       annual: 'Annual',
       sick: 'Sick',
@@ -235,6 +238,7 @@ export const en = {
     newProject: 'New Project',
     createProject: 'Create Project',
     invalidProject: 'Please check project fields and try again.',
+    periodLockedError: 'Cannot approve or reject timesheets in a locked payroll period.',
     statuses: {
       active: 'Active',
       on_hold: 'On Hold',
@@ -259,6 +263,9 @@ export const en = {
     reason: 'Reason',
     invalidInput: 'Please check your input values.',
     lockedPeriodError: 'Cannot submit into a locked payroll period.',
+    halfDay: 'Half day (0.5)',
+    workingDaysLabel: 'Working days (Mon–Fri)',
+    noWorkingDays: 'Selected range contains only weekend days.',
   },
   roleDashboard: {
     hrTitle: 'Pending Leave Approvals',

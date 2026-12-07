@@ -3,115 +3,32 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { RotateCcw, Save, Search, UserPlus } from "lucide-react";
 import { ROLES, inviteUserSchema, type UserRole } from "@erp/shared";
+import { Modal } from "@/components/ui/modal";
 import { Pagination } from "@/components/ui/pagination";
 import styles from "@/components/ui/data-page.module.css";
 import { useCompanySettings } from "@/lib/company-settings";
+import { useErpStore } from "@/lib/erp-store";
 import { useLanguage } from "@/lib/i18n";
 import { paginate } from "@/lib/paginate";
 
 type AdminTab = "users" | "settings";
 
-interface MockUser {
-  id: number;
-  name: string;
-  email: string;
-  department: string;
-  role: UserRole;
-  status: "active" | "invited";
-}
-
-// Mock directory aligned with HR profiles; replace with GET/POST /api/v1/users in SPEC.md T15.
-const INITIAL_USERS: MockUser[] = [
-  {
-    id: 1,
-    name: "Khang Pham",
-    email: "khang.pham@software.com",
-    department: "Executive",
-    role: "admin",
-    status: "active",
-  },
-  {
-    id: 2,
-    name: "Linh Tran",
-    email: "linh.tran@software.com",
-    department: "People & HR",
-    role: "hr",
-    status: "active",
-  },
-  {
-    id: 3,
-    name: "Minh Pham",
-    email: "minh.pham@software.com",
-    department: "Finance",
-    role: "finance",
-    status: "active",
-  },
-  {
-    id: 4,
-    name: "Hoa Le",
-    email: "hoa.le@software.com",
-    department: "Delivery",
-    role: "pm",
-    status: "active",
-  },
-  {
-    id: 5,
-    name: "Nam Vu",
-    email: "nam.vu@software.com",
-    department: "Engineering",
-    role: "employee",
-    status: "active",
-  },
-  {
-    id: 6,
-    name: "Trang Do",
-    email: "trang.do@software.com",
-    department: "Engineering",
-    role: "employee",
-    status: "active",
-  },
-  {
-    id: 7,
-    name: "Duc Bui",
-    email: "duc.bui@software.com",
-    department: "QA & Testing",
-    role: "employee",
-    status: "active",
-  },
-  {
-    id: 8,
-    name: "Quynh Hoang",
-    email: "quynh.hoang@software.com",
-    department: "Product Design",
-    role: "employee",
-    status: "invited",
-  },
-];
-
-const DEPARTMENTS = [
-  "Executive",
-  "People & HR",
-  "Finance",
-  "Delivery",
-  "Engineering",
-  "QA & Testing",
-  "Product Design",
-];
-
 const PAGE_SIZE = 5;
 
 export function AdminView() {
-  const { t } = useLanguage();
+  const { locale, t } = useLanguage();
   const { settings, updateSettings, resetSettings } = useCompanySettings();
+  const { profiles, departments, addProfile } = useErpStore();
   const [tab, setTab] = useState<AdminTab>("users");
-  const [users, setUsers] = useState<MockUser[]>(INITIAL_USERS);
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
   const [modalOpen, setModalOpen] = useState(false);
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
-  const [department, setDepartment] = useState("Engineering");
+  const [departmentId, setDepartmentId] = useState(
+    departments.find((d) => d.code === "ENG")?.id ?? departments[0]?.id ?? "",
+  );
   const [role, setRole] = useState<UserRole>("employee");
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -132,17 +49,24 @@ export function AdminView() {
     setSettingsSaved(true);
   };
 
+  const departmentMap = useMemo(
+    () => new Map(departments.map((d) => [d.id, locale === "vi" ? d.nameVi : d.nameEn])),
+    [departments, locale],
+  );
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return users;
-    return users.filter(
-      (u) =>
-        u.name.toLowerCase().includes(q) ||
+    if (!q) return profiles;
+    return profiles.filter((u) => {
+      const deptName = (u.departmentId ? departmentMap.get(u.departmentId) : "") ?? "";
+      return (
+        u.fullName.toLowerCase().includes(q) ||
         u.email.toLowerCase().includes(q) ||
-        u.department.toLowerCase().includes(q) ||
-        u.role.toLowerCase().includes(q),
-    );
-  }, [query, users]);
+        deptName.toLowerCase().includes(q) ||
+        u.role.toLowerCase().includes(q)
+      );
+    });
+  }, [departmentMap, profiles, query]);
 
   const {
     items: paginated,
@@ -158,7 +82,7 @@ export function AdminView() {
       email,
       fullName,
       role,
-      departmentId: null,
+      departmentId: departmentId || null,
       position: null,
       contractType: "full_time",
     });
@@ -169,7 +93,7 @@ export function AdminView() {
     }
 
     if (
-      users.some(
+      profiles.some(
         (u) => u.email.toLowerCase() === parsed.data.email.toLowerCase(),
       )
     ) {
@@ -177,18 +101,18 @@ export function AdminView() {
       return;
     }
 
-    const nextId = Math.max(0, ...users.map((u) => u.id)) + 1;
-    setUsers((prev) => [
-      {
-        id: nextId,
-        name: parsed.data.fullName,
-        email: parsed.data.email,
-        department,
-        role: parsed.data.role,
-        status: "invited",
-      },
-      ...prev,
-    ]);
+    addProfile({
+      id: crypto.randomUUID(),
+      fullName: parsed.data.fullName,
+      email: parsed.data.email,
+      role: parsed.data.role,
+      departmentId: parsed.data.departmentId,
+      position: parsed.data.position,
+      contractType: parsed.data.contractType,
+      annualLeaveBalance: 12,
+      hourlyRateUsd: 40,
+      status: "invited",
+    });
     setFullName("");
     setEmail("");
     setRole("employee");
@@ -277,9 +201,11 @@ export function AdminView() {
               ) : (
                 paginated.map((user) => (
                   <tr key={user.id}>
-                    <td className={styles.strong}>{user.name}</td>
+                    <td className={styles.strong}>{user.fullName}</td>
                     <td>{user.email}</td>
-                    <td>{user.department}</td>
+                    <td>
+                      {(user.departmentId ? departmentMap.get(user.departmentId) : null) ?? "—"}
+                    </td>
                     <td>
                       <span className={`${styles.badge} ${styles.badgeBlue}`}>
                         {user.role.toUpperCase()}
@@ -393,9 +319,12 @@ export function AdminView() {
         )}
       </section>
 
-      {modalOpen && (
-        <div className={styles.modalBackdrop} role="dialog" aria-modal="true">
-          <form className={styles.modal} onSubmit={handleInviteUser}>
+      <Modal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        ariaLabel={t.adminPage.addUser}
+      >
+        <form className={styles.modal} onSubmit={handleInviteUser}>
             <h3 className={styles.modalTitle}>{t.adminPage.addUser}</h3>
             <div className={styles.formGrid}>
               <label className={`${styles.formField} ${styles.formFieldFull}`}>
@@ -425,12 +354,12 @@ export function AdminView() {
                 </span>
                 <select
                   className={styles.formInput}
-                  value={department}
-                  onChange={(e) => setDepartment(e.target.value)}
+                  value={departmentId}
+                  onChange={(e) => setDepartmentId(e.target.value)}
                 >
-                  {DEPARTMENTS.map((dept) => (
-                    <option key={dept} value={dept}>
-                      {dept}
+                  {departments.map((dept) => (
+                    <option key={dept.id} value={dept.id}>
+                      {locale === "vi" ? dept.nameVi : dept.nameEn}
                     </option>
                   ))}
                 </select>
@@ -468,8 +397,7 @@ export function AdminView() {
               </button>
             </div>
           </form>
-        </div>
-      )}
+      </Modal>
     </div>
   );
 }

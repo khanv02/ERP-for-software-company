@@ -1,40 +1,48 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { Lock, Search } from 'lucide-react';
+import { useMemo, useState, type FormEvent } from 'react';
+import { CalendarPlus, Lock, Search } from 'lucide-react';
 import {
-  isDateInPeriod,
+  createPayrollPeriodSchema,
   type LeaveRequest,
   type PayrollPeriod,
-  type Profile,
 } from '@erp/shared';
+import { Modal } from '@/components/ui/modal';
 import { Pagination } from '@/components/ui/pagination';
 import { approvalStatusTone } from '@/components/ui/status-badge';
 import styles from '@/components/ui/data-page.module.css';
 import { formatCurrencyAmount } from '@/lib/currency';
+import { useErpStore } from '@/lib/erp-store';
 import { useLanguage } from '@/lib/i18n';
 import { paginate } from '@/lib/paginate';
-import {
-  INITIAL_LEAVE_REQUESTS,
-  INITIAL_PAYROLL_PERIODS,
-  INITIAL_PROFILES,
-} from './mock-data';
+import { useRole } from '@/lib/role-context';
 
 type HrTab = 'leaves' | 'employees' | 'payroll';
 
 const PAGE_SIZE = 5;
 
 export function HrView() {
-  const { t } = useLanguage();
+  const { locale, t } = useLanguage();
+  const { profile } = useRole();
+  const {
+    profiles,
+    leaveRequests: leaves,
+    payrollPeriods: periods,
+    addPayrollPeriod,
+    decideLeaveRequest,
+    lockPeriod,
+  } = useErpStore();
   const [tab, setTab] = useState<HrTab>('leaves');
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
 
-  const [profiles, setProfiles] = useState<Profile[]>(INITIAL_PROFILES);
-  const [leaves, setLeaves] = useState<LeaveRequest[]>(INITIAL_LEAVE_REQUESTS);
-  const [periods, setPeriods] = useState<PayrollPeriod[]>(INITIAL_PAYROLL_PERIODS);
   const [lockingPeriod, setLockingPeriod] = useState<PayrollPeriod | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [periodModalOpen, setPeriodModalOpen] = useState(false);
+  const [periodKey, setPeriodKey] = useState('');
+  const [periodStart, setPeriodStart] = useState('');
+  const [periodEnd, setPeriodEnd] = useState('');
+  const [periodError, setPeriodError] = useState<string | null>(null);
 
   const pendingLeavesCount = leaves.filter((l) => l.status === 'submitted').length;
   const currentPeriod = periods[0];
@@ -77,47 +85,63 @@ export function HrView() {
 
   const handleLeaveDecision = (leave: LeaveRequest, decision: 'approved' | 'rejected') => {
     setErrorMsg(null);
-    if (leave.status !== 'submitted') return;
-
-    // Enforce V13: annual leave approval checks & decrements annualLeaveBalance
-    if (decision === 'approved' && leave.leaveType === 'annual') {
-      const owner = profiles.find((p) => p.id === leave.employeeId);
-      if (!owner || owner.annualLeaveBalance < leave.days) {
+    const result = decideLeaveRequest(leave.id, decision, profile.profileId);
+    if (!result.ok) {
+      if (result.code === 'PERIOD_LOCKED') {
+        setErrorMsg(t.hrPage.periodLockedError);
+      } else if (result.code === 'INSUFFICIENT_LEAVE') {
         setErrorMsg(t.hrPage.insufficientLeave);
-        return;
       }
-      setProfiles((prev) =>
-        prev.map((p) =>
-          p.id === leave.employeeId
-            ? { ...p, annualLeaveBalance: Number((p.annualLeaveBalance - leave.days).toFixed(1)) }
-            : p,
-        ),
-      );
     }
-
-    setLeaves((prev) =>
-      prev.map((item) => (item.id === leave.id ? { ...item, status: decision } : item)),
-    );
   };
 
   const handleConfirmLock = () => {
     if (!lockingPeriod || lockingPeriod.status === 'locked') return;
-    const nowIso = new Date().toISOString();
-
-    // Mirror V5: locking period atomically locks approved leave requests whose startDate is in period
-    setPeriods((prev) =>
-      prev.map((p) =>
-        p.id === lockingPeriod.id ? { ...p, status: 'locked', lockedAt: nowIso } : p,
-      ),
-    );
-    setLeaves((prev) =>
-      prev.map((l) =>
-        l.status === 'approved' && isDateInPeriod(l.startDate, lockingPeriod)
-          ? { ...l, status: 'locked', payrollPeriodId: lockingPeriod.id }
-          : l,
-      ),
-    );
+    lockPeriod(lockingPeriod.id, profile.profileId);
     setLockingPeriod(null);
+  };
+
+  const handleCreatePeriod = (e: FormEvent) => {
+    e.preventDefault();
+    setPeriodError(null);
+    const parsed = createPayrollPeriodSchema.safeParse({
+      periodKey: periodKey.trim(),
+      startDate: periodStart,
+      endDate: periodEnd,
+    });
+
+    if (!parsed.success) {
+      setPeriodError(parsed.error.issues[0]?.message ?? 'Invalid payroll period');
+      return;
+    }
+    if (periods.some((p) => p.periodKey === parsed.data.periodKey)) {
+      setPeriodError(locale === 'vi' ? 'Kỳ lương đã tồn tại' : 'Payroll period already exists');
+      return;
+    }
+    if (
+      periods.some(
+        (p) => p.startDate <= parsed.data.endDate && p.endDate >= parsed.data.startDate,
+      )
+    ) {
+      setPeriodError(
+        locale === 'vi' ? 'Ngày bị trùng với kỳ lương khác' : 'Date range overlaps an existing period',
+      );
+      return;
+    }
+
+    addPayrollPeriod({
+      id: crypto.randomUUID(),
+      periodKey: parsed.data.periodKey,
+      startDate: parsed.data.startDate,
+      endDate: parsed.data.endDate,
+      status: 'open',
+      lockedBy: null,
+      lockedAt: null,
+    });
+    setPeriodKey('');
+    setPeriodStart('');
+    setPeriodEnd('');
+    setPeriodModalOpen(false);
   };
 
   return (
@@ -151,7 +175,7 @@ export function HrView() {
             </h2>
             <p className={styles.subtitle}>{t.hrPage.subtitle}</p>
           </div>
-          {tab !== 'payroll' && (
+          {tab !== 'payroll' ? (
             <label className={styles.search}>
               <span className="sr-only">{t.common.searchPlaceholder}</span>
               <input
@@ -165,6 +189,18 @@ export function HrView() {
               />
               <Search size={15} aria-hidden />
             </label>
+          ) : (
+            <button
+              type="button"
+              className={styles.primaryBtn}
+              onClick={() => {
+                setPeriodError(null);
+                setPeriodModalOpen(true);
+              }}
+            >
+              <CalendarPlus size={15} aria-hidden />
+              {locale === 'vi' ? 'Tạo kỳ lương' : 'New Period'}
+            </button>
           )}
         </div>
 
@@ -292,7 +328,7 @@ export function HrView() {
                         {p.annualLeaveBalance}
                       </td>
                       <td className={`${styles.alignRight} ${styles.tabular}`}>
-                        {formatCurrencyAmount(p.hourlyRateUsd, 'USD', true)}
+                        {formatCurrencyAmount(p.hourlyRateUsd, 'USD', true, locale)}
                       </td>
                     </tr>
                   ))
@@ -355,8 +391,12 @@ export function HrView() {
         )}
       </section>
 
-      {lockingPeriod && (
-        <div className={styles.modalBackdrop} role="dialog" aria-modal="true">
+      <Modal
+        open={Boolean(lockingPeriod)}
+        onClose={() => setLockingPeriod(null)}
+        ariaLabel={t.hrPage.lockModalTitle}
+      >
+        {lockingPeriod && (
           <div className={styles.modal}>
             <h3 className={styles.modalTitle}>
               {t.hrPage.lockModalTitle} ({lockingPeriod.periodKey})
@@ -376,8 +416,74 @@ export function HrView() {
               </button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
+
+      <Modal
+        open={periodModalOpen}
+        onClose={() => setPeriodModalOpen(false)}
+        ariaLabel={locale === 'vi' ? 'Tạo kỳ lương mới' : 'Create Payroll Period'}
+      >
+        <form className={styles.modal} onSubmit={handleCreatePeriod}>
+          <h3 className={styles.modalTitle}>
+            {locale === 'vi' ? 'Tạo kỳ lương mới' : 'Create Payroll Period'}
+          </h3>
+          <div className={styles.formGrid}>
+            <label className={`${styles.formField} ${styles.formFieldFull}`}>
+              <span className={styles.formLabel}>{t.hrPage.periodKey} (YYYY-MM)</span>
+              <input
+                type="text"
+                className={styles.formInput}
+                value={periodKey}
+                onChange={(e) => setPeriodKey(e.target.value)}
+                placeholder="2027-01"
+                required
+              />
+            </label>
+            <label className={styles.formField}>
+              <span className={styles.formLabel}>
+                {locale === 'vi' ? 'Ngày bắt đầu' : 'Start Date'}
+              </span>
+              <input
+                type="date"
+                className={styles.formInput}
+                value={periodStart}
+                onChange={(e) => setPeriodStart(e.target.value)}
+                required
+              />
+            </label>
+            <label className={styles.formField}>
+              <span className={styles.formLabel}>
+                {locale === 'vi' ? 'Ngày kết thúc' : 'End Date'}
+              </span>
+              <input
+                type="date"
+                className={styles.formInput}
+                value={periodEnd}
+                onChange={(e) => setPeriodEnd(e.target.value)}
+                required
+              />
+            </label>
+          </div>
+          {periodError && (
+            <p className={styles.formError} role="alert">
+              {periodError}
+            </p>
+          )}
+          <div className={styles.modalActions}>
+            <button
+              type="button"
+              className={styles.secondaryBtn}
+              onClick={() => setPeriodModalOpen(false)}
+            >
+              {t.dashboard.cancel}
+            </button>
+            <button type="submit" className={styles.primaryBtn}>
+              {locale === 'vi' ? 'Tạo kỳ' : 'Create'}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

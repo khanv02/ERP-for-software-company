@@ -1,7 +1,8 @@
 // Mock data for Transactions page; replace with backend finance API in SPEC.md T15.
+import type { JOURNAL_STATUSES } from '@erp/shared';
 import type { CategoryKey } from '@/features/dashboard/mock-data';
 
-export type JournalStatus = 'posted' | 'pending' | 'draft';
+export type JournalStatus = (typeof JOURNAL_STATUSES)[number];
 
 export interface JournalLine {
   accountEn: string;
@@ -55,7 +56,7 @@ export const journalEntries: JournalEntry[] = [
     descriptionEn: 'Engineering Workstations Procurement (MacBook Pro)',
     descriptionVi: 'Mua sắm máy trạm kỹ thuật (MacBook Pro)',
     amount: 6800,
-    status: 'pending',
+    status: 'draft',
     lines: [
       { accountEn: 'IT Equipment', accountVi: 'Thiết bị công nghệ', debit: 6800, credit: 0 },
       { accountEn: 'Accounts Payable', accountVi: 'Phải trả nhà cung cấp', debit: 0, credit: 6800 },
@@ -107,7 +108,7 @@ export const journalEntries: JournalEntry[] = [
     descriptionEn: 'JetBrains & Figma Organization Annual Renewal',
     descriptionVi: 'Gia hạn bản quyền JetBrains & Figma hàng năm',
     amount: 1920,
-    status: 'pending',
+    status: 'draft',
     lines: [
       { accountEn: 'Cloud & SaaS Licenses', accountVi: 'Chi phí Cloud & Bản quyền SaaS', debit: 1920, credit: 0 },
       { accountEn: 'Accounts Payable', accountVi: 'Phải trả nhà cung cấp', debit: 0, credit: 1920 },
@@ -120,7 +121,7 @@ export const journalEntries: JournalEntry[] = [
     descriptionEn: 'November 2026 Engineering Payroll Disbursement',
     descriptionVi: 'Chi trả bảng lương kỹ thuật tháng 11/2026',
     amount: 24800,
-    status: 'posted',
+    status: 'locked',
     lines: [
       { accountEn: 'Engineering Payroll', accountVi: 'Chi phí lương kỹ thuật', debit: 24800, credit: 0 },
       { accountEn: 'Cash & Bank', accountVi: 'Tiền mặt & Ngân hàng', debit: 0, credit: 24800 },

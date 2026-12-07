@@ -1,48 +1,51 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { Search } from 'lucide-react';
+import { useMemo, useState, type FormEvent } from 'react';
+import { Plus, Search } from 'lucide-react';
+import {
+  ACCOUNT_TYPES,
+  createAccountSchema,
+  createDepartmentSchema,
+  type Account,
+} from '@erp/shared';
+import { Modal } from '@/components/ui/modal';
 import { Pagination } from '@/components/ui/pagination';
 import styles from '@/components/ui/data-page.module.css';
 import { formatCurrencyAmount } from '@/lib/currency';
+import { useErpStore } from '@/lib/erp-store';
 import { useLanguage } from '@/lib/i18n';
 import { paginate } from '@/lib/paginate';
-
-const ACCOUNTS = [
-  { code: '1110', nameEn: 'Cash & Bank', nameVi: 'Tiền mặt & Ngân hàng', catEn: 'Asset', catVi: 'Tài sản', balanceUsd: 68450 },
-  { code: '1200', nameEn: 'Accounts Receivable', nameVi: 'Phải thu khách hàng', catEn: 'Asset', catVi: 'Tài sản', balanceUsd: 21500 },
-  { code: '1500', nameEn: 'IT Equipment & Workstations', nameVi: 'Thiết bị công nghệ & Máy trạm', catEn: 'Asset', catVi: 'Tài sản', balanceUsd: 18400 },
-  { code: '2100', nameEn: 'Accounts Payable', nameVi: 'Phải trả nhà cung cấp', catEn: 'Liability', catVi: 'Nợ phải trả', balanceUsd: 8900 },
-  { code: '3100', nameEn: 'Retained Earnings', nameVi: 'Lợi nhuận giữ lại', catEn: 'Equity', catVi: 'Vốn chủ sở hữu', balanceUsd: 54000 },
-  { code: '4100', nameEn: 'Software Service Revenue', nameVi: 'Doanh thu dịch vụ phần mềm', catEn: 'Revenue', catVi: 'Doanh thu', balanceUsd: 112000 },
-  { code: '5100', nameEn: 'Engineering Payroll', nameVi: 'Chi phí lương kỹ thuật', catEn: 'Expense', catVi: 'Chi phí', balanceUsd: 49600 },
-  { code: '5200', nameEn: 'Cloud & SaaS Licenses', nameVi: 'Chi phí Cloud & Bản quyền SaaS', catEn: 'Expense', catVi: 'Chi phí', balanceUsd: 14700 },
-];
-
-const DEPARTMENTS = [
-  { code: 'ENG', nameEn: 'Software Engineering', nameVi: 'Kỹ thuật phần mềm', catEn: 'Delivery', catVi: 'Sản xuất', balanceUsd: 42000 },
-  { code: 'PMO', nameEn: 'Project Management', nameVi: 'Quản lý dự án', catEn: 'Delivery', catVi: 'Sản xuất', balanceUsd: 14500 },
-  { code: 'QAT', nameEn: 'QA & Test Automation', nameVi: 'Kiểm thử & Tự động hóa', catEn: 'Delivery', catVi: 'Sản xuất', balanceUsd: 11200 },
-  { code: 'DES', nameEn: 'Product Design (UI/UX)', nameVi: 'Thiết kế sản phẩm (UI/UX)', catEn: 'Delivery', catVi: 'Sản xuất', balanceUsd: 9600 },
-  { code: 'FIN', nameEn: 'Finance & Accounting', nameVi: 'Tài chính - Kế toán', catEn: 'Operations', catVi: 'Vận hành', balanceUsd: 9800 },
-  { code: 'HRM', nameEn: 'Human Resources', nameVi: 'Nhân sự', catEn: 'Operations', catVi: 'Vận hành', balanceUsd: 8400 },
-];
+import { ACCOUNT_TYPE_LABELS } from './mock-data';
+import { useRole } from '@/lib/role-context';
 
 const PAGE_SIZE = 5;
 
 export function MasterDataView() {
   const { locale, t } = useLanguage();
+  const { role } = useRole();
+  const { accounts, departments, addAccount, addDepartment } = useErpStore();
   const [tab, setTab] = useState<'accounts' | 'departments'>('accounts');
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
 
-  const rows = tab === 'accounts' ? ACCOUNTS : DEPARTMENTS;
+  const [modalOpen, setModalOpen] = useState(false);
+  const [code, setCode] = useState('');
+  const [name, setName] = useState('');
+  const [accountType, setAccountType] = useState<Account['type']>('expense');
+  const [openingBalance, setOpeningBalance] = useState('0');
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const canCreate =
+    (tab === 'accounts' && (role === 'admin' || role === 'finance')) ||
+    (tab === 'departments' && (role === 'admin' || role === 'hr'));
+
+  const rows = tab === 'accounts' ? accounts : departments;
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return rows;
     return rows.filter((r) => {
-      const name = locale === 'vi' ? r.nameVi : r.nameEn;
-      return r.code.toLowerCase().includes(q) || name.toLowerCase().includes(q);
+      const displayName = locale === 'vi' ? r.nameVi : r.nameEn;
+      return r.code.toLowerCase().includes(q) || displayName.toLowerCase().includes(q);
     });
   }, [locale, query, rows]);
 
@@ -51,6 +54,79 @@ export function MasterDataView() {
     page,
     PAGE_SIZE,
   );
+
+  const openModal = () => {
+    setCode('');
+    setName('');
+    setAccountType('expense');
+    setOpeningBalance('0');
+    setFormError(null);
+    setModalOpen(true);
+  };
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+
+    if (tab === 'accounts') {
+      const parsed = createAccountSchema.safeParse({
+        code: code.trim(),
+        name: name.trim(),
+        type: accountType,
+        systemCode: null,
+        isActive: true,
+        openingBalanceUsd: Number(openingBalance),
+      });
+      if (!parsed.success) {
+        setFormError(parsed.error.issues[0]?.message ?? 'Invalid account');
+        return;
+      }
+      if (accounts.some((a) => a.code === parsed.data.code)) {
+        setFormError(locale === 'vi' ? 'Mã tài khoản đã tồn tại' : 'Account code already exists');
+        return;
+      }
+      addAccount({
+        id: crypto.randomUUID(),
+        code: parsed.data.code,
+        nameEn: parsed.data.name,
+        nameVi: parsed.data.name,
+        type: parsed.data.type,
+        systemCode: null,
+        catEn: ACCOUNT_TYPE_LABELS[parsed.data.type].en,
+        catVi: ACCOUNT_TYPE_LABELS[parsed.data.type].vi,
+        balanceUsd: parsed.data.openingBalanceUsd,
+        isActive: true,
+      });
+    } else {
+      const parsed = createDepartmentSchema.safeParse({
+        code: code.trim().toUpperCase(),
+        name: name.trim(),
+        managerId: null,
+        isActive: true,
+      });
+      if (!parsed.success) {
+        setFormError(parsed.error.issues[0]?.message ?? 'Invalid department');
+        return;
+      }
+      if (departments.some((d) => d.code.toUpperCase() === parsed.data.code)) {
+        setFormError(locale === 'vi' ? 'Mã phòng ban đã tồn tại' : 'Department code already exists');
+        return;
+      }
+      addDepartment({
+        id: crypto.randomUUID(),
+        code: parsed.data.code,
+        nameEn: parsed.data.name,
+        nameVi: parsed.data.name,
+        catEn: 'Operations',
+        catVi: 'Vận hành',
+        balanceUsd: 0,
+        isActive: true,
+      });
+    }
+
+    setPage(1);
+    setModalOpen(false);
+  };
 
   return (
     <div className={styles.page}>
@@ -62,19 +138,33 @@ export function MasterDataView() {
             </h2>
             <p className={styles.subtitle}>{t.masterDataPage.subtitle}</p>
           </div>
-          <label className={styles.search}>
-            <span className="sr-only">{t.common.searchPlaceholder}</span>
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setPage(1);
-              }}
-              placeholder={t.common.searchPlaceholder}
-            />
-            <Search size={15} aria-hidden />
-          </label>
+          <div className={styles.toolbar}>
+            <label className={styles.search}>
+              <span className="sr-only">{t.common.searchPlaceholder}</span>
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setPage(1);
+                }}
+                placeholder={t.common.searchPlaceholder}
+              />
+              <Search size={15} aria-hidden />
+            </label>
+            {canCreate && (
+              <button type="button" className={styles.primaryBtn} onClick={openModal}>
+                <Plus size={15} aria-hidden />
+                {tab === 'accounts'
+                  ? locale === 'vi'
+                    ? 'Thêm tài khoản'
+                    : 'New Account'
+                  : locale === 'vi'
+                    ? 'Thêm phòng ban'
+                    : 'New Department'}
+              </button>
+            )}
+          </div>
         </div>
 
         <div className={styles.tabs} role="tablist">
@@ -124,12 +214,12 @@ export function MasterDataView() {
                 </tr>
               ) : (
                 paginated.map((item) => (
-                  <tr key={item.code}>
+                  <tr key={item.id}>
                     <td className={`${styles.strong} ${styles.tabular}`}>{item.code}</td>
                     <td>{locale === 'vi' ? item.nameVi : item.nameEn}</td>
                     <td>{locale === 'vi' ? item.catVi : item.catEn}</td>
                     <td className={`${styles.alignRight} ${styles.tabular}`}>
-                      {formatCurrencyAmount(item.balanceUsd, 'USD', true)}
+                      {formatCurrencyAmount(item.balanceUsd, 'USD', true, locale)}
                     </td>
                     <td>
                       <span className={`${styles.badge} ${styles.badgeGreen}`}>
@@ -147,6 +237,105 @@ export function MasterDataView() {
           <Pagination page={currentPage} totalPages={totalPages} onChange={setPage} />
         )}
       </section>
+
+      <Modal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        ariaLabel={tab === 'accounts' ? 'New Account' : 'New Department'}
+      >
+        <form className={styles.modal} onSubmit={handleSubmit}>
+          <h3 className={styles.modalTitle}>
+            {tab === 'accounts'
+              ? locale === 'vi'
+                ? 'Tạo tài khoản kế toán'
+                : 'Create Account'
+              : locale === 'vi'
+                ? 'Tạo phòng ban mới'
+                : 'Create Department'}
+          </h3>
+
+          <div className={styles.formGrid}>
+            <label className={styles.formField}>
+              <span className={styles.formLabel}>{t.masterDataPage.code}</span>
+              <input
+                type="text"
+                className={styles.formInput}
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                placeholder={tab === 'accounts' ? '5300' : 'DATA'}
+                required
+              />
+            </label>
+
+            <label className={styles.formField}>
+              <span className={styles.formLabel}>{t.masterDataPage.name}</span>
+              <input
+                type="text"
+                className={styles.formInput}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder={tab === 'accounts' ? 'AI API & Compute' : 'Data Platform'}
+                required
+              />
+            </label>
+
+            {tab === 'accounts' && (
+              <>
+                <label className={styles.formField}>
+                  <span className={styles.formLabel}>{t.masterDataPage.category}</span>
+                  <select
+                    className={styles.formInput}
+                    value={accountType}
+                    onChange={(e) => setAccountType(e.target.value as Account['type'])}
+                  >
+                    {ACCOUNT_TYPES.map((type) => (
+                      <option key={type} value={type}>
+                        {locale === 'vi'
+                          ? ACCOUNT_TYPE_LABELS[type].vi
+                          : ACCOUNT_TYPE_LABELS[type].en}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className={styles.formField}>
+                  <span className={styles.formLabel}>
+                    {locale === 'vi' ? 'Số dư đầu kỳ (USD)' : 'Opening Balance (USD)'}
+                  </span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    className={styles.formInput}
+                    value={openingBalance}
+                    onChange={(e) => setOpeningBalance(e.target.value)}
+                    required
+                  />
+                </label>
+              </>
+            )}
+          </div>
+
+          {formError && (
+            <p className={styles.formError} role="alert">
+              {formError}
+            </p>
+          )}
+
+          <div className={styles.modalActions}>
+            <button
+              type="button"
+              className={styles.secondaryBtn}
+              onClick={() => setModalOpen(false)}
+            >
+              {t.dashboard.cancel}
+            </button>
+            <button type="submit" className={styles.primaryBtn}>
+              {locale === 'vi' ? 'Lưu' : 'Save'}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

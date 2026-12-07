@@ -191,9 +191,9 @@
   background: #38a3f1;
 }
 
-.badge_pending {
-  background: #f59e0b;
-  color: #1f243d;
+.badge_locked {
+  background: #6366f1;
+  color: #fff;
 }
 
 .badge_draft {
@@ -220,10 +220,17 @@
   cursor: pointer;
 }
 
-.rowActionBtn:hover,
+.rowActionBtn:hover:not(:disabled),
 .rowActionBtnActive {
   background: rgba(255, 255, 255, 0.14);
   color: #fff;
+}
+
+.rowActionBtn:disabled,
+.cyanIconBtn:disabled,
+.cyanBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .detailRow td {
@@ -504,5 +511,24 @@
   .metrics {
     align-items: flex-start;
     text-align: left;
+  }
+}
+
+@media (max-width: 640px) {
+  .card {
+    padding: 16px;
+  }
+
+  .toolbar {
+    width: 100%;
+  }
+
+  .search {
+    width: 100%;
+    flex: 1 1 180px;
+  }
+
+  .cardNumber {
+    font-size: 14px;
   }
 }

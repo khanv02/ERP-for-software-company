@@ -93,6 +93,8 @@
 
 .tabs {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 6px;
   padding: 4px;
   margin-bottom: 16px;
@@ -334,6 +336,10 @@
 }
 
 .secondaryBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   height: 36px;
   padding: 0 14px;
   border: 1px solid rgba(255, 255, 255, 0.16);
@@ -343,12 +349,14 @@
   font: inherit;
   font-size: 13px;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
 }
 
 .formGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
   gap: 12px;
 }
 
@@ -356,6 +364,7 @@
   display: flex;
   flex-direction: column;
   gap: 5px;
+  min-width: 0;
 }
 
 .formFieldFull {
@@ -369,6 +378,9 @@
 }
 
 .formInput {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   height: 36px;
   padding: 0 12px;
   border: 1px solid rgba(255, 255, 255, 0.14);
@@ -399,5 +411,28 @@
 @media (max-width: 900px) {
   .kpiGrid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .card {
+    padding: 16px;
+  }
+
+  .toolbar {
+    width: 100%;
+  }
+
+  .search {
+    width: 100%;
+    flex: 1 1 180px;
+  }
+
+  .formGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .modal {
+    padding: 18px;
   }
 }

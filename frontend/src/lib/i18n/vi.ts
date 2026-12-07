@@ -29,6 +29,7 @@ export const vi = {
     prevPage: 'Trang trước',
     nextPage: 'Trang sau',
     noResults: 'Không có dữ liệu phù hợp.',
+    comingSoon: 'Sắp có',
   },
   dashboard: {
     wallet: 'Ví tổng quan',
@@ -36,6 +37,7 @@ export const vi = {
     totalExpenses: 'Tổng chi tiêu',
     totalInvestments: 'Tổng đầu tư',
     selectCurrency: 'Chọn tiền tệ',
+    referenceRateNote: 'Tỷ giá hiển thị tham khảo',
     prevCurrency: 'Tiền tệ trước',
     nextCurrency: 'Tiền tệ sau',
     transactionHistory: 'Lịch sử giao dịch',
@@ -93,9 +95,9 @@ export const vi = {
     cardDeactivated: 'Thẻ đã khóa',
     monthlyLimit: 'Hạn mức tháng',
     statuses: {
-      posted: 'Đã ghi sổ',
-      pending: 'Chờ duyệt',
       draft: 'Nháp',
+      posted: 'Đã ghi sổ',
+      locked: 'Đã khóa sổ',
     },
   },
   adminPage: {
@@ -202,6 +204,7 @@ export const vi = {
       'Sau khi khóa kỳ lương, toàn bộ timesheet và đơn nghỉ phép đã duyệt trong kỳ sẽ chuyển sang trạng thái khóa sổ và không thể sửa hay xóa.',
     confirmLock: 'Xác nhận khóa',
     insufficientLeave: 'Nhân viên không đủ số ngày phép năm còn lại.',
+    periodLockedError: 'Không thể duyệt hoặc từ chối đơn thuộc kỳ lương đã khóa.',
     leaveTypes: {
       annual: 'Phép năm',
       sick: 'Nghỉ ốm',
@@ -235,6 +238,7 @@ export const vi = {
     newProject: 'Tạo dự án',
     createProject: 'Lưu dự án',
     invalidProject: 'Vui lòng kiểm tra lại thông tin dự án.',
+    periodLockedError: 'Không thể duyệt hoặc từ chối timesheet thuộc kỳ lương đã khóa.',
     statuses: {
       active: 'Đang chạy',
       on_hold: 'Tạm dừng',
@@ -258,7 +262,10 @@ export const vi = {
     endDate: 'Đến ngày',
     reason: 'Lý do',
     invalidInput: 'Vui lòng kiểm tra lại dữ liệu nhập.',
-    lockedPeriodError: 'Không thể tạo đơn thuộc kỳ lương đã khóa sổ.',
+    lockedPeriodError: 'Không thể tạo hoặc gửi đơn thuộc kỳ lương đã khóa sổ.',
+    halfDay: 'Nửa ngày (0.5)',
+    workingDaysLabel: 'Ngày làm việc (T2–T6)',
+    noWorkingDays: 'Khoảng ngày đã chọn chỉ gồm cuối tuần.',
   },
   roleDashboard: {
     hrTitle: 'Đơn nghỉ phép chờ duyệt',

@@ -2,16 +2,10 @@
 
 import { useState } from 'react';
 import { CalendarPlus, Clock } from 'lucide-react';
-import { isDateInPeriod, type LeaveRequest, type Timesheet } from '@erp/shared';
 import { Pagination } from '@/components/ui/pagination';
 import { approvalStatusTone } from '@/components/ui/status-badge';
 import styles from '@/components/ui/data-page.module.css';
-import {
-  INITIAL_LEAVE_REQUESTS,
-  INITIAL_PAYROLL_PERIODS,
-  INITIAL_PROFILES,
-} from '@/features/hr/mock-data';
-import { INITIAL_PROJECTS, INITIAL_TIMESHEETS } from '@/features/projects/mock-data';
+import { useErpStore } from '@/lib/erp-store';
 import { useLanguage } from '@/lib/i18n';
 import { paginate } from '@/lib/paginate';
 import { useRole } from '@/lib/role-context';
@@ -30,14 +24,23 @@ export function MyWorkspaceView() {
   const [modal, setModal] = useState<ModalKind>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
-  const [allTimesheets, setAllTimesheets] = useState<Timesheet[]>(INITIAL_TIMESHEETS);
-  const [allLeaves, setAllLeaves] = useState<LeaveRequest[]>(INITIAL_LEAVE_REQUESTS);
+  const {
+    profiles,
+    projects,
+    timesheets: allTimesheets,
+    leaveRequests: allLeaves,
+    payrollPeriods,
+    addTimesheet,
+    addLeaveRequest,
+    submitTimesheet,
+    submitLeaveRequest,
+  } = useErpStore();
 
   const timesheets = allTimesheets.filter((ts) => ts.employeeId === profile.profileId);
   const leaves = allLeaves.filter((l) => l.employeeId === profile.profileId);
 
-  const myProfile = INITIAL_PROFILES.find((p) => p.id === profile.profileId);
-  const lockedPeriods = INITIAL_PAYROLL_PERIODS.filter((p) => p.status === 'locked');
+  const myProfile = profiles.find((p) => p.id === profile.profileId);
+  const lockedPeriods = payrollPeriods.filter((p) => p.status === 'locked');
   const latestLocked = lockedPeriods[0];
   const hoursThisWeek = timesheets[0]?.hours ?? 0;
 
@@ -165,18 +168,12 @@ export function MyWorkspaceView() {
                             type="button"
                             className={`${styles.actionBtn} ${styles.approveBtn}`}
                             onClick={() => {
-                              if (lockedPeriods.some((p) => isDateInPeriod(ts.weekStart, p))) {
+                              const result = submitTimesheet(ts.id);
+                              if (!result.ok && result.code === 'PERIOD_LOCKED') {
                                 setSubmitError(t.myWorkspacePage.lockedPeriodError);
                                 return;
                               }
                               setSubmitError(null);
-                              setAllTimesheets((prev) =>
-                                prev.map((item) =>
-                                  item.id === ts.id
-                                    ? { ...item, status: 'submitted' }
-                                    : item,
-                                ),
-                              );
                             }}
                           >
                             {t.myWorkspacePage.submit}
@@ -233,18 +230,12 @@ export function MyWorkspaceView() {
                             type="button"
                             className={`${styles.actionBtn} ${styles.approveBtn}`}
                             onClick={() => {
-                              if (lockedPeriods.some((p) => isDateInPeriod(leave.startDate, p))) {
+                              const result = submitLeaveRequest(leave.id);
+                              if (!result.ok && result.code === 'PERIOD_LOCKED') {
                                 setSubmitError(t.myWorkspacePage.lockedPeriodError);
                                 return;
                               }
                               setSubmitError(null);
-                              setAllLeaves((prev) =>
-                                prev.map((item) =>
-                                  item.id === leave.id
-                                    ? { ...item, status: 'submitted' }
-                                    : item,
-                                ),
-                              );
                             }}
                           >
                             {t.myWorkspacePage.submit}
@@ -274,11 +265,11 @@ export function MyWorkspaceView() {
         <TimesheetModal
           employeeId={profile.profileId}
           employeeName={profile.name}
-          projects={INITIAL_PROJECTS}
+          projects={projects}
           lockedPeriods={lockedPeriods}
           onClose={() => setModal(null)}
           onCreated={(entry) => {
-            setAllTimesheets((prev) => [entry, ...prev]);
+            addTimesheet(entry);
             setPage(1);
           }}
         />
@@ -291,7 +282,7 @@ export function MyWorkspaceView() {
           lockedPeriods={lockedPeriods}
           onClose={() => setModal(null)}
           onCreated={(entry) => {
-            setAllLeaves((prev) => [entry, ...prev]);
+            addLeaveRequest(entry);
             setPage(1);
           }}
         />

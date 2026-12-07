@@ -1,53 +1,123 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Download } from 'lucide-react';
+import type { UserRole } from '@erp/shared';
 import { Pagination } from '@/components/ui/pagination';
 import styles from '@/components/ui/data-page.module.css';
 import { downloadCsv } from '@/lib/csv';
 import { formatCurrencyAmount } from '@/lib/currency';
+import { useErpStore } from '@/lib/erp-store';
 import { useLanguage } from '@/lib/i18n';
 import { paginate } from '@/lib/paginate';
+import { useRole } from '@/lib/role-context';
+import { fetchReports } from './api';
 import { ReportsCharts } from './reports-charts';
 
-const REPORTS = [
-  { id: 1, nameEn: 'Profit & Loss Statement', nameVi: 'Báo cáo Kết quả kinh doanh (P&L)', period: 'Q4 2026', scopeEn: 'Company-wide', scopeVi: 'Toàn công ty', totalUsd: 47700, status: 'ready' as const },
-  { id: 2, nameEn: 'Monthly Cash Flow', nameVi: 'Báo cáo Lưu chuyển tiền tệ', period: 'Dec 2026', scopeEn: 'Finance', scopeVi: 'Tài chính', totalUsd: 18450, status: 'ready' as const },
-  { id: 3, nameEn: 'Project Margin & Utilization', nameVi: 'Biên lợi nhuận & Hiệu suất dự án', period: 'Dec 2026', scopeEn: 'Delivery', scopeVi: 'Dự án', totalUsd: 31200, status: 'ready' as const },
-  { id: 4, nameEn: 'Payroll & Overtime Summary', nameVi: 'Tổng hợp Bảng lương & OT', period: 'Dec 2026', scopeEn: 'People & HR', scopeVi: 'Nhân sự', totalUsd: 24800, status: 'draft' as const },
-  { id: 5, nameEn: 'Cloud & SaaS Infrastructure Cost', nameVi: 'Chi phí hạ tầng Cloud & SaaS', period: 'Dec 2026', scopeEn: 'Engineering', scopeVi: 'Kỹ thuật', totalUsd: 6420, status: 'ready' as const },
-  { id: 6, nameEn: 'Accounts Receivable Aging', nameVi: 'Tuổi nợ Phải thu khách hàng', period: 'Dec 2026', scopeEn: 'Finance', scopeVi: 'Tài chính', totalUsd: 21500, status: 'ready' as const },
-  { id: 7, nameEn: 'Department Cost Allocation', nameVi: 'Phân bổ chi phí theo phòng ban', period: 'Q4 2026', scopeEn: 'Operations', scopeVi: 'Vận hành', totalUsd: 64300, status: 'draft' as const },
+const REPORTS: Array<{
+  id: number;
+  nameEn: string;
+  nameVi: string;
+  period: string;
+  scopeEn: string;
+  scopeVi: string;
+  totalUsd: number;
+  status: 'ready' | 'draft';
+  roles: readonly UserRole[];
+}> = [
+  { id: 1, nameEn: 'Profit & Loss Statement', nameVi: 'Báo cáo Kết quả kinh doanh (P&L)', period: 'Q4 2026', scopeEn: 'Company-wide', scopeVi: 'Toàn công ty', totalUsd: 47700, status: 'ready', roles: ['admin', 'finance'] },
+  { id: 2, nameEn: 'Monthly Cash Flow', nameVi: 'Báo cáo Lưu chuyển tiền tệ', period: 'Dec 2026', scopeEn: 'Finance', scopeVi: 'Tài chính', totalUsd: 18450, status: 'ready', roles: ['admin', 'finance'] },
+  { id: 3, nameEn: 'Project Margin & Utilization', nameVi: 'Biên lợi nhuận & Hiệu suất dự án', period: 'Dec 2026', scopeEn: 'Delivery', scopeVi: 'Dự án', totalUsd: 31200, status: 'ready', roles: ['admin', 'finance', 'pm'] },
+  { id: 4, nameEn: 'Payroll & Overtime Summary', nameVi: 'Tổng hợp Bảng lương & OT', period: 'Dec 2026', scopeEn: 'People & HR', scopeVi: 'Nhân sự', totalUsd: 24800, status: 'draft', roles: ['admin', 'finance', 'hr'] },
+  { id: 5, nameEn: 'Cloud & SaaS Infrastructure Cost', nameVi: 'Chi phí hạ tầng Cloud & SaaS', period: 'Dec 2026', scopeEn: 'Engineering', scopeVi: 'Kỹ thuật', totalUsd: 6420, status: 'ready', roles: ['admin', 'finance', 'pm'] },
+  { id: 6, nameEn: 'Accounts Receivable Aging', nameVi: 'Tuổi nợ Phải thu khách hàng', period: 'Dec 2026', scopeEn: 'Finance', scopeVi: 'Tài chính', totalUsd: 21500, status: 'ready', roles: ['admin', 'finance'] },
+  { id: 7, nameEn: 'Department Cost Allocation', nameVi: 'Phân bổ chi phí theo phòng ban', period: 'Q4 2026', scopeEn: 'Operations', scopeVi: 'Vận hành', totalUsd: 64300, status: 'draft', roles: ['admin', 'finance', 'hr'] },
 ];
 
 const PAGE_SIZE = 5;
 
 export function ReportsView() {
   const { locale, t } = useLanguage();
+  const { role, isDevAuth } = useRole();
+  const { accounts } = useErpStore();
   const [page, setPage] = useState(1);
 
+  const financeKpi = useMemo(() => {
+    const revenue = accounts
+      .filter((a) => a.type === 'revenue')
+      .reduce((sum, a) => sum + a.balanceUsd, 0);
+    const operatingCost = accounts
+      .filter((a) => a.type === 'expense')
+      .reduce((sum, a) => sum + a.balanceUsd, 0);
+    return { revenue, operatingCost, netProfit: revenue - operatingCost };
+  }, [accounts]);
+
+  const { data: liveReports } = useQuery({
+    queryKey: ['reports', role],
+    queryFn: () => fetchReports(),
+    enabled: !isDevAuth,
+  });
+
+  const visibleReports = useMemo<
+    Array<{
+      id: number;
+      nameEn: string;
+      nameVi: string;
+      period: string;
+      scopeEn: string;
+      scopeVi: string;
+      totalUsd: number;
+      status: 'ready' | 'draft';
+    }>
+  >(() => {
+    if (liveReports?.data && liveReports.data.length > 0) {
+      return liveReports.data.map((r, idx) => ({
+        id: idx + 1,
+        nameEn: r.label,
+        nameVi: r.label,
+        period: r.period,
+        scopeEn: r.kind,
+        scopeVi: r.kind,
+        totalUsd: r.amountUsd,
+        status: 'ready' as const,
+      }));
+    }
+    return REPORTS.filter((r) => r.roles.includes(role));
+  }, [liveReports, role]);
+
   const { items: paginated, page: currentPage, totalPages } = paginate(
-    REPORTS,
+    visibleReports,
     page,
     PAGE_SIZE,
   );
 
+  const canSeeFinanceKpi = role === 'admin' || role === 'finance';
+
   return (
     <div className={styles.page}>
-      <div className={styles.kpiGrid}>
-        <article className={`${styles.kpiCard} ${styles.kpiLavender}`}>
-          <p className={styles.kpiLabel}>{t.reportsPage.revenue}</p>
-          <p className={styles.kpiValue}>{formatCurrencyAmount(112000, 'USD', true)}</p>
-        </article>
-        <article className={`${styles.kpiCard} ${styles.kpiLight}`}>
-          <p className={styles.kpiLabel}>{t.reportsPage.operatingCost}</p>
-          <p className={styles.kpiValue}>{formatCurrencyAmount(64300, 'USD', true)}</p>
-        </article>
-        <article className={`${styles.kpiCard} ${styles.kpiPink}`}>
-          <p className={styles.kpiLabel}>{t.reportsPage.netProfit}</p>
-          <p className={styles.kpiValue}>{formatCurrencyAmount(47700, 'USD', true)}</p>
-        </article>
-      </div>
+      {canSeeFinanceKpi && (
+        <div className={styles.kpiGrid}>
+          <article className={`${styles.kpiCard} ${styles.kpiLavender}`}>
+            <p className={styles.kpiLabel}>{t.reportsPage.revenue}</p>
+            <p className={styles.kpiValue}>
+              {formatCurrencyAmount(financeKpi.revenue, 'USD', true, locale)}
+            </p>
+          </article>
+          <article className={`${styles.kpiCard} ${styles.kpiLight}`}>
+            <p className={styles.kpiLabel}>{t.reportsPage.operatingCost}</p>
+            <p className={styles.kpiValue}>
+              {formatCurrencyAmount(financeKpi.operatingCost, 'USD', true, locale)}
+            </p>
+          </article>
+          <article className={`${styles.kpiCard} ${styles.kpiPink}`}>
+            <p className={styles.kpiLabel}>{t.reportsPage.netProfit}</p>
+            <p className={styles.kpiValue}>
+              {formatCurrencyAmount(financeKpi.netProfit, 'USD', true, locale)}
+            </p>
+          </article>
+        </div>
+      )}
 
       <ReportsCharts />
 
@@ -66,7 +136,7 @@ export function ReportsView() {
               downloadCsv(
                 'erp-reports.csv',
                 ['Report', 'Period', 'Scope', 'Amount (USD)', 'Status'],
-                REPORTS.map((r) => [
+                visibleReports.map((r) => [
                   locale === 'vi' ? r.nameVi : r.nameEn,
                   r.period,
                   locale === 'vi' ? r.scopeVi : r.scopeEn,
@@ -101,7 +171,7 @@ export function ReportsView() {
                   <td className={styles.tabular}>{r.period}</td>
                   <td>{locale === 'vi' ? r.scopeVi : r.scopeEn}</td>
                   <td className={`${styles.alignRight} ${styles.tabular}`}>
-                    {formatCurrencyAmount(r.totalUsd, 'USD', true)}
+                    {formatCurrencyAmount(r.totalUsd, 'USD', true, locale)}
                   </td>
                   <td>
                     <span

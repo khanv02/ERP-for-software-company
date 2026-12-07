@@ -2,26 +2,23 @@
 
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
+import { isTimesheetInPeriod } from '@erp/shared';
 import styles from '@/components/ui/data-page.module.css';
-import {
-  INITIAL_LEAVE_REQUESTS,
-  INITIAL_PAYROLL_PERIODS,
-  INITIAL_PROFILES,
-} from '@/features/hr/mock-data';
-import { INITIAL_PROJECTS, INITIAL_TIMESHEETS } from '@/features/projects/mock-data';
+import { useErpStore } from '@/lib/erp-store';
 import { useLanguage } from '@/lib/i18n';
 
 export function HrDashboardView() {
   const { t } = useLanguage();
-  const pendingLeaves = INITIAL_LEAVE_REQUESTS.filter((l) => l.status === 'submitted');
-  const currentPeriod = INITIAL_PAYROLL_PERIODS[0];
+  const { profiles, leaveRequests, payrollPeriods } = useErpStore();
+  const pendingLeaves = leaveRequests.filter((l) => l.status === 'submitted');
+  const currentPeriod = payrollPeriods[0];
 
   return (
     <div className={styles.page}>
       <div className={styles.kpiGrid}>
         <article className={`${styles.kpiCard} ${styles.kpiLavender}`}>
           <p className={styles.kpiLabel}>{t.hrPage.totalEmployees}</p>
-          <p className={styles.kpiValue}>{INITIAL_PROFILES.length}</p>
+          <p className={styles.kpiValue}>{profiles.length}</p>
         </article>
         <article className={`${styles.kpiCard} ${styles.kpiLight}`}>
           <p className={styles.kpiLabel}>{t.hrPage.pendingLeaves}</p>
@@ -90,9 +87,18 @@ export function HrDashboardView() {
 
 export function PmDashboardView() {
   const { t } = useLanguage();
-  const activeProjects = INITIAL_PROJECTS.filter((p) => p.status === 'active');
-  const pendingTimesheets = INITIAL_TIMESHEETS.filter((ts) => ts.status === 'submitted');
-  const totalLogged = INITIAL_TIMESHEETS.reduce((sum, ts) => sum + ts.hours, 0);
+  const { projects, timesheets, payrollPeriods } = useErpStore();
+  const activeProjects = projects.filter((p) => p.status === 'active');
+  const pendingTimesheets = timesheets.filter((ts) => ts.status === 'submitted');
+  const activePeriod = payrollPeriods[0];
+  const approvedTimesheets = timesheets.filter(
+    (ts) => ts.status === 'approved' || ts.status === 'locked',
+  );
+  const totalLogged = activePeriod
+    ? approvedTimesheets
+        .filter((ts) => isTimesheetInPeriod(ts.weekStart, activePeriod))
+        .reduce((sum, ts) => sum + ts.hours, 0)
+    : approvedTimesheets.reduce((sum, ts) => sum + ts.hours, 0);
 
   return (
     <div className={styles.page}>

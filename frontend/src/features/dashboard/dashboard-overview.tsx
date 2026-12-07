@@ -1,9 +1,12 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
+import { fetchDashboard } from '@/features/reports/api';
 import { formatCurrencyAmount, type CurrencyCode } from '@/lib/currency';
+import { useErpStore } from '@/lib/erp-store';
 import { useLanguage } from '@/lib/i18n';
 import { useRole } from '@/lib/role-context';
 import { CurrencySelector } from './currency-selector';
@@ -23,11 +26,39 @@ const toneClass = {
 
 export function DashboardOverview() {
   const { locale, t } = useLanguage();
-  const { role } = useRole();
+  const { role, isDevAuth } = useRole();
+  const { accounts } = useErpStore();
   const [currency, setCurrency] = useState<CurrencyCode>('USD');
   const walletRef = useRef<HTMLDivElement>(null);
   const sharesRef = useRef<HTMLUListElement>(null);
   const prevCurrencyRef = useRef<CurrencyCode>(currency);
+
+  const { data: liveDashboard } = useQuery({
+    queryKey: ['dashboard', role],
+    queryFn: () => fetchDashboard(),
+    enabled: !isDevAuth && (role === 'admin' || role === 'finance'),
+  });
+
+  const liveWallet = useMemo(() => {
+    const fin = liveDashboard?.data.finance;
+    if (fin) {
+      return [
+        { ...walletSummary[0], amountUsd: fin.cashUsd },
+        { ...walletSummary[1], amountUsd: fin.monthExpensesUsd },
+        { ...walletSummary[2], amountUsd: fin.receivableUsd },
+      ];
+    }
+    const cash = accounts.find((a) => a.systemCode === 'cash')?.balanceUsd;
+    const ar = accounts.find((a) => a.systemCode === 'ar')?.balanceUsd;
+    const expenses = accounts
+      .filter((a) => a.type === 'expense')
+      .reduce((sum, a) => sum + a.balanceUsd, 0);
+    return [
+      { ...walletSummary[0], amountUsd: cash ?? walletSummary[0].amountUsd },
+      { ...walletSummary[1], amountUsd: expenses || walletSummary[1].amountUsd },
+      { ...walletSummary[2], amountUsd: ar ?? walletSummary[2].amountUsd },
+    ];
+  }, [accounts, liveDashboard]);
 
   useGSAP(
     () => {
@@ -94,7 +125,7 @@ export function DashboardOverview() {
           {t.dashboard.wallet}
         </h2>
         <div ref={walletRef} className={styles.walletTiles}>
-          {walletSummary.map((item) => (
+          {liveWallet.map((item) => (
             <article
               key={item.key}
               className={`wallet-tile ${styles.tile} ${toneClass[item.tone]}`}
@@ -106,7 +137,7 @@ export function DashboardOverview() {
               <p
                 className={`wallet-amount ${styles.tileAmount} ${currency === 'VND' ? styles.tileAmountCompact : ''}`}
               >
-                {formatCurrencyAmount(item.amountUsd, currency, true)}
+                {formatCurrencyAmount(item.amountUsd, currency, true, locale)}
               </p>
             </article>
           ))}
@@ -119,28 +150,30 @@ export function DashboardOverview() {
         <h2 id="history-title" className={styles.cardTitle}>
           {t.dashboard.transactionHistory}
         </h2>
-        <table className={styles.table}>
-          <thead>
-            <tr>
-              <th>{t.dashboard.recipient}</th>
-              <th>{t.dashboard.type}</th>
-              <th>{t.dashboard.date}</th>
-              <th className={styles.alignRight}>{t.dashboard.total}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {transactions.map((tx) => (
-              <tr key={tx.id}>
-                <td className={styles.recipient}>{tx.recipient}</td>
-                <td>{t.dashboard.categories[tx.category]}</td>
-                <td className={styles.tabular}>{dateFormat.format(new Date(tx.date))}</td>
-                <td className={`${styles.alignRight} ${styles.amount} ${styles.tabular}`}>
-                  {formatCurrencyAmount(tx.totalUsd, currency)}
-                </td>
+        <div className={styles.tableWrap}>
+          <table className={styles.table}>
+            <thead>
+              <tr>
+                <th>{t.dashboard.recipient}</th>
+                <th>{t.dashboard.type}</th>
+                <th>{t.dashboard.date}</th>
+                <th className={styles.alignRight}>{t.dashboard.total}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {transactions.map((tx) => (
+                <tr key={tx.id}>
+                  <td className={styles.recipient}>{tx.recipient}</td>
+                  <td>{t.dashboard.categories[tx.category]}</td>
+                  <td className={styles.tabular}>{dateFormat.format(new Date(tx.date))}</td>
+                  <td className={`${styles.alignRight} ${styles.amount} ${styles.tabular}`}>
+                    {formatCurrencyAmount(tx.totalUsd, currency, false, locale)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <DateRangeCalendar />

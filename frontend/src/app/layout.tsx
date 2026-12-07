@@ -1,8 +1,6 @@
 import type { Metadata } from 'next';
 import { Poppins } from 'next/font/google';
-import { CompanySettingsProvider } from '@/lib/company-settings';
-import { LanguageProvider } from '@/lib/i18n';
-import { RoleProvider } from '@/lib/role-context';
+import { AppProviders } from '@/lib/app-providers';
 import './globals.css';
 
 const poppins = Poppins({
@@ -27,11 +25,7 @@ export default function RootLayout({
   return (
     <html lang="vi">
       <body className={poppins.variable}>
-        <LanguageProvider>
-          <CompanySettingsProvider>
-            <RoleProvider>{children}</RoleProvider>
-          </CompanySettingsProvider>
-        </LanguageProvider>
+        <AppProviders>{children}</AppProviders>
       </body>
     </html>
   );
