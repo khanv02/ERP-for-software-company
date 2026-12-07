@@ -13,6 +13,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { Pagination } from '@/components/ui/pagination';
+import { useCompanySettings } from '@/lib/company-settings';
 import { downloadCsv } from '@/lib/csv';
 import { formatCurrencyAmount } from '@/lib/currency';
 import { useLanguage } from '@/lib/i18n';
@@ -26,6 +27,7 @@ gsap.registerPlugin(useGSAP);
 
 export function TransactionsView() {
   const { locale, t } = useLanguage();
+  const { settings } = useCompanySettings();
   const paymentRef = useRef<HTMLElement>(null);
   const [query, setQuery] = useState('');
   const [expandedId, setExpandedId] = useState<number | null>(1);
@@ -354,7 +356,7 @@ export function TransactionsView() {
               className={`corp-card ${styles.virtualCard} ${cardDisabled ? styles.virtualCardDisabled : ''}`}
             >
               <div className={styles.cardTop}>
-                <span className={styles.cardBrand}>{corporateCard.brand}</span>
+                <span className={styles.cardBrand}>{settings.cardBrand}</span>
                 <span className={styles.cardTier}>
                   {t.transactionsPage.premiumAccount}
                 </span>

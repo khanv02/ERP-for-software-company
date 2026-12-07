@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { Poppins } from 'next/font/google';
+import { CompanySettingsProvider } from '@/lib/company-settings';
 import { LanguageProvider } from '@/lib/i18n';
 import { RoleProvider } from '@/lib/role-context';
 import './globals.css';
@@ -27,7 +28,9 @@ export default function RootLayout({
     <html lang="vi">
       <body className={poppins.variable}>
         <LanguageProvider>
-          <RoleProvider>{children}</RoleProvider>
+          <CompanySettingsProvider>
+            <RoleProvider>{children}</RoleProvider>
+          </CompanySettingsProvider>
         </LanguageProvider>
       </body>
     </html>

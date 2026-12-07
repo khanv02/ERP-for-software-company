@@ -76,8 +76,8 @@ export const INITIAL_PROFILES: Profile[] = [
   },
   {
     id: '11111111-1111-4111-8111-111111111107',
-    fullName: 'Khang Bui',
-    email: 'khang.bui@software.com',
+    fullName: 'Duc Bui',
+    email: 'duc.bui@software.com',
     role: 'employee',
     departmentId: '22222222-2222-4222-8222-222222222205',
     position: 'QA Automation Engineer',
@@ -188,7 +188,7 @@ export const INITIAL_LEAVE_REQUESTS: LeaveRequest[] = [
   {
     id: '33333333-3333-4333-8333-333333333307',
     employeeId: '11111111-1111-4111-8111-111111111107',
-    employeeName: 'Khang Bui',
+    employeeName: 'Duc Bui',
     leaveType: 'unpaid',
     startDate: '2026-12-11',
     endDate: '2026-12-11',
