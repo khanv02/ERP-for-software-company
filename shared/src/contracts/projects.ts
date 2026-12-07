@@ -25,6 +25,9 @@ export const createProjectSchema = projectSchema.omit({
 });
 export type CreateProjectInput = z.infer<typeof createProjectSchema>;
 
+export const updateProjectSchema = createProjectSchema.partial();
+export type UpdateProjectInput = z.infer<typeof updateProjectSchema>;
+
 /** `week_start` must be a Monday (UTC calendar date). */
 export const weekStartSchema = isoDateSchema.refine(
   (d) => new Date(`${d}T00:00:00Z`).getUTCDay() === 1,
@@ -55,3 +58,6 @@ export const createTimesheetSchema = z.object({
   note: z.string().trim().max(500).nullable(),
 });
 export type CreateTimesheetInput = z.infer<typeof createTimesheetSchema>;
+
+export const updateTimesheetSchema = createTimesheetSchema.partial();
+export type UpdateTimesheetInput = z.infer<typeof updateTimesheetSchema>;

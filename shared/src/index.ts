@@ -7,3 +7,4 @@ export * from './contracts/hr.js';
 export * from './contracts/projects.js';
 export * from './contracts/transactions.js';
 export * from './contracts/reports.js';
+export * from './domain/hr-rules.js';

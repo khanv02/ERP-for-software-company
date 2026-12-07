@@ -13,6 +13,9 @@ export type Department = z.infer<typeof departmentSchema>;
 export const createDepartmentSchema = departmentSchema.omit({ id: true });
 export type CreateDepartmentInput = z.infer<typeof createDepartmentSchema>;
 
+export const updateDepartmentSchema = createDepartmentSchema.partial();
+export type UpdateDepartmentInput = z.infer<typeof updateDepartmentSchema>;
+
 export const ACCOUNT_TYPES = ['asset', 'liability', 'equity', 'revenue', 'expense'] as const;
 /** Control accounts used by invoice auto-posting (V7). */
 export const ACCOUNT_SYSTEM_CODES = ['ar', 'ap', 'cash'] as const;
@@ -32,3 +35,8 @@ export const createAccountSchema = accountSchema
   .omit({ id: true, balanceUsd: true })
   .extend({ openingBalanceUsd: usdSchema.default(0) });
 export type CreateAccountInput = z.infer<typeof createAccountSchema>;
+
+export const updateAccountSchema = createAccountSchema
+  .omit({ openingBalanceUsd: true })
+  .partial();
+export type UpdateAccountInput = z.infer<typeof updateAccountSchema>;

@@ -1,14 +1,13 @@
 import { z } from 'zod';
-import { usdSchema } from './common.js';
 
 /** GET /api/v1/dashboard — sections present only for roles allowed to see them (V2). */
 export const dashboardSummarySchema = z.object({
   finance: z
     .object({
-      cashUsd: usdSchema,
-      receivableUsd: usdSchema,
-      payableUsd: usdSchema,
-      monthExpensesUsd: usdSchema,
+      cashUsd: z.number().finite(),
+      receivableUsd: z.number().finite(),
+      payableUsd: z.number().finite(),
+      monthExpensesUsd: z.number().finite(),
     })
     .optional(),
   hr: z
@@ -40,3 +39,8 @@ export const reportRowSchema = z.object({
   amountUsd: z.number().finite(),
 });
 export type ReportRow = z.infer<typeof reportRowSchema>;
+
+export const reportQuerySchema = z.object({
+  kind: z.enum(REPORT_KINDS).optional(),
+});
+export type ReportQuery = z.infer<typeof reportQuerySchema>;

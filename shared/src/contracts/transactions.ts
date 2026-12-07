@@ -29,6 +29,11 @@ export const createInvoiceSchema = invoiceSchema
   });
 export type CreateInvoiceInput = z.infer<typeof createInvoiceSchema>;
 
+export const updateInvoiceSchema = invoiceSchema
+  .omit({ id: true, status: true, journalEntryId: true, createdAt: true })
+  .partial();
+export type UpdateInvoiceInput = z.infer<typeof updateInvoiceSchema>;
+
 /** Exactly one side positive per line (V6 row CHECK). */
 export const journalLineSchema = z
   .object({
