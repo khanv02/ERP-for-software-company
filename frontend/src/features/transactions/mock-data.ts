@@ -146,7 +146,7 @@ export const invoiceList: {
 ];
 
 export const corporateCard = {
-  brand: 'cloudcash',
+  brand: 'Software Corp',
   holder: 'Khang Pham',
   maskedNumber: '5789  ****  ****  2847',
   expiry: '06/28',

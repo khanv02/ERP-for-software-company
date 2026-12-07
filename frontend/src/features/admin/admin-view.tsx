@@ -1,12 +1,15 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
-import { Search, UserPlus } from "lucide-react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { RotateCcw, Save, Search, UserPlus } from "lucide-react";
 import { ROLES, inviteUserSchema, type UserRole } from "@erp/shared";
 import { Pagination } from "@/components/ui/pagination";
 import styles from "@/components/ui/data-page.module.css";
+import { useCompanySettings } from "@/lib/company-settings";
 import { useLanguage } from "@/lib/i18n";
 import { paginate } from "@/lib/paginate";
+
+type AdminTab = "users" | "settings";
 
 interface MockUser {
   id: number;
@@ -69,8 +72,8 @@ const INITIAL_USERS: MockUser[] = [
   },
   {
     id: 7,
-    name: "Khang Bui",
-    email: "khang.bui@software.com",
+    name: "Duc Bui",
+    email: "duc.bui@software.com",
     department: "QA & Testing",
     role: "employee",
     status: "active",
@@ -99,6 +102,8 @@ const PAGE_SIZE = 5;
 
 export function AdminView() {
   const { t } = useLanguage();
+  const { settings, updateSettings, resetSettings } = useCompanySettings();
+  const [tab, setTab] = useState<AdminTab>("users");
   const [users, setUsers] = useState<MockUser[]>(INITIAL_USERS);
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
@@ -109,6 +114,23 @@ export function AdminView() {
   const [department, setDepartment] = useState("Engineering");
   const [role, setRole] = useState<UserRole>("employee");
   const [formError, setFormError] = useState<string | null>(null);
+
+  const [companyName, setCompanyName] = useState(settings.companyName);
+  const [emailDomain, setEmailDomain] = useState(settings.emailDomain);
+  const [cardBrand, setCardBrand] = useState(settings.cardBrand);
+  const [settingsSaved, setSettingsSaved] = useState(false);
+
+  useEffect(() => {
+    setCompanyName(settings.companyName);
+    setEmailDomain(settings.emailDomain);
+    setCardBrand(settings.cardBrand);
+  }, [settings]);
+
+  const handleSaveSettings = (e: FormEvent) => {
+    e.preventDefault();
+    updateSettings({ companyName, emailDomain, cardBrand });
+    setSettingsSaved(true);
+  };
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -184,35 +206,57 @@ export function AdminView() {
             </h2>
             <p className={styles.subtitle}>{t.adminPage.subtitle}</p>
           </div>
-          <div className={styles.toolbar}>
-            <label className={styles.search}>
-              <span className="sr-only">{t.common.searchPlaceholder}</span>
-              <input
-                type="search"
-                value={query}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  setPage(1);
+          {tab === "users" && (
+            <div className={styles.toolbar}>
+              <label className={styles.search}>
+                <span className="sr-only">{t.common.searchPlaceholder}</span>
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    setPage(1);
+                  }}
+                  placeholder={t.common.searchPlaceholder}
+                />
+                <Search size={15} aria-hidden />
+              </label>
+              <button
+                type="button"
+                className={styles.primaryBtn}
+                onClick={() => {
+                  setFormError(null);
+                  setModalOpen(true);
                 }}
-                placeholder={t.common.searchPlaceholder}
-              />
-              <Search size={15} aria-hidden />
-            </label>
-            <button
-              type="button"
-              className={styles.primaryBtn}
-              onClick={() => {
-                setFormError(null);
-                setModalOpen(true);
-              }}
-            >
-              <UserPlus size={15} aria-hidden />
-              {t.adminPage.addUser}
-            </button>
-          </div>
+              >
+                <UserPlus size={15} aria-hidden />
+                {t.adminPage.addUser}
+              </button>
+            </div>
+          )}
         </div>
 
-        <div className={styles.tableWrap}>
+        <div className={styles.tabs} role="tablist">
+          {(["users", "settings"] as const).map((key) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={tab === key}
+              className={`${styles.tab} ${tab === key ? styles.tabActive : ""}`}
+              onClick={() => {
+                setTab(key);
+                setSettingsSaved(false);
+              }}
+            >
+              {key === "users" ? t.adminPage.tabUsers : t.adminPage.tabSettings}
+            </button>
+          ))}
+        </div>
+
+        {tab === "users" ? (
+          <>
+            <div className={styles.tableWrap}>
           <table className={styles.table}>
             <thead>
               <tr>
@@ -257,12 +301,95 @@ export function AdminView() {
           </table>
         </div>
 
-        {totalPages > 1 && (
-          <Pagination
-            page={currentPage}
-            totalPages={totalPages}
-            onChange={setPage}
-          />
+            {totalPages > 1 && (
+              <Pagination
+                page={currentPage}
+                totalPages={totalPages}
+                onChange={setPage}
+              />
+            )}
+          </>
+        ) : (
+          <form onSubmit={handleSaveSettings} style={{ maxWidth: 640 }}>
+            <div className={styles.formGrid}>
+              <label className={`${styles.formField} ${styles.formFieldFull}`}>
+                <span className={styles.formLabel}>
+                  {t.adminPage.companyNameLabel}
+                </span>
+                <input
+                  className={styles.formInput}
+                  value={companyName}
+                  onChange={(e) => {
+                    setCompanyName(e.target.value);
+                    setSettingsSaved(false);
+                  }}
+                  placeholder={t.topbar.company}
+                />
+                <span className={styles.subtitle}>
+                  {t.adminPage.companyNameHint}
+                </span>
+              </label>
+              <label className={styles.formField}>
+                <span className={styles.formLabel}>
+                  {t.adminPage.emailDomainLabel}
+                </span>
+                <input
+                  className={styles.formInput}
+                  value={emailDomain}
+                  onChange={(e) => {
+                    setEmailDomain(e.target.value);
+                    setSettingsSaved(false);
+                  }}
+                  placeholder="software.com"
+                  required
+                />
+              </label>
+              <label className={styles.formField}>
+                <span className={styles.formLabel}>
+                  {t.adminPage.cardBrandLabel}
+                </span>
+                <input
+                  className={styles.formInput}
+                  value={cardBrand}
+                  onChange={(e) => {
+                    setCardBrand(e.target.value);
+                    setSettingsSaved(false);
+                  }}
+                  placeholder="Software Corp"
+                  required
+                />
+              </label>
+            </div>
+
+            {settingsSaved && (
+              <p
+                role="status"
+                style={{ margin: "14px 0 0" }}
+              >
+                <span className={`${styles.badge} ${styles.badgeGreen}`}>
+                  {t.adminPage.settingsSaved}
+                </span>
+              </p>
+            )}
+
+            <div className={styles.modalActions} style={{ justifyContent: "flex-start" }}>
+              <button type="submit" className={styles.primaryBtn}>
+                <Save size={15} aria-hidden />
+                {t.adminPage.saveSettings}
+              </button>
+              <button
+                type="button"
+                className={styles.secondaryBtn}
+                onClick={() => {
+                  resetSettings();
+                  setSettingsSaved(true);
+                }}
+              >
+                <RotateCcw size={15} aria-hidden />
+                {t.adminPage.resetDefaults}
+              </button>
+            </div>
+          </form>
         )}
       </section>
 
@@ -288,7 +415,7 @@ export function AdminView() {
                   className={styles.formInput}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="user@software.com"
+                  placeholder={`user@${settings.emailDomain}`}
                   required
                 />
               </label>

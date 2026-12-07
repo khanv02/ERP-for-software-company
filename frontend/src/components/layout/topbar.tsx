@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Bell, Check, ChevronDown, Mail, Search } from 'lucide-react';
 import { ROLES, type UserRole } from '@erp/shared';
+import { useCompanySettings } from '@/lib/company-settings';
 import { useLanguage, type Locale } from '@/lib/i18n';
 import { ROLE_PROFILES, useRole } from '@/lib/role-context';
 import styles from './app-shell.module.css';
@@ -12,6 +13,7 @@ const LOCALES: Locale[] = ['vi', 'en'];
 // TODO: replace dev role switcher with Supabase Auth session in SPEC.md T15
 export function Topbar() {
   const { locale, setLocale, t } = useLanguage();
+  const { settings } = useCompanySettings();
   const { role, setRole, profile, isDevAuth } = useRole();
   const [roleMenuOpen, setRoleMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -47,7 +49,7 @@ export function Topbar() {
 
   return (
     <header className={styles.topbar}>
-      <h1 className={styles.company}>{t.topbar.company}</h1>
+      <h1 className={styles.company}>{settings.companyName || t.topbar.company}</h1>
 
       <label className={styles.search}>
         <span className="sr-only">{t.topbar.searchLabel}</span>

@@ -327,7 +327,7 @@ export function ProjectsView() {
                   className={styles.formInput}
                   value={clientName}
                   onChange={(e) => setClientName(e.target.value)}
-                  placeholder="Acme Corp"
+                  placeholder="Apex Tech JSC"
                   required
                 />
               </label>

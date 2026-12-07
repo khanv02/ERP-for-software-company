@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { ROLES, getDefaultRoute, loginSchema, type UserRole } from '@erp/shared';
+import { useCompanySettings } from '@/lib/company-settings';
 import { useLanguage } from '@/lib/i18n';
 import { ROLE_PROFILES, useRole } from '@/lib/role-context';
 import { createBrowserSupabaseClient, isSupabaseConfigured } from '@/lib/supabase';
@@ -11,6 +12,7 @@ import styles from './login.module.css';
 export function LoginForm() {
   const router = useRouter();
   const { locale, t } = useLanguage();
+  const { settings } = useCompanySettings();
   const { role, setRole } = useRole();
 
   const [email, setEmail] = useState('');
@@ -76,7 +78,7 @@ export function LoginForm() {
               className={styles.input}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="name@company.com"
+              placeholder={`name@${settings.emailDomain}`}
               autoComplete="email"
               required
             />
