@@ -259,4 +259,15 @@ export const vi = {
     pmSubtitle: 'Giờ công dự án theo tuần cần PM xác nhận (ẩn số dư ví công ty theo phân quyền PM).',
     openProjects: 'Mở trang Dự án',
   },
+  statusPages: {
+    loading: 'Đang tải dữ liệu...',
+    errorTitle: 'Không thể tải dữ liệu',
+    errorSubtitle:
+      'Đã xảy ra lỗi kết nối hoặc máy chủ khi tải trang này. Vui lòng thử lại hoặc quay về trang tổng quan.',
+    retry: 'Thử lại',
+    notFoundTitle: 'Không tìm thấy trang',
+    notFoundSubtitle:
+      'Đường dẫn bạn truy cập không tồn tại hoặc đã được di chuyển trong hệ thống ERP.',
+    backHome: 'Về trang Tổng quan',
+  },
 } as const;
