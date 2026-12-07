@@ -1,0 +1,403 @@
+'use client';
+
+import { useMemo, useState, type FormEvent } from 'react';
+import { FolderPlus, Search } from 'lucide-react';
+import {
+  createProjectSchema,
+  type ApprovalStatus,
+  type Project,
+  type Timesheet,
+} from '@erp/shared';
+import { Pagination } from '@/components/ui/pagination';
+import styles from '@/components/ui/data-page.module.css';
+import { formatCurrencyAmount } from '@/features/dashboard/mock-data';
+import { useLanguage } from '@/lib/i18n';
+import { INITIAL_PROJECTS, INITIAL_TIMESHEETS } from './mock-data';
+
+type ProjectsTab = 'projects' | 'timesheets';
+
+const PAGE_SIZE = 5;
+const DEFAULT_PM_ID = '11111111-1111-4111-8111-111111111104';
+
+const approvalTone: Record<ApprovalStatus, string> = {
+  draft: styles.badgeMuted,
+  submitted: styles.badgeAmber,
+  approved: styles.badgeGreen,
+  rejected: styles.badgeRed,
+  locked: styles.badgeBlue,
+};
+
+const projectTone: Record<Project['status'], string> = {
+  active: styles.badgeGreen,
+  on_hold: styles.badgeAmber,
+  closed: styles.badgeMuted,
+};
+
+export function ProjectsView() {
+  const { t } = useLanguage();
+  const [tab, setTab] = useState<ProjectsTab>('projects');
+  const [query, setQuery] = useState('');
+  const [page, setPage] = useState(1);
+
+  const [projects, setProjects] = useState<Project[]>(INITIAL_PROJECTS);
+  const [timesheets, setTimesheets] = useState<Timesheet[]>(INITIAL_TIMESHEETS);
+  const [modalOpen, setModalOpen] = useState(false);
+
+  const [code, setCode] = useState('');
+  const [name, setName] = useState('');
+  const [clientName, setClientName] = useState('');
+  const [budgetHours, setBudgetHours] = useState('320');
+  const [budgetUsd, setBudgetUsd] = useState('25000');
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const activeProjectsCount = projects.filter((p) => p.status === 'active').length;
+  const monthHours = timesheets.reduce((sum, ts) => sum + ts.hours, 0);
+  const pendingTimesheets = timesheets.filter((ts) => ts.status === 'submitted').length;
+
+  const filteredProjects = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return projects;
+    return projects.filter(
+      (p) =>
+        p.code.toLowerCase().includes(q) ||
+        p.name.toLowerCase().includes(q) ||
+        p.clientName.toLowerCase().includes(q),
+    );
+  }, [projects, query]);
+
+  const filteredTimesheets = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return timesheets;
+    return timesheets.filter(
+      (ts) =>
+        ts.employeeName.toLowerCase().includes(q) ||
+        ts.projectCode.toLowerCase().includes(q) ||
+        ts.status.toLowerCase().includes(q),
+    );
+  }, [query, timesheets]);
+
+  const totalCount =
+    tab === 'projects' ? filteredProjects.length : filteredTimesheets.length;
+  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+
+  const paginatedProjects = filteredProjects.slice(
+    (currentPage - 1) * PAGE_SIZE,
+    currentPage * PAGE_SIZE,
+  );
+  const paginatedTimesheets = filteredTimesheets.slice(
+    (currentPage - 1) * PAGE_SIZE,
+    currentPage * PAGE_SIZE,
+  );
+
+  const handleCreateProject = (e: FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+
+    const parsed = createProjectSchema.safeParse({
+      code: code.trim().toUpperCase(),
+      name: name.trim(),
+      clientName: clientName.trim(),
+      pmId: DEFAULT_PM_ID,
+      budgetHours: Number(budgetHours),
+      budgetUsd: Number(budgetUsd),
+      status: 'active',
+    });
+
+    if (!parsed.success) {
+      setFormError(parsed.error.issues[0]?.message ?? t.projectsPage.invalidProject);
+      return;
+    }
+
+    const created: Project = {
+      id: crypto.randomUUID(),
+      ...parsed.data,
+      pmName: 'Hoa Le',
+      loggedHours: 0,
+    };
+    setProjects((prev) => [created, ...prev]);
+    setCode('');
+    setName('');
+    setClientName('');
+    setModalOpen(false);
+  };
+
+  const handleTimesheetDecision = (id: string, decision: 'approved' | 'rejected') => {
+    setTimesheets((prev) =>
+      prev.map((ts) =>
+        ts.id === id && ts.status === 'submitted' ? { ...ts, status: decision } : ts,
+      ),
+    );
+  };
+
+  return (
+    <div className={styles.page}>
+      <div className={styles.kpiGrid}>
+        <article className={`${styles.kpiCard} ${styles.kpiLavender}`}>
+          <p className={styles.kpiLabel}>{t.projectsPage.activeProjects}</p>
+          <p className={styles.kpiValue}>{activeProjectsCount}</p>
+        </article>
+        <article className={`${styles.kpiCard} ${styles.kpiLight}`}>
+          <p className={styles.kpiLabel}>{t.projectsPage.loggedHours}</p>
+          <p className={styles.kpiValue}>{monthHours} h</p>
+        </article>
+        <article className={`${styles.kpiCard} ${styles.kpiPink}`}>
+          <p className={styles.kpiLabel}>{t.projectsPage.pendingTimesheets}</p>
+          <p className={styles.kpiValue}>{pendingTimesheets}</p>
+        </article>
+      </div>
+
+      <section className={styles.card} aria-labelledby="projects-title">
+        <div className={styles.header}>
+          <div>
+            <h2 id="projects-title" className={styles.title}>
+              {t.projectsPage.title}
+            </h2>
+            <p className={styles.subtitle}>{t.projectsPage.subtitle}</p>
+          </div>
+          <div className={styles.toolbar}>
+            <label className={styles.search}>
+              <span className="sr-only">{t.common.searchPlaceholder}</span>
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setPage(1);
+                }}
+                placeholder={t.common.searchPlaceholder}
+              />
+              <Search size={15} aria-hidden />
+            </label>
+            <button
+              type="button"
+              className={styles.primaryBtn}
+              onClick={() => {
+                setFormError(null);
+                setModalOpen(true);
+              }}
+            >
+              <FolderPlus size={15} aria-hidden />
+              {t.projectsPage.newProject}
+            </button>
+          </div>
+        </div>
+
+        <div className={styles.tabs} role="tablist">
+          {(['projects', 'timesheets'] as const).map((key) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={tab === key}
+              className={`${styles.tab} ${tab === key ? styles.tabActive : ''}`}
+              onClick={() => {
+                setTab(key);
+                setPage(1);
+              }}
+            >
+              {key === 'projects'
+                ? t.projectsPage.tabProjects
+                : t.projectsPage.tabTimesheets}
+            </button>
+          ))}
+        </div>
+
+        <div className={styles.tableWrap}>
+          {tab === 'projects' ? (
+            <table className={styles.table}>
+              <thead>
+                <tr>
+                  <th>{t.projectsPage.code}</th>
+                  <th>{t.projectsPage.project}</th>
+                  <th>{t.projectsPage.client}</th>
+                  <th>{t.projectsPage.pm}</th>
+                  <th className={styles.alignRight}>{t.projectsPage.hours}</th>
+                  <th className={styles.alignRight}>{t.projectsPage.budget}</th>
+                  <th>{t.common.status}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {paginatedProjects.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className={styles.empty}>
+                      {t.common.noResults}
+                    </td>
+                  </tr>
+                ) : (
+                  paginatedProjects.map((project) => (
+                    <tr key={project.id}>
+                      <td className={`${styles.strong} ${styles.tabular}`}>
+                        {project.code}
+                      </td>
+                      <td className={styles.strong}>{project.name}</td>
+                      <td>{project.clientName}</td>
+                      <td>{project.pmName}</td>
+                      <td className={`${styles.alignRight} ${styles.tabular}`}>
+                        {project.loggedHours} / {project.budgetHours} h
+                      </td>
+                      <td className={`${styles.alignRight} ${styles.tabular}`}>
+                        {formatCurrencyAmount(project.budgetUsd, 'USD', true)}
+                      </td>
+                      <td>
+                        <span className={`${styles.badge} ${projectTone[project.status]}`}>
+                          {t.projectsPage.statuses[project.status]}
+                        </span>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          ) : (
+            <table className={styles.table}>
+              <thead>
+                <tr>
+                  <th>{t.projectsPage.employee}</th>
+                  <th>{t.projectsPage.code}</th>
+                  <th>{t.projectsPage.week}</th>
+                  <th className={styles.alignRight}>{t.projectsPage.totalHours}</th>
+                  <th>{t.projectsPage.note}</th>
+                  <th>{t.common.status}</th>
+                  <th className={styles.alignRight}>{t.common.actions}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {paginatedTimesheets.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className={styles.empty}>
+                      {t.common.noResults}
+                    </td>
+                  </tr>
+                ) : (
+                  paginatedTimesheets.map((ts) => (
+                    <tr key={ts.id}>
+                      <td className={styles.strong}>{ts.employeeName}</td>
+                      <td className={styles.tabular}>{ts.projectCode}</td>
+                      <td className={styles.tabular}>{ts.weekStart}</td>
+                      <td className={`${styles.alignRight} ${styles.tabular}`}>
+                        {ts.hours} h
+                      </td>
+                      <td>{ts.note ?? '—'}</td>
+                      <td>
+                        <span className={`${styles.badge} ${approvalTone[ts.status]}`}>
+                          {t.approvalStatuses[ts.status]}
+                        </span>
+                      </td>
+                      <td className={styles.alignRight}>
+                        {ts.status === 'submitted' ? (
+                          <div className={styles.actionGroup}>
+                            <button
+                              type="button"
+                              className={`${styles.actionBtn} ${styles.approveBtn}`}
+                              onClick={() => handleTimesheetDecision(ts.id, 'approved')}
+                            >
+                              {t.hrPage.approve}
+                            </button>
+                            <button
+                              type="button"
+                              className={`${styles.actionBtn} ${styles.rejectBtn}`}
+                              onClick={() => handleTimesheetDecision(ts.id, 'rejected')}
+                            >
+                              {t.hrPage.reject}
+                            </button>
+                          </div>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          )}
+        </div>
+
+        {totalPages > 1 && (
+          <Pagination page={currentPage} totalPages={totalPages} onChange={setPage} />
+        )}
+      </section>
+
+      {modalOpen && (
+        <div className={styles.modalBackdrop} role="dialog" aria-modal="true">
+          <form className={styles.modal} onSubmit={handleCreateProject}>
+            <h3 className={styles.modalTitle}>{t.projectsPage.newProject}</h3>
+            <div className={styles.formGrid}>
+              <label className={styles.formField}>
+                <span className={styles.formLabel}>{t.projectsPage.code}</span>
+                <input
+                  className={styles.formInput}
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  placeholder="PRJ-WEB"
+                  required
+                />
+              </label>
+              <label className={styles.formField}>
+                <span className={styles.formLabel}>{t.projectsPage.client}</span>
+                <input
+                  className={styles.formInput}
+                  value={clientName}
+                  onChange={(e) => setClientName(e.target.value)}
+                  placeholder="Acme Corp"
+                  required
+                />
+              </label>
+              <label className={`${styles.formField} ${styles.formFieldFull}`}>
+                <span className={styles.formLabel}>{t.projectsPage.project}</span>
+                <input
+                  className={styles.formInput}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Customer Portal Redesign"
+                  required
+                />
+              </label>
+              <label className={styles.formField}>
+                <span className={styles.formLabel}>{t.projectsPage.budgetHours}</span>
+                <input
+                  type="number"
+                  min={0}
+                  className={styles.formInput}
+                  value={budgetHours}
+                  onChange={(e) => setBudgetHours(e.target.value)}
+                  required
+                />
+              </label>
+              <label className={styles.formField}>
+                <span className={styles.formLabel}>{t.projectsPage.budget}</span>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  className={styles.formInput}
+                  value={budgetUsd}
+                  onChange={(e) => setBudgetUsd(e.target.value)}
+                  required
+                />
+              </label>
+            </div>
+            {formError && (
+              <p className={styles.formError} role="alert">
+                {formError}
+              </p>
+            )}
+            <div className={styles.modalActions}>
+              <button
+                type="button"
+                className={styles.secondaryBtn}
+                onClick={() => setModalOpen(false)}
+              >
+                {t.dashboard.cancel}
+              </button>
+              <button type="submit" className={styles.primaryBtn}>
+                {t.projectsPage.createProject}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

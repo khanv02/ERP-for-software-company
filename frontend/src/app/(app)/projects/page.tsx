@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import styles from '@/components/ui/data-page.module.css';
+import { ProjectsView } from '@/features/projects/projects-view';
 
 export const metadata: Metadata = {
   title: 'Projects',
@@ -7,11 +7,5 @@ export const metadata: Metadata = {
 };
 
 export default function ProjectsPage() {
-  return (
-    <div className={styles.page}>
-      <section className={styles.card}>
-        <h2 className={styles.title}>Projects &amp; Timesheets</h2>
-      </section>
-    </div>
-  );
+  return <ProjectsView />;
 }
