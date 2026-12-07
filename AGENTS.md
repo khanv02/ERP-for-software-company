@@ -4,8 +4,8 @@
 **ERP for a software company** built as a **Connected Modular Monolith**, unifying HR, PM, Finance, and Admin on a single source of truth (**Supabase PostgreSQL**).
 
 - **Runtime & Package Manager:** Node.js `>=20.0.0` (dev: `v24.13.0`), `pnpm` workspaces (`>=9.0.0`).
-- **Frontend (`frontend/`):** Next.js `^15.2.0` (App Router), React `^19.0.0`, TypeScript `^5.8.2`, `@supabase/ssr` `^0.5.2`, `@supabase/supabase-js` `^2.49.1`, `lucide-react` `^1.88.0`.
-- **Backend (`backend/`):** Hono `^4.7.4` (`@hono/node-server` `^1.14.0`), TypeScript `^5.8.2`, `tsx` `^4.19.3`, `@supabase/supabase-js` `^2.49.1`, Zod `^3.24.2`.
+- **Frontend (`frontend/`):** Next.js `^15.2.0` (App Router), React `^19.0.0`, TypeScript `^5.8.2`, `@tanstack/react-query`, `@supabase/ssr` `^0.5.2`, `@supabase/supabase-js` `^2.49.1`, `lucide-react` `^1.88.0`.
+- **Backend (`backend/`):** NestJS `^12.6.3` (`@nestjs/platform-express`), TypeScript `^5.8.2`, `tsx` `^4.19.3`, `@supabase/supabase-js` `^2.49.1`, Zod `^3.24.2`.
 - **Shared (`shared/`):** `@erp/shared` package containing Zod `^3.24.2`, shared TypeScript types/DTOs, and constants.
 - **Database & Auth (`supabase/`):** Supabase (PostgreSQL + RLS + Auth JWT + Storage + Migrations).
 
@@ -22,7 +22,7 @@ pnpm build          # Build all packages
 pnpm typecheck      # Typecheck entire repo (tsc --noEmit)
 docker compose -f docker/docker-compose.yml up --build   # Run frontend + backend containers
 ```
-*(Note: `test` and `lint` scripts are not configured yet — update this section when added to `package.json`).*
+*(Note: Workspace unit tests exist in `shared/`, `frontend/`, and `backend/` via `pnpm --filter @erp/shared test`, `pnpm --filter frontend test`, and `pnpm --filter backend test`; root `lint` script is not configured yet.)*
 
 ---
 
@@ -33,23 +33,26 @@ Frontend must **not** contain heavy business logic or secret keys; all business 
 ```text
 erp/
 ├── docker/               # Docker setup (docker-compose.yml, frontend.Dockerfile, backend.Dockerfile)
-├── docs/figma/           # UI design references (kept outside src/)
+├── docs/                 # UI design references (figma/) & screenshots/
 ├── frontend/src/
-│   ├── app/              # Next.js App Router ((app)/{dashboard,admin,master-data,transactions,reports})
-│   ├── features/         # Colocated domain slices (UI, api.ts, local types per feature)
+│   ├── app/              # Next.js App Router (login/, (app)/{dashboard,admin,master-data,hr,projects,transactions,reports,my-workspace})
+│   ├── features/         # Colocated domain slices (<domain>/{*-view.tsx, *-modals.tsx, api.ts, mock-data.ts})
 │   ├── components/       # Shared UI reused across >= 2 features (layout/, ui/)
-│   └── lib/              # i18n.tsx, api-client.ts, supabase.ts (Auth & Storage only)
+│   └── lib/              # app-providers.tsx, query-provider.tsx, erp-store.tsx, role-context.tsx, i18n/, api-client.ts, supabase.ts
 ├── backend/src/
-│   ├── main.ts           # Hono server entry point, CORS, route mounting
-│   ├── common/           # Shared backend utilities (auth middleware, error handler, supabase)
-│   └── modules/          # Domain modules added on demand (*.routes.ts + *.service.ts)
+│   ├── main.ts           # NestJS bootstrap, /api/v1 global prefix, CORS
+│   ├── app.module.ts     # Root module wiring global guards & exception filter
+│   ├── health.controller.ts # Public GET / and GET /health endpoints
+│   ├── common/           # JwtAuthGuard, RolesGuard, ZodValidationPipe, AllExceptionsFilter, SupabaseModule, cursor.ts, errors.ts
+│   └── modules/          # Domain modules: admin/, master-data/, projects/, hr/, transactions/, reports/
 ├── shared/src/
 │   ├── index.ts          # Barrel export
-│   ├── constants.ts      # ROLES, APPROVAL_STATUSES
-│   └── contracts/        # Domain contracts: Zod schema + inferred z.infer type in one file
+│   ├── constants.ts      # ROLES, APPROVAL_STATUSES, ROLE_ROUTES
+│   ├── contracts/        # Single-source Zod schemas + z.infer DTOs (common, auth, admin, master-data, hr, projects, transactions, reports)
+│   └── domain/           # Pure shared business rules (hr-rules.ts: lock/approve/submit)
 └── supabase/
-    ├── migrations/       # SQL migrations (tables, RLS, triggers, pg_cron)
-    ├── seed.sql          # Dev seed data
+    ├── migrations/       # 0001_core_schema.sql & 0002_rls_and_lock_triggers.sql (RLS, triggers, atomic RPCs)
+    ├── seed.sql          # Idempotent dev seed data
     └── config.toml       # Supabase config
 ```
 

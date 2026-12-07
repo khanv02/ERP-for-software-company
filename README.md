@@ -10,16 +10,16 @@ ERP theo mô hình **Connected Modular Monolith** cho công ty phần mềm: HR,
 
 - **Monorepo:** Node.js `>=20`, pnpm `10.32.1` (workspaces)
 - **Frontend (`frontend/`):** Next.js 15 (App Router), React 19, TypeScript, CSS Modules, GSAP, i18n `VI / EN`
-- **Backend (`backend/`):** Hono 4, TypeScript, tsx, Zod
-- **Shared (`shared/`):** `@erp/shared` — Zod schemas, types, constants
-- **DB & Auth (`supabase/`):** PostgreSQL, Auth JWT, RLS, Storage, migrations
+- **Backend (`backend/`):** NestJS 12 (Express), TypeScript, tsx, Zod
+- **Shared (`shared/`):** `@erp/shared` — Zod schemas, types, constants, pure domain rules
+- **DB & Auth (`supabase/`):** PostgreSQL, Auth JWT, RLS, migrations *(đang lên kế hoạch ở `SPEC.md` T8–T9)*
 - **Container (`docker/`):** Docker Compose
 
 ## Cấu trúc
 
 ```text
 frontend/   Next.js UI
-backend/    Hono REST API
+backend/    NestJS REST API
 shared/     @erp/shared dùng chung FE & BE
 supabase/   Migrations, seed, config
 docker/     docker-compose + Dockerfiles
@@ -47,7 +47,7 @@ frontend (:3000) ──JWT──> backend (:4000) ──service role──> supa
 | Projects | có | chưa | chưa |
 | My Workspace | có | chưa | chưa |
 
-UI đang dùng `mock-data.ts`; backend mới có `main.ts`, `supabase/migrations/` còn trống.
+UI hiện dùng state in-memory dùng chung (`ErpStoreProvider` khởi tạo từ `mock-data.ts`); backend mới có `main.ts` (`GET /health`), `supabase/migrations/` còn trống.
 
 ## Yêu cầu môi trường
 
