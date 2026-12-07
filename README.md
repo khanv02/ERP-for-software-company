@@ -2,9 +2,9 @@
 
 ERP theo mô hình **Connected Modular Monolith** cho công ty phần mềm: HR, PM, Kế toán và Admin dùng chung một nguồn dữ liệu (**Supabase PostgreSQL**) — nhập một lần, liên thông **Admin → Master Data → Transactions → Reports**.
 
-![Dashboard](docs/figma/Dashboard.png)
+![Dashboard](docs/screenshots/dashboard.jpeg)
 
-*Thiết kế tham khảo (Figma) — thay bằng ảnh chụp thật khi UI hoàn thiện.*
+*Giao diện Dashboard hiện tại (dữ liệu mock).*
 
 ## Tech Stack
 
@@ -23,7 +23,7 @@ backend/    Hono REST API
 shared/     @erp/shared dùng chung FE & BE
 supabase/   Migrations, seed, config
 docker/     docker-compose + Dockerfiles
-docs/       Tham chiếu thiết kế Figma
+docs/       Tham chiếu Figma + ảnh chụp UI
 ```
 
 ## Kiến trúc
@@ -37,15 +37,15 @@ frontend (:3000) ──JWT──> backend (:4000) ──service role──> supa
 
 | Module | UI | API | DB |
 | --- | --- | --- | --- |
-| Auth (đăng nhập) | 🚧 form, chưa nối Supabase | — | — |
-| Dashboard | ✅ | 🚧 | 🚧 |
-| Master Data | ✅ | 🚧 | 🚧 |
-| Transactions | ✅ | 🚧 | 🚧 |
-| Reports | ✅ | 🚧 | 🚧 |
-| Admin | ✅ | 🚧 | 🚧 |
-| HR | ✅ | 🚧 | 🚧 |
-| Projects | ✅ | 🚧 | 🚧 |
-| My Workspace | ✅ | 🚧 | 🚧 |
+| Auth | form đăng nhập | — | — |
+| Dashboard | có | chưa | chưa |
+| Master Data | có | chưa | chưa |
+| Transactions | có | chưa | chưa |
+| Reports | có | chưa | chưa |
+| Admin | có | chưa | chưa |
+| HR | có | chưa | chưa |
+| Projects | có | chưa | chưa |
+| My Workspace | có | chưa | chưa |
 
 UI đang dùng `mock-data.ts`; backend mới có `main.ts`, `supabase/migrations/` còn trống.
 
@@ -86,4 +86,3 @@ Cấu hình: `supabase/config.toml`. Seed: `supabase/seed.sql`.
 UI tham khảo từ Figma Community — [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), đã chỉnh sửa cho ERP:
 
 - [Md. Masum Rana](https://www.figma.com/files/team/1601184709555114414/resources/community/@4844378c_c043_4?fuid=1601184707742325082)
-- [Haviz Enggar (@arshaviz)](https://www.figma.com/files/team/1601184709555114414/resources/community/@arshaviz)
