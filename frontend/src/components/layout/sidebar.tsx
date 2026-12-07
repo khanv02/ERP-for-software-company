@@ -7,12 +7,12 @@ import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import {
   Banknote,
-  Briefcase,
-  Files,
+  BarChart3,
+  Database,
   FolderKanban,
   LayoutGrid,
   LogOut,
-  Settings,
+  ShieldCheck,
   UserCircle,
   Users,
 } from 'lucide-react';
@@ -38,12 +38,12 @@ export function Sidebar() {
 
   const allNavItems: { href: AppRoute; label: string; icon: typeof LayoutGrid }[] = [
     { href: '/dashboard', label: t.nav.dashboard, icon: LayoutGrid },
-    { href: '/admin', label: t.nav.admin, icon: Users },
-    { href: '/master-data', label: t.nav.masterData, icon: Files },
-    { href: '/hr', label: t.nav.hr, icon: Briefcase },
+    { href: '/admin', label: t.nav.admin, icon: ShieldCheck },
+    { href: '/master-data', label: t.nav.masterData, icon: Database },
+    { href: '/hr', label: t.nav.hr, icon: Users },
     { href: '/projects', label: t.nav.projects, icon: FolderKanban },
     { href: '/transactions', label: t.nav.transactions, icon: Banknote },
-    { href: '/reports', label: t.nav.reports, icon: Settings },
+    { href: '/reports', label: t.nav.reports, icon: BarChart3 },
     { href: '/my-workspace', label: t.nav.myWorkspace, icon: UserCircle },
   ];
 

@@ -261,12 +261,12 @@ export const en = {
     lockedPeriodError: 'Cannot submit into a locked payroll period.',
   },
   roleDashboard: {
-    hrTitle: 'HR Pending Approvals',
-    hrSubtitle: 'Leave requests waiting for HR review (financial wallet hidden for HR role).',
-    openHr: 'Open HR Module',
+    hrTitle: 'Pending Leave Approvals',
+    hrSubtitle: 'Leave requests and workforce actions awaiting review.',
+    openHr: 'Open People & HR',
     pmTitle: 'Team Timesheets Pending Review',
-    pmSubtitle: 'Weekly project hours waiting for PM approval (financial wallet hidden for PM role).',
-    openProjects: 'Open Projects Module',
+    pmSubtitle: 'Weekly project hours awaiting approval.',
+    openProjects: 'Open Projects',
   },
   statusPages: {
     loading: 'Loading workspace...',
