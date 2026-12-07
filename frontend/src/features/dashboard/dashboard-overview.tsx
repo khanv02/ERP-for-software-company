@@ -30,7 +30,51 @@ export function DashboardOverview() {
   const { locale, t } = useLanguage();
   const { role } = useRole();
   const [currency, setCurrency] = useState<CurrencyCode>('USD');
+  const walletRef = useRef<HTMLDivElement>(null);
   const sharesRef = useRef<HTMLUListElement>(null);
+  const prevCurrencyRef = useRef<CurrencyCode>(currency);
+
+  useGSAP(
+    () => {
+      if (role !== 'admin' && role !== 'finance') return;
+      const mm = gsap.matchMedia();
+      mm.add('(prefers-reduced-motion: no-preference)', () => {
+        gsap.from('.wallet-tile', {
+          y: 12,
+          opacity: 0,
+          duration: 0.42,
+          stagger: 0.07,
+          ease: 'power3.out',
+          clearProps: 'transform,opacity',
+        });
+      });
+    },
+    { scope: walletRef, dependencies: [role] },
+  );
+
+  useGSAP(
+    () => {
+      if (prevCurrencyRef.current === currency) return;
+      prevCurrencyRef.current = currency;
+      if (role !== 'admin' && role !== 'finance') return;
+      const mm = gsap.matchMedia();
+      mm.add('(prefers-reduced-motion: no-preference)', () => {
+        gsap.fromTo(
+          '.wallet-amount',
+          { y: 6, opacity: 0.35 },
+          {
+            y: 0,
+            opacity: 1,
+            duration: 0.28,
+            stagger: 0.04,
+            ease: 'power2.out',
+            clearProps: 'transform,opacity',
+          },
+        );
+      });
+    },
+    { scope: walletRef, dependencies: [currency] },
+  );
 
   useGSAP(
     () => {
@@ -72,15 +116,18 @@ export function DashboardOverview() {
         <h2 id="wallet-title" className={styles.cardTitle}>
           {t.dashboard.wallet}
         </h2>
-        <div className={styles.walletTiles}>
+        <div ref={walletRef} className={styles.walletTiles}>
           {walletSummary.map((item) => (
-            <article key={item.key} className={`${styles.tile} ${toneClass[item.tone]}`}>
+            <article
+              key={item.key}
+              className={`wallet-tile ${styles.tile} ${toneClass[item.tone]}`}
+            >
               <div className={styles.tileHeader}>
                 <p className={styles.tileLabel}>{t.dashboard[item.key]}</p>
                 <span className={styles.tileCurrency}>{currency}</span>
               </div>
               <p
-                className={`${styles.tileAmount} ${currency === 'VND' ? styles.tileAmountCompact : ''}`}
+                className={`wallet-amount ${styles.tileAmount} ${currency === 'VND' ? styles.tileAmountCompact : ''}`}
               >
                 {formatCurrencyAmount(item.amountUsd, currency, true)}
               </p>

@@ -2,11 +2,13 @@
 
 import { useState } from 'react';
 import { Download } from 'lucide-react';
+import { KpiGrid } from '@/components/ui/kpi-grid';
 import { Pagination } from '@/components/ui/pagination';
 import styles from '@/components/ui/data-page.module.css';
 import { formatCurrencyAmount } from '@/features/dashboard/mock-data';
 import { downloadCsv } from '@/lib/csv';
 import { useLanguage } from '@/lib/i18n';
+import { ReportsCharts } from './reports-charts';
 
 const REPORTS = [
   { id: 1, nameEn: 'Profit & Loss Statement', nameVi: 'Báo cáo Kết quả kinh doanh (P&L)', period: 'Q4 2026', scopeEn: 'Company-wide', scopeVi: 'Toàn công ty', totalUsd: 47700, status: 'ready' as const },
@@ -33,7 +35,7 @@ export function ReportsView() {
 
   return (
     <div className={styles.page}>
-      <div className={styles.kpiGrid}>
+      <KpiGrid>
         <article className={`${styles.kpiCard} ${styles.kpiLavender}`}>
           <p className={styles.kpiLabel}>{t.reportsPage.revenue}</p>
           <p className={styles.kpiValue}>{formatCurrencyAmount(112000, 'USD', true)}</p>
@@ -46,7 +48,9 @@ export function ReportsView() {
           <p className={styles.kpiLabel}>{t.reportsPage.netProfit}</p>
           <p className={styles.kpiValue}>{formatCurrencyAmount(47700, 'USD', true)}</p>
         </article>
-      </div>
+      </KpiGrid>
+
+      <ReportsCharts />
 
       <section className={styles.card} aria-labelledby="reports-title">
         <div className={styles.header}>
