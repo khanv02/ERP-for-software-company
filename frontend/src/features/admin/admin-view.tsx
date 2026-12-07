@@ -22,7 +22,7 @@ const INITIAL_USERS: MockUser[] = [
   {
     id: 1,
     name: "Khang Pham",
-    email: "khang.pham@kapzet.tech",
+    email: "khang.pham@software.com",
     department: "Executive",
     role: "admin",
     status: "active",
@@ -30,7 +30,7 @@ const INITIAL_USERS: MockUser[] = [
   {
     id: 2,
     name: "Linh Tran",
-    email: "linh.tran@kapzet.tech",
+    email: "linh.tran@software.com",
     department: "People & HR",
     role: "hr",
     status: "active",
@@ -38,7 +38,7 @@ const INITIAL_USERS: MockUser[] = [
   {
     id: 3,
     name: "Minh Pham",
-    email: "minh.pham@kapzet.tech",
+    email: "minh.pham@software.com",
     department: "Finance",
     role: "finance",
     status: "active",
@@ -46,7 +46,7 @@ const INITIAL_USERS: MockUser[] = [
   {
     id: 4,
     name: "Hoa Le",
-    email: "hoa.le@kapzet.tech",
+    email: "hoa.le@software.com",
     department: "Delivery",
     role: "pm",
     status: "active",
@@ -54,7 +54,7 @@ const INITIAL_USERS: MockUser[] = [
   {
     id: 5,
     name: "Nam Vu",
-    email: "nam.vu@kapzet.tech",
+    email: "nam.vu@software.com",
     department: "Engineering",
     role: "employee",
     status: "active",
@@ -62,7 +62,7 @@ const INITIAL_USERS: MockUser[] = [
   {
     id: 6,
     name: "Trang Do",
-    email: "trang.do@kapzet.tech",
+    email: "trang.do@software.com",
     department: "Engineering",
     role: "employee",
     status: "active",
@@ -70,7 +70,7 @@ const INITIAL_USERS: MockUser[] = [
   {
     id: 7,
     name: "Khang Bui",
-    email: "khang.bui@kapzet.tech",
+    email: "khang.bui@software.com",
     department: "QA & Testing",
     role: "employee",
     status: "active",
@@ -78,7 +78,7 @@ const INITIAL_USERS: MockUser[] = [
   {
     id: 8,
     name: "Quynh Hoang",
-    email: "quynh.hoang@kapzet.tech",
+    email: "quynh.hoang@software.com",
     department: "Product Design",
     role: "employee",
     status: "invited",
@@ -288,7 +288,7 @@ export function AdminView() {
                   className={styles.formInput}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="user@kapzet.tech"
+                  placeholder="user@software.com"
                   required
                 />
               </label>
