@@ -5,7 +5,7 @@ export const INITIAL_PROFILES: Profile[] = [
   {
     id: '11111111-1111-4111-8111-111111111101',
     fullName: 'Khang Pham',
-    email: 'khang.pham@kapzet.tech',
+    email: 'khang.pham@software.com',
     role: 'admin',
     departmentId: '22222222-2222-4222-8222-222222222201',
     position: 'Managing Director',
@@ -17,7 +17,7 @@ export const INITIAL_PROFILES: Profile[] = [
   {
     id: '11111111-1111-4111-8111-111111111102',
     fullName: 'Linh Tran',
-    email: 'linh.tran@kapzet.tech',
+    email: 'linh.tran@software.com',
     role: 'hr',
     departmentId: '22222222-2222-4222-8222-222222222202',
     position: 'HR Manager',
@@ -29,7 +29,7 @@ export const INITIAL_PROFILES: Profile[] = [
   {
     id: '11111111-1111-4111-8111-111111111103',
     fullName: 'Minh Pham',
-    email: 'minh.pham@kapzet.tech',
+    email: 'minh.pham@software.com',
     role: 'finance',
     departmentId: '22222222-2222-4222-8222-222222222203',
     position: 'Finance Lead',
@@ -41,7 +41,7 @@ export const INITIAL_PROFILES: Profile[] = [
   {
     id: '11111111-1111-4111-8111-111111111104',
     fullName: 'Hoa Le',
-    email: 'hoa.le@kapzet.tech',
+    email: 'hoa.le@software.com',
     role: 'pm',
     departmentId: '22222222-2222-4222-8222-222222222204',
     position: 'Delivery PM',
@@ -53,7 +53,7 @@ export const INITIAL_PROFILES: Profile[] = [
   {
     id: '11111111-1111-4111-8111-111111111105',
     fullName: 'Nam Vu',
-    email: 'nam.vu@kapzet.tech',
+    email: 'nam.vu@software.com',
     role: 'employee',
     departmentId: '22222222-2222-4222-8222-222222222204',
     position: 'Senior Frontend Engineer',
@@ -65,7 +65,7 @@ export const INITIAL_PROFILES: Profile[] = [
   {
     id: '11111111-1111-4111-8111-111111111106',
     fullName: 'Trang Do',
-    email: 'trang.do@kapzet.tech',
+    email: 'trang.do@software.com',
     role: 'employee',
     departmentId: '22222222-2222-4222-8222-222222222204',
     position: 'Backend Engineer',
@@ -77,7 +77,7 @@ export const INITIAL_PROFILES: Profile[] = [
   {
     id: '11111111-1111-4111-8111-111111111107',
     fullName: 'Khang Bui',
-    email: 'khang.bui@kapzet.tech',
+    email: 'khang.bui@software.com',
     role: 'employee',
     departmentId: '22222222-2222-4222-8222-222222222205',
     position: 'QA Automation Engineer',
@@ -89,7 +89,7 @@ export const INITIAL_PROFILES: Profile[] = [
   {
     id: '11111111-1111-4111-8111-111111111108',
     fullName: 'Quynh Hoang',
-    email: 'quynh.hoang@kapzet.tech',
+    email: 'quynh.hoang@software.com',
     role: 'employee',
     departmentId: '22222222-2222-4222-8222-222222222206',
     position: 'Product Designer',
