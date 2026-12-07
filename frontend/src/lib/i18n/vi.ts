@@ -4,8 +4,8 @@ export const vi = {
     dashboard: 'Tổng quan',
     admin: 'Quản trị',
     masterData: 'Dữ liệu gốc',
-    hr: 'Nhân sự (HR)',
-    projects: 'Dự án (PM)',
+    hr: 'Nhân sự',
+    projects: 'Dự án',
     transactions: 'Giao dịch',
     reports: 'Báo cáo',
     myWorkspace: 'Cá nhân',
@@ -175,7 +175,7 @@ export const vi = {
     locked: 'Đã khóa sổ',
   },
   hrPage: {
-    title: 'Quản trị Nhân sự (HR)',
+    title: 'Quản trị Nhân sự',
     subtitle: 'Duyệt đơn nghỉ phép, theo dõi hồ sơ nhân viên và chốt khóa kỳ lương tháng.',
     totalEmployees: 'Tổng nhân sự',
     pendingLeaves: 'Đơn nghỉ chờ duyệt',
@@ -214,7 +214,7 @@ export const vi = {
     },
   },
   projectsPage: {
-    title: 'Dự án & Chấm công (PM)',
+    title: 'Dự án & Chấm công',
     subtitle: 'Theo dõi ngân sách giờ công dự án và duyệt timesheet hàng tuần của team.',
     activeProjects: 'Dự án đang chạy',
     loggedHours: 'Giờ công ghi nhận',
@@ -262,10 +262,10 @@ export const vi = {
   },
   roleDashboard: {
     hrTitle: 'Đơn nghỉ phép chờ duyệt',
-    hrSubtitle: 'Tổng hợp nhanh nghiệp vụ nhân sự (ẩn số dư ví công ty theo phân quyền HR).',
+    hrSubtitle: 'Tổng hợp nhanh đơn nghỉ phép và trạng thái nhân sự cần xử lý.',
     openHr: 'Mở trang Nhân sự',
     pmTitle: 'Timesheet team chờ duyệt',
-    pmSubtitle: 'Giờ công dự án theo tuần cần PM xác nhận (ẩn số dư ví công ty theo phân quyền PM).',
+    pmSubtitle: 'Tổng hợp giờ công dự án theo tuần cần xác nhận.',
     openProjects: 'Mở trang Dự án',
   },
   statusPages: {
