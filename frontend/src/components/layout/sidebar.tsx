@@ -2,7 +2,7 @@
 
 import { useRef } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import {
@@ -19,12 +19,14 @@ import {
 import { type AppRoute } from '@erp/shared';
 import { useLanguage } from '@/lib/i18n';
 import { useRole } from '@/lib/role-context';
+import { createBrowserSupabaseClient } from '@/lib/supabase';
 import styles from './app-shell.module.css';
 
 gsap.registerPlugin(useGSAP);
 
 export function Sidebar() {
   const pathname = usePathname();
+  const router = useRouter();
   const { t } = useLanguage();
   const { allowedRoutes, defaultRoute, role } = useRole();
   const sidebarRef = useRef<HTMLElement>(null);
@@ -259,8 +261,17 @@ export function Sidebar() {
       </nav>
 
       <div className={styles.sidebarFooter}>
-        {/* TODO: wire supabase.auth.signOut() once auth module is implemented */}
-        <button type="button" className={styles.logout}>
+        <button
+          type="button"
+          className={styles.logout}
+          onClick={async () => {
+            const supabase = createBrowserSupabaseClient();
+            if (supabase) {
+              await supabase.auth.signOut();
+            }
+            router.push('/login');
+          }}
+        >
           <LogOut size={17} aria-hidden />
           {t.nav.logout}
         </button>
