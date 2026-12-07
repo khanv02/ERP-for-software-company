@@ -4,11 +4,11 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { FolderPlus, Search } from 'lucide-react';
 import {
   createProjectSchema,
-  type ApprovalStatus,
   type Project,
   type Timesheet,
 } from '@erp/shared';
 import { Pagination } from '@/components/ui/pagination';
+import { approvalStatusTone } from '@/components/ui/status-badge';
 import styles from '@/components/ui/data-page.module.css';
 import { formatCurrencyAmount } from '@/features/dashboard/mock-data';
 import { useLanguage } from '@/lib/i18n';
@@ -18,14 +18,6 @@ type ProjectsTab = 'projects' | 'timesheets';
 
 const PAGE_SIZE = 5;
 const DEFAULT_PM_ID = '11111111-1111-4111-8111-111111111104';
-
-const approvalTone: Record<ApprovalStatus, string> = {
-  draft: styles.badgeMuted,
-  submitted: styles.badgeAmber,
-  approved: styles.badgeGreen,
-  rejected: styles.badgeRed,
-  locked: styles.badgeBlue,
-};
 
 const projectTone: Record<Project['status'], string> = {
   active: styles.badgeGreen,
@@ -280,7 +272,7 @@ export function ProjectsView() {
                       </td>
                       <td>{ts.note ?? '—'}</td>
                       <td>
-                        <span className={`${styles.badge} ${approvalTone[ts.status]}`}>
+                        <span className={`${styles.badge} ${approvalStatusTone[ts.status]}`}>
                           {t.approvalStatuses[ts.status]}
                         </span>
                       </td>

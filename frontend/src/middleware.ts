@@ -1,21 +1,19 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
+import { isSupabaseConfigured } from '@/lib/supabase';
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? '';
 const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '';
 
-function hasSupabaseEnv(): boolean {
-  return (
-    SUPABASE_URL.length > 0 &&
-    SUPABASE_ANON_KEY.length > 0 &&
-    !SUPABASE_URL.includes('your-project.supabase.co') &&
-    !SUPABASE_ANON_KEY.includes('your-anon-key')
-  );
-}
-
 export async function middleware(request: NextRequest) {
-  // Dev Mode fallback when Supabase env is not configured yet (FE-first workflow)
-  if (!hasSupabaseEnv()) {
+  if (!isSupabaseConfigured()) {
+    // Dev Mode fallback is restricted to non-production builds; production fails closed.
+    if (process.env.NODE_ENV === 'production') {
+      return NextResponse.json(
+        { error: { code: 'AUTH_UNAVAILABLE', message: 'Supabase Auth is not configured' } },
+        { status: 503 },
+      );
+    }
     return NextResponse.next();
   }
 

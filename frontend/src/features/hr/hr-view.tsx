@@ -4,12 +4,12 @@ import { useMemo, useState } from 'react';
 import { Lock, Search } from 'lucide-react';
 import {
   isDateInPeriod,
-  type ApprovalStatus,
   type LeaveRequest,
   type PayrollPeriod,
   type Profile,
 } from '@erp/shared';
 import { Pagination } from '@/components/ui/pagination';
+import { approvalStatusTone } from '@/components/ui/status-badge';
 import styles from '@/components/ui/data-page.module.css';
 import { formatCurrencyAmount } from '@/features/dashboard/mock-data';
 import { useLanguage } from '@/lib/i18n';
@@ -22,14 +22,6 @@ import {
 type HrTab = 'leaves' | 'employees' | 'payroll';
 
 const PAGE_SIZE = 5;
-
-const statusTone: Record<ApprovalStatus, string> = {
-  draft: styles.badgeMuted,
-  submitted: styles.badgeAmber,
-  approved: styles.badgeGreen,
-  rejected: styles.badgeRed,
-  locked: styles.badgeBlue,
-};
 
 export function HrView() {
   const { t } = useLanguage();
@@ -241,7 +233,7 @@ export function HrView() {
                         {leave.days}
                       </td>
                       <td>
-                        <span className={`${styles.badge} ${statusTone[leave.status]}`}>
+                        <span className={`${styles.badge} ${approvalStatusTone[leave.status]}`}>
                           {t.approvalStatuses[leave.status]}
                         </span>
                       </td>
