@@ -20,6 +20,7 @@ import { type AppRoute } from '@erp/shared';
 import { useLanguage } from '@/lib/i18n';
 import { useRole } from '@/lib/role-context';
 import { createBrowserSupabaseClient } from '@/lib/supabase';
+import { useRouteLoading } from './route-loading';
 import styles from './app-shell.module.css';
 
 gsap.registerPlugin(useGSAP);
@@ -29,6 +30,7 @@ export function Sidebar() {
   const router = useRouter();
   const { t } = useLanguage();
   const { allowedRoutes, defaultRoute, role } = useRole();
+  const { startNavigation } = useRouteLoading();
   const sidebarRef = useRef<HTMLElement>(null);
   const indicatorRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<(HTMLLIElement | null)[]>([]);
@@ -190,7 +192,13 @@ export function Sidebar() {
         aria-label={t.nav.homeAria}
         onMouseEnter={handleLogoEnter}
         onMouseLeave={handleLogoLeave}
-        onClick={handleLogoClick}
+        onClick={(e) => {
+          handleLogoClick();
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+            return;
+          }
+          startNavigation(defaultRoute);
+        }}
       >
         <svg
           className={`logo-svg ${styles.brandSvg}`}
@@ -250,6 +258,12 @@ export function Sidebar() {
                   href={href}
                   className={`${styles.navLink} ${active ? styles.navLinkActive : ''}`}
                   aria-current={active ? 'page' : undefined}
+                  onClick={(e) => {
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+                      return;
+                    }
+                    startNavigation(href);
+                  }}
                 >
                   <Icon size={19} strokeWidth={1.8} aria-hidden />
                   <span>{label}</span>

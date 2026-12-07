@@ -259,4 +259,15 @@ export const en = {
     pmSubtitle: 'Weekly project hours waiting for PM approval (financial wallet hidden for PM role).',
     openProjects: 'Open Projects Module',
   },
+  statusPages: {
+    loading: 'Loading workspace...',
+    errorTitle: 'Unable to Load Data',
+    errorSubtitle:
+      'A network or server error interrupted this view. Please try again or return to the dashboard.',
+    retry: 'Try Again',
+    notFoundTitle: 'Page Not Found',
+    notFoundSubtitle:
+      'The page you requested does not exist or has been moved inside the ERP workspace.',
+    backHome: 'Back to Dashboard',
+  },
 } as const;
