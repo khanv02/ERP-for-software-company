@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { Pagination } from '@/components/ui/pagination';
 import { formatCurrencyAmount } from '@/features/dashboard/mock-data';
+import { downloadCsv } from '@/lib/csv';
 import { useLanguage } from '@/lib/i18n';
 import { corporateCard, invoiceList, journalEntries } from './mock-data';
 import styles from './transactions.module.css';
@@ -81,8 +82,23 @@ export function TransactionsView() {
             >
               <Settings size={16} aria-hidden />
             </button>
-            {/* TODO: wire CSV export endpoint once finance backend is ready */}
-            <button type="button" className={styles.cyanBtn}>
+            <button
+              type="button"
+              className={styles.cyanBtn}
+              onClick={() =>
+                downloadCsv(
+                  'general-journal.csv',
+                  ['Reference No.', 'Date', 'Description', 'Amount (USD)', 'Status'],
+                  filteredEntries.map((entry) => [
+                    entry.referenceNo,
+                    entry.date,
+                    locale === 'vi' ? entry.descriptionVi : entry.descriptionEn,
+                    entry.amount,
+                    entry.status,
+                  ]),
+                )
+              }
+            >
               <span>{t.common.downloadCsv}</span>
               <Download size={15} aria-hidden />
             </button>

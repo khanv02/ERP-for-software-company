@@ -1,8 +1,8 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { Search, UserPlus } from 'lucide-react';
-import type { UserRole } from '@erp/shared';
+import { ROLES, inviteUserSchema, type UserRole } from '@erp/shared';
 import { Pagination } from '@/components/ui/pagination';
 import styles from '@/components/ui/data-page.module.css';
 import { useLanguage } from '@/lib/i18n';
@@ -16,32 +16,54 @@ interface MockUser {
   status: 'active' | 'invited';
 }
 
-// Mock directory; replace with HR/Admin API once backend auth & profiles are ready.
-const MOCK_USERS: MockUser[] = [
+// Mock directory aligned with HR profiles; replace with GET/POST /api/v1/users in SPEC.md T15.
+const INITIAL_USERS: MockUser[] = [
   { id: 1, name: 'Andrew Nguyen', email: 'andrew@kapzet.tech', department: 'Executive', role: 'admin', status: 'active' },
   { id: 2, name: 'Linh Tran', email: 'linh.tran@kapzet.tech', department: 'People & HR', role: 'hr', status: 'active' },
   { id: 3, name: 'Minh Pham', email: 'minh.pham@kapzet.tech', department: 'Finance', role: 'finance', status: 'active' },
   { id: 4, name: 'Hoa Le', email: 'hoa.le@kapzet.tech', department: 'Delivery', role: 'pm', status: 'active' },
-  { id: 5, name: 'Nam Vu', email: 'nam.vu@kapzet.tech', department: 'Engineering', role: 'employee', status: 'invited' },
+  { id: 5, name: 'Nam Vu', email: 'nam.vu@kapzet.tech', department: 'Engineering', role: 'employee', status: 'active' },
+  { id: 6, name: 'Trang Do', email: 'trang.do@kapzet.tech', department: 'Engineering', role: 'employee', status: 'active' },
+  { id: 7, name: 'Khang Bui', email: 'khang.bui@kapzet.tech', department: 'QA & Testing', role: 'employee', status: 'active' },
+  { id: 8, name: 'Quynh Hoang', email: 'quynh.hoang@kapzet.tech', department: 'Product Design', role: 'employee', status: 'invited' },
+];
+
+const DEPARTMENTS = [
+  'Executive',
+  'People & HR',
+  'Finance',
+  'Delivery',
+  'Engineering',
+  'QA & Testing',
+  'Product Design',
 ];
 
 const PAGE_SIZE = 5;
 
 export function AdminView() {
   const { t } = useLanguage();
+  const [users, setUsers] = useState<MockUser[]>(INITIAL_USERS);
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
+  const [modalOpen, setModalOpen] = useState(false);
+
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [department, setDepartment] = useState('Engineering');
+  const [role, setRole] = useState<UserRole>('employee');
+  const [formError, setFormError] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return MOCK_USERS;
-    return MOCK_USERS.filter(
+    if (!q) return users;
+    return users.filter(
       (u) =>
         u.name.toLowerCase().includes(q) ||
         u.email.toLowerCase().includes(q) ||
+        u.department.toLowerCase().includes(q) ||
         u.role.toLowerCase().includes(q),
     );
-  }, [query]);
+  }, [query, users]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
@@ -49,6 +71,48 @@ export function AdminView() {
     (currentPage - 1) * PAGE_SIZE,
     currentPage * PAGE_SIZE,
   );
+
+  const handleInviteUser = (e: FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+
+    const parsed = inviteUserSchema.safeParse({
+      email,
+      fullName,
+      role,
+      departmentId: null,
+      position: null,
+      contractType: 'full_time',
+    });
+
+    if (!parsed.success) {
+      setFormError(parsed.error.issues[0]?.message ?? 'Invalid input');
+      return;
+    }
+
+    if (users.some((u) => u.email.toLowerCase() === parsed.data.email.toLowerCase())) {
+      setFormError('Email already exists.');
+      return;
+    }
+
+    const nextId = Math.max(0, ...users.map((u) => u.id)) + 1;
+    setUsers((prev) => [
+      {
+        id: nextId,
+        name: parsed.data.fullName,
+        email: parsed.data.email,
+        department,
+        role: parsed.data.role,
+        status: 'invited',
+      },
+      ...prev,
+    ]);
+    setFullName('');
+    setEmail('');
+    setRole('employee');
+    setModalOpen(false);
+    setPage(1);
+  };
 
   return (
     <div className={styles.page}>
@@ -74,7 +138,14 @@ export function AdminView() {
               />
               <Search size={15} aria-hidden />
             </label>
-            <button type="button" className={styles.primaryBtn}>
+            <button
+              type="button"
+              className={styles.primaryBtn}
+              onClick={() => {
+                setFormError(null);
+                setModalOpen(true);
+              }}
+            >
               <UserPlus size={15} aria-hidden />
               {t.adminPage.addUser}
             </button>
@@ -128,6 +199,82 @@ export function AdminView() {
           <Pagination page={currentPage} totalPages={totalPages} onChange={setPage} />
         )}
       </section>
+
+      {modalOpen && (
+        <div className={styles.modalBackdrop} role="dialog" aria-modal="true">
+          <form className={styles.modal} onSubmit={handleInviteUser}>
+            <h3 className={styles.modalTitle}>{t.adminPage.addUser}</h3>
+            <div className={styles.formGrid}>
+              <label className={`${styles.formField} ${styles.formFieldFull}`}>
+                <span className={styles.formLabel}>{t.adminPage.name}</span>
+                <input
+                  className={styles.formInput}
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="Nguyen Van A"
+                  required
+                />
+              </label>
+              <label className={`${styles.formField} ${styles.formFieldFull}`}>
+                <span className={styles.formLabel}>{t.adminPage.email}</span>
+                <input
+                  type="email"
+                  className={styles.formInput}
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="user@kapzet.tech"
+                  required
+                />
+              </label>
+              <label className={styles.formField}>
+                <span className={styles.formLabel}>{t.adminPage.department}</span>
+                <select
+                  className={styles.formInput}
+                  value={department}
+                  onChange={(e) => setDepartment(e.target.value)}
+                >
+                  {DEPARTMENTS.map((dept) => (
+                    <option key={dept} value={dept}>
+                      {dept}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className={styles.formField}>
+                <span className={styles.formLabel}>{t.adminPage.role}</span>
+                <select
+                  className={styles.formInput}
+                  value={role}
+                  onChange={(e) => setRole(e.target.value as UserRole)}
+                >
+                  {ROLES.map((item) => (
+                    <option key={item} value={item}>
+                      {item.toUpperCase()}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            {formError && (
+              <p className={styles.formError} role="alert">
+                {formError}
+              </p>
+            )}
+            <div className={styles.modalActions}>
+              <button
+                type="button"
+                className={styles.secondaryBtn}
+                onClick={() => setModalOpen(false)}
+              >
+                {t.dashboard.cancel}
+              </button>
+              <button type="submit" className={styles.primaryBtn}>
+                {t.adminPage.addUser}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
