@@ -279,11 +279,16 @@ export function Sidebar() {
           type="button"
           className={styles.logout}
           onClick={async () => {
-            const supabase = createBrowserSupabaseClient();
-            if (supabase) {
-              await supabase.auth.signOut();
+            try {
+              const supabase = createBrowserSupabaseClient();
+              if (supabase) {
+                await supabase.auth.signOut();
+              }
+            } catch (err) {
+              console.error('Sign out failed:', err);
+            } finally {
+              router.push('/login');
             }
-            router.push('/login');
           }}
         >
           <LogOut size={17} aria-hidden />

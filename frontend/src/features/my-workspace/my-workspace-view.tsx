@@ -2,8 +2,7 @@
 
 import { useState } from 'react';
 import { CalendarPlus, Clock } from 'lucide-react';
-import type { LeaveRequest, Timesheet } from '@erp/shared';
-import { KpiGrid } from '@/components/ui/kpi-grid';
+import { isDateInPeriod, type LeaveRequest, type Timesheet } from '@erp/shared';
 import { Pagination } from '@/components/ui/pagination';
 import { approvalStatusTone } from '@/components/ui/status-badge';
 import styles from '@/components/ui/data-page.module.css';
@@ -29,6 +28,7 @@ export function MyWorkspaceView() {
   const [tab, setTab] = useState<WorkspaceTab>('timesheets');
   const [page, setPage] = useState(1);
   const [modal, setModal] = useState<ModalKind>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const [allTimesheets, setAllTimesheets] = useState<Timesheet[]>(INITIAL_TIMESHEETS);
   const [allLeaves, setAllLeaves] = useState<LeaveRequest[]>(INITIAL_LEAVE_REQUESTS);
@@ -47,7 +47,7 @@ export function MyWorkspaceView() {
 
   return (
     <div className={styles.page}>
-      <KpiGrid>
+      <div className={styles.kpiGrid}>
         <article className={`${styles.kpiCard} ${styles.kpiLavender}`}>
           <p className={styles.kpiLabel}>{t.myWorkspacePage.remainingLeave}</p>
           <p className={styles.kpiValue}>
@@ -66,7 +66,7 @@ export function MyWorkspaceView() {
               : '—'}
           </p>
         </article>
-      </KpiGrid>
+      </div>
 
       <section className={styles.card} aria-labelledby="workspace-title">
         <div className={styles.header}>
@@ -107,6 +107,7 @@ export function MyWorkspaceView() {
               onClick={() => {
                 setTab(key);
                 setPage(1);
+                setSubmitError(null);
               }}
             >
               {key === 'timesheets'
@@ -115,6 +116,12 @@ export function MyWorkspaceView() {
             </button>
           ))}
         </div>
+
+        {submitError && (
+          <p className={styles.formError} role="alert">
+            {submitError}
+          </p>
+        )}
 
         <div className={styles.tableWrap}>
           {tab === 'timesheets' ? (
@@ -157,15 +164,20 @@ export function MyWorkspaceView() {
                           <button
                             type="button"
                             className={`${styles.actionBtn} ${styles.approveBtn}`}
-                            onClick={() =>
+                            onClick={() => {
+                              if (lockedPeriods.some((p) => isDateInPeriod(ts.weekStart, p))) {
+                                setSubmitError(t.myWorkspacePage.lockedPeriodError);
+                                return;
+                              }
+                              setSubmitError(null);
                               setAllTimesheets((prev) =>
                                 prev.map((item) =>
                                   item.id === ts.id
                                     ? { ...item, status: 'submitted' }
                                     : item,
                                 ),
-                              )
-                            }
+                              );
+                            }}
                           >
                             {t.myWorkspacePage.submit}
                           </button>
@@ -220,15 +232,20 @@ export function MyWorkspaceView() {
                           <button
                             type="button"
                             className={`${styles.actionBtn} ${styles.approveBtn}`}
-                            onClick={() =>
+                            onClick={() => {
+                              if (lockedPeriods.some((p) => isDateInPeriod(leave.startDate, p))) {
+                                setSubmitError(t.myWorkspacePage.lockedPeriodError);
+                                return;
+                              }
+                              setSubmitError(null);
                               setAllLeaves((prev) =>
                                 prev.map((item) =>
                                   item.id === leave.id
                                     ? { ...item, status: 'submitted' }
                                     : item,
                                 ),
-                              )
-                            }
+                              );
+                            }}
                           >
                             {t.myWorkspacePage.submit}
                           </button>

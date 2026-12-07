@@ -2,7 +2,6 @@
 
 import { useState } from 'react';
 import { Download } from 'lucide-react';
-import { KpiGrid } from '@/components/ui/kpi-grid';
 import { Pagination } from '@/components/ui/pagination';
 import styles from '@/components/ui/data-page.module.css';
 import { downloadCsv } from '@/lib/csv';
@@ -35,7 +34,7 @@ export function ReportsView() {
 
   return (
     <div className={styles.page}>
-      <KpiGrid>
+      <div className={styles.kpiGrid}>
         <article className={`${styles.kpiCard} ${styles.kpiLavender}`}>
           <p className={styles.kpiLabel}>{t.reportsPage.revenue}</p>
           <p className={styles.kpiValue}>{formatCurrencyAmount(112000, 'USD', true)}</p>
@@ -48,7 +47,7 @@ export function ReportsView() {
           <p className={styles.kpiLabel}>{t.reportsPage.netProfit}</p>
           <p className={styles.kpiValue}>{formatCurrencyAmount(47700, 'USD', true)}</p>
         </article>
-      </KpiGrid>
+      </div>
 
       <ReportsCharts />
 

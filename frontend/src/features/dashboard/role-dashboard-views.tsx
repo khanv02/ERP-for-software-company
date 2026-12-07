@@ -2,7 +2,6 @@
 
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
-import { KpiGrid } from '@/components/ui/kpi-grid';
 import styles from '@/components/ui/data-page.module.css';
 import {
   INITIAL_LEAVE_REQUESTS,
@@ -19,7 +18,7 @@ export function HrDashboardView() {
 
   return (
     <div className={styles.page}>
-      <KpiGrid>
+      <div className={styles.kpiGrid}>
         <article className={`${styles.kpiCard} ${styles.kpiLavender}`}>
           <p className={styles.kpiLabel}>{t.hrPage.totalEmployees}</p>
           <p className={styles.kpiValue}>{INITIAL_PROFILES.length}</p>
@@ -38,7 +37,7 @@ export function HrDashboardView() {
               : '—'}
           </p>
         </article>
-      </KpiGrid>
+      </div>
 
       <section className={styles.card} aria-labelledby="hr-dash-title">
         <div className={styles.header}>
@@ -97,7 +96,7 @@ export function PmDashboardView() {
 
   return (
     <div className={styles.page}>
-      <KpiGrid>
+      <div className={styles.kpiGrid}>
         <article className={`${styles.kpiCard} ${styles.kpiLavender}`}>
           <p className={styles.kpiLabel}>{t.projectsPage.activeProjects}</p>
           <p className={styles.kpiValue}>{activeProjects.length}</p>
@@ -110,7 +109,7 @@ export function PmDashboardView() {
           <p className={styles.kpiLabel}>{t.projectsPage.pendingTimesheets}</p>
           <p className={styles.kpiValue}>{pendingTimesheets.length}</p>
         </article>
-      </KpiGrid>
+      </div>
 
       <section className={styles.card} aria-labelledby="pm-dash-title">
         <div className={styles.header}>

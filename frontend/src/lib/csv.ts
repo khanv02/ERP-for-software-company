@@ -1,5 +1,5 @@
 /** Escapes a single RFC 4180 CSV cell, neutralizing spreadsheet formula prefixes. */
-function escapeCsvCell(value: string | number): string {
+export function escapeCsvCell(value: string | number): string {
   const raw = String(value);
   const safe =
     typeof value === 'string' && /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
