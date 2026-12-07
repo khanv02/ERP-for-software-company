@@ -76,3 +76,12 @@ erp/
 - **DO NOT** allow editing/deleting records in `locked` status (locked timesheets/leaves for payroll or invoicing).
 - **DO NOT** automatically run the test suite after code edits; only run tests when explicitly requested by the user (prefer `pnpm typecheck` for quick checks).
 - **KEEP IT MINIMAL:** Avoid premature infrastructure (Redis, queues, microservices) until scale-out is explicitly required.
+
+---
+
+## 6. Git Workflow & Branching
+- **Protected `main`:** Keep `main` always buildable (`pnpm typecheck` passes). Never force-push `main` or leave half-finished WIP directly on `main`.
+- **Branch per Task / Feature:** Branch off `main` using `<type>/<scope>-<short-kebab>` (e.g. `feat/shared-contracts`, `feat/fe-hr-page`, `feat/be-auth`, `fix/fe-wallet`). Keep one branch focused on one `SPEC.md` task (`§T`) or isolated fix so any branch can be reverted independently.
+- **Backup Before Risky Changes:** Create a backup branch/tag (e.g. `backup/<name>-YYYYMMDD`) before rebasing, rewriting history, or applying destructive DB/schema refactors.
+- **Scoped Commits:** Use Conventional Commits scoped by workspace folder (`(frontend)`, `(backend)`, `(shared)`, `(docker)`, `(supabase)`), and omit the scope for root/global changes (`docs: ...`, `chore: ...`). Split multi-package changes into separate scoped commits.
+- **Merge & Cleanup:** Merge back to `main` only after `pnpm typecheck` passes, then delete the merged feature branch.
