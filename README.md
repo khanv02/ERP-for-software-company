@@ -85,5 +85,5 @@ Cấu hình: `supabase/config.toml`. Seed: `supabase/seed.sql`.
 
 UI tham khảo từ Figma Community — [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), đã chỉnh sửa cho ERP:
 
-- [Md. Masum Rana (@4844378c_c043_4)](https://www.figma.com/files/team/1601184709555114414/resources/community/@4844378c_c043_4?fuid=1601184707742325082)
-- [Haviz Enggar (@arshaviz)](https://www.figma.com/files/team/1601184709555114414/resources/community/@arshaviz)
+- [Md. Masum Rana](https://www.figma.com/files/team/1601184709555114414/resources/community/@4844378c_c043_4?fuid=1601184707742325082)
+- [Haviz Enggar](https://www.figma.com/files/team/1601184709555114414/resources/community/@arshaviz)
