@@ -36,24 +36,6 @@ export function DashboardOverview() {
 
   useGSAP(
     () => {
-      if (role !== 'admin' && role !== 'finance') return;
-      const mm = gsap.matchMedia();
-      mm.add('(prefers-reduced-motion: no-preference)', () => {
-        gsap.from('.wallet-tile', {
-          y: 12,
-          opacity: 0,
-          duration: 0.42,
-          stagger: 0.07,
-          ease: 'power3.out',
-          clearProps: 'transform,opacity',
-        });
-      });
-    },
-    { scope: walletRef, dependencies: [role] },
-  );
-
-  useGSAP(
-    () => {
       if (prevCurrencyRef.current === currency) return;
       prevCurrencyRef.current = currency;
       if (role !== 'admin' && role !== 'finance') return;
