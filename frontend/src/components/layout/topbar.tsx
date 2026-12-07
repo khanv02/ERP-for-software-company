@@ -11,7 +11,7 @@ const LOCALES: Locale[] = ['vi', 'en'];
 // TODO: replace dev role switcher with Supabase Auth session in SPEC.md T4/T15
 export function Topbar() {
   const { locale, setLocale, t } = useLanguage();
-  const { role, setRole, profile } = useRole();
+  const { role, setRole, profile, isDevAuth } = useRole();
 
   return (
     <header className={styles.topbar}>
@@ -63,20 +63,26 @@ export function Topbar() {
           </span>
           <div className={styles.userMeta}>
             <p className={styles.userName}>{profile.name}</p>
-            <select
-              className={styles.roleSelect}
-              value={role}
-              onChange={(e) => setRole(e.target.value as UserRole)}
-              aria-label="Switch dev role"
-            >
-              {ROLES.map((item) => (
-                <option key={item} value={item}>
-                  {locale === 'vi'
-                    ? ROLE_PROFILES[item].labelVi
-                    : ROLE_PROFILES[item].labelEn}
-                </option>
-              ))}
-            </select>
+            {isDevAuth ? (
+              <select
+                className={styles.roleSelect}
+                value={role}
+                onChange={(e) => setRole(e.target.value as UserRole)}
+                aria-label="Switch dev role"
+              >
+                {ROLES.map((item) => (
+                  <option key={item} value={item}>
+                    {locale === 'vi'
+                      ? ROLE_PROFILES[item].labelVi
+                      : ROLE_PROFILES[item].labelEn}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <p className={styles.userRole}>
+                {locale === 'vi' ? profile.labelVi : profile.labelEn}
+              </p>
+            )}
           </div>
         </div>
       </div>

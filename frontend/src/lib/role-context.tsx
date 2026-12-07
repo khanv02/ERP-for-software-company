@@ -8,7 +8,15 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { ROLES, ROLE_ROUTES, type AppRoute, type UserRole } from '@erp/shared';
+import {
+  ROLE_ROUTES,
+  canAccessRoute,
+  getDefaultRoute,
+  isUserRole,
+  type AppRoute,
+  type UserRole,
+} from '@erp/shared';
+import { isSupabaseConfigured } from './supabase';
 
 export interface RoleProfile {
   name: string;
@@ -17,7 +25,7 @@ export interface RoleProfile {
   labelVi: string;
 }
 
-// Dev-only persona map; replace with Supabase Auth profile session in SPEC.md T4/T15.
+// Dev-only persona map; replaced by GET /api/v1/me profile in SPEC.md T15.
 export const ROLE_PROFILES: Record<UserRole, RoleProfile> = {
   admin: { name: 'Andrew', initial: 'A', labelEn: 'Admin', labelVi: 'Quản trị' },
   hr: { name: 'Linh Tran', initial: 'L', labelEn: 'HR', labelVi: 'Nhân sự' },
@@ -33,18 +41,16 @@ interface RoleContextValue {
   allowedRoutes: readonly AppRoute[];
   defaultRoute: AppRoute;
   canAccess: (pathname: string) => boolean;
+  isDevAuth: boolean;
 }
 
 const STORAGE_KEY = 'erp-dev-role';
 
 const RoleContext = createContext<RoleContextValue | null>(null);
 
-function isUserRole(value: string | null): value is UserRole {
-  return value !== null && (ROLES as readonly string[]).includes(value);
-}
-
 export function RoleProvider({ children }: { children: ReactNode }) {
   const [role, setRoleState] = useState<UserRole>('admin');
+  const isDevAuth = !isSupabaseConfigured();
 
   useEffect(() => {
     const saved = window.localStorage.getItem(STORAGE_KEY);
@@ -59,28 +65,16 @@ export function RoleProvider({ children }: { children: ReactNode }) {
   };
 
   const value = useMemo<RoleContextValue>(() => {
-    const allowedRoutes = ROLE_ROUTES[role];
-    const defaultRoute: AppRoute =
-      role === 'employee' ? '/my-workspace' : '/dashboard';
-
-    const canAccess = (pathname: string) => {
-      if (pathname === '/') {
-        return role !== 'employee';
-      }
-      return allowedRoutes.some(
-        (route) => pathname === route || pathname.startsWith(`${route}/`),
-      );
-    };
-
     return {
       role,
       setRole,
       profile: ROLE_PROFILES[role],
-      allowedRoutes,
-      defaultRoute,
-      canAccess,
+      allowedRoutes: ROLE_ROUTES[role],
+      defaultRoute: getDefaultRoute(role),
+      canAccess: (pathname: string) => canAccessRoute(role, pathname),
+      isDevAuth,
     };
-  }, [role]);
+  }, [isDevAuth, role]);
 
   return <RoleContext.Provider value={value}>{children}</RoleContext.Provider>;
 }
