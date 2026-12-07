@@ -7,7 +7,6 @@ import {
   type Project,
   type Timesheet,
 } from '@erp/shared';
-import { KpiGrid } from '@/components/ui/kpi-grid';
 import { Pagination } from '@/components/ui/pagination';
 import { approvalStatusTone } from '@/components/ui/status-badge';
 import styles from '@/components/ui/data-page.module.css';
@@ -120,7 +119,7 @@ export function ProjectsView() {
 
   return (
     <div className={styles.page}>
-      <KpiGrid>
+      <div className={styles.kpiGrid}>
         <article className={`${styles.kpiCard} ${styles.kpiLavender}`}>
           <p className={styles.kpiLabel}>{t.projectsPage.activeProjects}</p>
           <p className={styles.kpiValue}>{activeProjectsCount}</p>
@@ -133,7 +132,7 @@ export function ProjectsView() {
           <p className={styles.kpiLabel}>{t.projectsPage.pendingTimesheets}</p>
           <p className={styles.kpiValue}>{pendingTimesheets}</p>
         </article>
-      </KpiGrid>
+      </div>
 
       <section className={styles.card} aria-labelledby="projects-title">
         <div className={styles.header}>

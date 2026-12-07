@@ -8,7 +8,6 @@ import {
   type PayrollPeriod,
   type Profile,
 } from '@erp/shared';
-import { KpiGrid } from '@/components/ui/kpi-grid';
 import { Pagination } from '@/components/ui/pagination';
 import { approvalStatusTone } from '@/components/ui/status-badge';
 import styles from '@/components/ui/data-page.module.css';
@@ -123,7 +122,7 @@ export function HrView() {
 
   return (
     <div className={styles.page}>
-      <KpiGrid>
+      <div className={styles.kpiGrid}>
         <article className={`${styles.kpiCard} ${styles.kpiLavender}`}>
           <p className={styles.kpiLabel}>{t.hrPage.totalEmployees}</p>
           <p className={styles.kpiValue}>{profiles.length}</p>
@@ -142,7 +141,7 @@ export function HrView() {
               : '—'}
           </p>
         </article>
-      </KpiGrid>
+      </div>
 
       <section className={styles.card} aria-labelledby="hr-title">
         <div className={styles.header}>
