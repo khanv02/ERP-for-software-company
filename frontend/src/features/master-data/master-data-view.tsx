@@ -8,16 +8,21 @@ import { formatCurrencyAmount } from '@/features/dashboard/mock-data';
 import { useLanguage } from '@/lib/i18n';
 
 const ACCOUNTS = [
-  { code: '1110', nameEn: 'Cash & Bank', nameVi: 'Tiền mặt & Ngân hàng', catEn: 'Asset', catVi: 'Tài sản', balanceUsd: 48200 },
+  { code: '1110', nameEn: 'Cash & Bank', nameVi: 'Tiền mặt & Ngân hàng', catEn: 'Asset', catVi: 'Tài sản', balanceUsd: 68450 },
   { code: '1200', nameEn: 'Accounts Receivable', nameVi: 'Phải thu khách hàng', catEn: 'Asset', catVi: 'Tài sản', balanceUsd: 21500 },
+  { code: '1500', nameEn: 'IT Equipment & Workstations', nameVi: 'Thiết bị công nghệ & Máy trạm', catEn: 'Asset', catVi: 'Tài sản', balanceUsd: 18400 },
   { code: '2100', nameEn: 'Accounts Payable', nameVi: 'Phải trả nhà cung cấp', catEn: 'Liability', catVi: 'Nợ phải trả', balanceUsd: 8900 },
+  { code: '3100', nameEn: 'Retained Earnings', nameVi: 'Lợi nhuận giữ lại', catEn: 'Equity', catVi: 'Vốn chủ sở hữu', balanceUsd: 54000 },
   { code: '4100', nameEn: 'Software Service Revenue', nameVi: 'Doanh thu dịch vụ phần mềm', catEn: 'Revenue', catVi: 'Doanh thu', balanceUsd: 112000 },
-  { code: '5100', nameEn: 'Payroll & Cloud Expenses', nameVi: 'Chi phí lương & hạ tầng Cloud', catEn: 'Expense', catVi: 'Chi phí', balanceUsd: 64300 },
+  { code: '5100', nameEn: 'Engineering Payroll', nameVi: 'Chi phí lương kỹ thuật', catEn: 'Expense', catVi: 'Chi phí', balanceUsd: 49600 },
+  { code: '5200', nameEn: 'Cloud & SaaS Licenses', nameVi: 'Chi phí Cloud & Bản quyền SaaS', catEn: 'Expense', catVi: 'Chi phí', balanceUsd: 14700 },
 ];
 
 const DEPARTMENTS = [
   { code: 'ENG', nameEn: 'Software Engineering', nameVi: 'Kỹ thuật phần mềm', catEn: 'Delivery', catVi: 'Sản xuất', balanceUsd: 42000 },
   { code: 'PMO', nameEn: 'Project Management', nameVi: 'Quản lý dự án', catEn: 'Delivery', catVi: 'Sản xuất', balanceUsd: 14500 },
+  { code: 'QAT', nameEn: 'QA & Test Automation', nameVi: 'Kiểm thử & Tự động hóa', catEn: 'Delivery', catVi: 'Sản xuất', balanceUsd: 11200 },
+  { code: 'DES', nameEn: 'Product Design (UI/UX)', nameVi: 'Thiết kế sản phẩm (UI/UX)', catEn: 'Delivery', catVi: 'Sản xuất', balanceUsd: 9600 },
   { code: 'FIN', nameEn: 'Finance & Accounting', nameVi: 'Tài chính - Kế toán', catEn: 'Operations', catVi: 'Vận hành', balanceUsd: 9800 },
   { code: 'HRM', nameEn: 'Human Resources', nameVi: 'Nhân sự', catEn: 'Operations', catVi: 'Vận hành', balanceUsd: 8400 },
 ];
