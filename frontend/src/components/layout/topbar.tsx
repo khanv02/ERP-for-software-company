@@ -1,6 +1,7 @@
 'use client';
 
-import { Bell, Mail, Search } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Bell, Check, ChevronDown, Mail, Search } from 'lucide-react';
 import { ROLES, type UserRole } from '@erp/shared';
 import { useLanguage, type Locale } from '@/lib/i18n';
 import { ROLE_PROFILES, useRole } from '@/lib/role-context';
@@ -8,10 +9,41 @@ import styles from './app-shell.module.css';
 
 const LOCALES: Locale[] = ['vi', 'en'];
 
-// TODO: replace dev role switcher with Supabase Auth session in SPEC.md T4/T15
+// TODO: replace dev role switcher with Supabase Auth session in SPEC.md T15
 export function Topbar() {
   const { locale, setLocale, t } = useLanguage();
   const { role, setRole, profile, isDevAuth } = useRole();
+  const [roleMenuOpen, setRoleMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!roleMenuOpen) return;
+
+    const handlePointerDown = (e: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setRoleMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setRoleMenuOpen(false);
+      }
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [roleMenuOpen]);
+
+  const roleLabel = locale === 'vi' ? profile.labelVi : profile.labelEn;
+
+  const handleSelectRole = (next: UserRole) => {
+    setRole(next);
+    setRoleMenuOpen(false);
+  };
 
   return (
     <header className={styles.topbar}>
@@ -57,34 +89,88 @@ export function Topbar() {
           <Bell size={19} aria-hidden />
         </button>
 
-        <div className={styles.user}>
-          <span className={styles.avatar} aria-hidden>
-            {profile.initial}
-          </span>
-          <div className={styles.userMeta}>
-            <p className={styles.userName}>{profile.name}</p>
-            {isDevAuth ? (
-              <select
-                className={styles.roleSelect}
-                value={role}
-                onChange={(e) => setRole(e.target.value as UserRole)}
-                aria-label="Switch dev role"
+        {isDevAuth ? (
+          <div ref={menuRef} className={styles.roleWrap}>
+            <button
+              type="button"
+              className={`${styles.userTrigger} ${roleMenuOpen ? styles.userTriggerOpen : ''}`}
+              onClick={() => setRoleMenuOpen((open) => !open)}
+              aria-haspopup="listbox"
+              aria-expanded={roleMenuOpen}
+              aria-label="Switch dev role"
+            >
+              <span
+                key={role}
+                className={`${styles.avatar} ${styles.avatarPop}`}
+                style={{ background: profile.accent }}
+                aria-hidden
               >
-                {ROLES.map((item) => (
-                  <option key={item} value={item}>
-                    {locale === 'vi'
-                      ? ROLE_PROFILES[item].labelVi
-                      : ROLE_PROFILES[item].labelEn}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <p className={styles.userRole}>
-                {locale === 'vi' ? profile.labelVi : profile.labelEn}
-              </p>
-            )}
+                {profile.initial}
+              </span>
+              <div className={styles.userMeta}>
+                <p className={styles.userName}>{profile.name}</p>
+                <p className={styles.userRole}>{roleLabel}</p>
+              </div>
+              <ChevronDown
+                size={15}
+                className={`${styles.roleChevron} ${roleMenuOpen ? styles.roleChevronOpen : ''}`}
+                aria-hidden
+              />
+            </button>
+
+            <div
+              className={`${styles.roleMenu} ${roleMenuOpen ? styles.roleMenuOpen : ''}`}
+              role="listbox"
+              aria-label="Dev roles"
+              aria-hidden={!roleMenuOpen}
+            >
+              {ROLES.map((item) => {
+                const persona = ROLE_PROFILES[item];
+                const active = item === role;
+                return (
+                  <button
+                    key={item}
+                    type="button"
+                    role="option"
+                    aria-selected={active}
+                    tabIndex={roleMenuOpen ? 0 : -1}
+                    className={`${styles.roleOption} ${active ? styles.roleOptionActive : ''}`}
+                    onClick={() => handleSelectRole(item)}
+                  >
+                    <span
+                      className={styles.roleOptionAvatar}
+                      style={{ background: persona.accent }}
+                      aria-hidden
+                    >
+                      {persona.initial}
+                    </span>
+                    <span className={styles.roleOptionMeta}>
+                      <span className={styles.roleOptionName}>{persona.name}</span>
+                      <span className={styles.roleOptionLabel}>
+                        {locale === 'vi' ? persona.labelVi : persona.labelEn}
+                      </span>
+                    </span>
+                    {active && <Check size={15} className={styles.roleCheck} aria-hidden />}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className={styles.user}>
+            <span
+              className={styles.avatar}
+              style={{ background: profile.accent }}
+              aria-hidden
+            >
+              {profile.initial}
+            </span>
+            <div className={styles.userMeta}>
+              <p className={styles.userName}>{profile.name}</p>
+              <p className={styles.userRole}>{roleLabel}</p>
+            </div>
+          </div>
+        )}
       </div>
     </header>
   );

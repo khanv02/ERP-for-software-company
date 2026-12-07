@@ -1,12 +1,12 @@
-'use client';
+"use client";
 
-import { useMemo, useState, type FormEvent } from 'react';
-import { Search, UserPlus } from 'lucide-react';
-import { ROLES, inviteUserSchema, type UserRole } from '@erp/shared';
-import { Pagination } from '@/components/ui/pagination';
-import styles from '@/components/ui/data-page.module.css';
-import { useLanguage } from '@/lib/i18n';
-import { paginate } from '@/lib/paginate';
+import { useMemo, useState, type FormEvent } from "react";
+import { Search, UserPlus } from "lucide-react";
+import { ROLES, inviteUserSchema, type UserRole } from "@erp/shared";
+import { Pagination } from "@/components/ui/pagination";
+import styles from "@/components/ui/data-page.module.css";
+import { useLanguage } from "@/lib/i18n";
+import { paginate } from "@/lib/paginate";
 
 interface MockUser {
   id: number;
@@ -14,29 +14,85 @@ interface MockUser {
   email: string;
   department: string;
   role: UserRole;
-  status: 'active' | 'invited';
+  status: "active" | "invited";
 }
 
 // Mock directory aligned with HR profiles; replace with GET/POST /api/v1/users in SPEC.md T15.
 const INITIAL_USERS: MockUser[] = [
-  { id: 1, name: 'Andrew Nguyen', email: 'andrew@kapzet.tech', department: 'Executive', role: 'admin', status: 'active' },
-  { id: 2, name: 'Linh Tran', email: 'linh.tran@kapzet.tech', department: 'People & HR', role: 'hr', status: 'active' },
-  { id: 3, name: 'Minh Pham', email: 'minh.pham@kapzet.tech', department: 'Finance', role: 'finance', status: 'active' },
-  { id: 4, name: 'Hoa Le', email: 'hoa.le@kapzet.tech', department: 'Delivery', role: 'pm', status: 'active' },
-  { id: 5, name: 'Nam Vu', email: 'nam.vu@kapzet.tech', department: 'Engineering', role: 'employee', status: 'active' },
-  { id: 6, name: 'Trang Do', email: 'trang.do@kapzet.tech', department: 'Engineering', role: 'employee', status: 'active' },
-  { id: 7, name: 'Khang Bui', email: 'khang.bui@kapzet.tech', department: 'QA & Testing', role: 'employee', status: 'active' },
-  { id: 8, name: 'Quynh Hoang', email: 'quynh.hoang@kapzet.tech', department: 'Product Design', role: 'employee', status: 'invited' },
+  {
+    id: 1,
+    name: "Khang Pham",
+    email: "khang.pham@kapzet.tech",
+    department: "Executive",
+    role: "admin",
+    status: "active",
+  },
+  {
+    id: 2,
+    name: "Linh Tran",
+    email: "linh.tran@kapzet.tech",
+    department: "People & HR",
+    role: "hr",
+    status: "active",
+  },
+  {
+    id: 3,
+    name: "Minh Pham",
+    email: "minh.pham@kapzet.tech",
+    department: "Finance",
+    role: "finance",
+    status: "active",
+  },
+  {
+    id: 4,
+    name: "Hoa Le",
+    email: "hoa.le@kapzet.tech",
+    department: "Delivery",
+    role: "pm",
+    status: "active",
+  },
+  {
+    id: 5,
+    name: "Nam Vu",
+    email: "nam.vu@kapzet.tech",
+    department: "Engineering",
+    role: "employee",
+    status: "active",
+  },
+  {
+    id: 6,
+    name: "Trang Do",
+    email: "trang.do@kapzet.tech",
+    department: "Engineering",
+    role: "employee",
+    status: "active",
+  },
+  {
+    id: 7,
+    name: "Khang Bui",
+    email: "khang.bui@kapzet.tech",
+    department: "QA & Testing",
+    role: "employee",
+    status: "active",
+  },
+  {
+    id: 8,
+    name: "Quynh Hoang",
+    email: "quynh.hoang@kapzet.tech",
+    department: "Product Design",
+    role: "employee",
+    status: "invited",
+  },
 ];
 
 const DEPARTMENTS = [
-  'Executive',
-  'People & HR',
-  'Finance',
-  'Delivery',
-  'Engineering',
-  'QA & Testing',
-  'Product Design',
+  "Executive",
+  "People & HR",
+  "Finance",
+  "Delivery",
+  "Engineering",
+  "QA & Testing",
+  "Product Design",
 ];
 
 const PAGE_SIZE = 5;
@@ -44,14 +100,14 @@ const PAGE_SIZE = 5;
 export function AdminView() {
   const { t } = useLanguage();
   const [users, setUsers] = useState<MockUser[]>(INITIAL_USERS);
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
   const [modalOpen, setModalOpen] = useState(false);
 
-  const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
-  const [department, setDepartment] = useState('Engineering');
-  const [role, setRole] = useState<UserRole>('employee');
+  const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
+  const [department, setDepartment] = useState("Engineering");
+  const [role, setRole] = useState<UserRole>("employee");
   const [formError, setFormError] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
@@ -66,11 +122,11 @@ export function AdminView() {
     );
   }, [query, users]);
 
-  const { items: paginated, page: currentPage, totalPages } = paginate(
-    filtered,
-    page,
-    PAGE_SIZE,
-  );
+  const {
+    items: paginated,
+    page: currentPage,
+    totalPages,
+  } = paginate(filtered, page, PAGE_SIZE);
 
   const handleInviteUser = (e: FormEvent) => {
     e.preventDefault();
@@ -82,16 +138,20 @@ export function AdminView() {
       role,
       departmentId: null,
       position: null,
-      contractType: 'full_time',
+      contractType: "full_time",
     });
 
     if (!parsed.success) {
-      setFormError(parsed.error.issues[0]?.message ?? 'Invalid input');
+      setFormError(parsed.error.issues[0]?.message ?? "Invalid input");
       return;
     }
 
-    if (users.some((u) => u.email.toLowerCase() === parsed.data.email.toLowerCase())) {
-      setFormError('Email already exists.');
+    if (
+      users.some(
+        (u) => u.email.toLowerCase() === parsed.data.email.toLowerCase(),
+      )
+    ) {
+      setFormError("Email already exists.");
       return;
     }
 
@@ -103,13 +163,13 @@ export function AdminView() {
         email: parsed.data.email,
         department,
         role: parsed.data.role,
-        status: 'invited',
+        status: "invited",
       },
       ...prev,
     ]);
-    setFullName('');
-    setEmail('');
-    setRole('employee');
+    setFullName("");
+    setEmail("");
+    setRole("employee");
     setModalOpen(false);
     setPage(1);
   };
@@ -183,9 +243,11 @@ export function AdminView() {
                     </td>
                     <td>
                       <span
-                        className={`${styles.badge} ${user.status === 'active' ? styles.badgeGreen : styles.badgeAmber}`}
+                        className={`${styles.badge} ${user.status === "active" ? styles.badgeGreen : styles.badgeAmber}`}
                       >
-                        {user.status === 'active' ? t.adminPage.active : t.adminPage.invited}
+                        {user.status === "active"
+                          ? t.adminPage.active
+                          : t.adminPage.invited}
                       </span>
                     </td>
                   </tr>
@@ -196,7 +258,11 @@ export function AdminView() {
         </div>
 
         {totalPages > 1 && (
-          <Pagination page={currentPage} totalPages={totalPages} onChange={setPage} />
+          <Pagination
+            page={currentPage}
+            totalPages={totalPages}
+            onChange={setPage}
+          />
         )}
       </section>
 
@@ -227,7 +293,9 @@ export function AdminView() {
                 />
               </label>
               <label className={styles.formField}>
-                <span className={styles.formLabel}>{t.adminPage.department}</span>
+                <span className={styles.formLabel}>
+                  {t.adminPage.department}
+                </span>
                 <select
                   className={styles.formInput}
                   value={department}

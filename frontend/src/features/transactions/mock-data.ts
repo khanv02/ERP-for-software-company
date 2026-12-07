@@ -147,7 +147,7 @@ export const invoiceList: {
 
 export const corporateCard = {
   brand: 'cloudcash',
-  holder: 'Andrew Nguyen',
+  holder: 'Khang Pham',
   maskedNumber: '5789  ****  ****  2847',
   expiry: '06/28',
   balanceUsd: 15000,

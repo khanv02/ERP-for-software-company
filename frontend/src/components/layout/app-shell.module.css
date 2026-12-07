@@ -153,7 +153,11 @@
   pointer-events: none;
 }
 
-.topbar,
+.topbar {
+  position: relative;
+  z-index: 20;
+}
+
 .content {
   position: relative;
   z-index: 1;
@@ -292,6 +296,33 @@
   margin-left: 6px;
 }
 
+.roleWrap {
+  position: relative;
+  margin-left: 4px;
+}
+
+.userTrigger {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 10px 5px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.userTrigger:hover,
+.userTriggerOpen {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(103, 213, 240, 0.35);
+  box-shadow: 0 6px 20px rgba(10, 9, 26, 0.22);
+}
+
 .avatar {
   display: grid;
   place-items: center;
@@ -299,9 +330,23 @@
   height: 36px;
   border-radius: 50%;
   background: #fbbf24;
-  color: #2d2c48;
+  color: #1f1e38;
   font-size: 14px;
   font-weight: 700;
+  transition: background 0.22s ease;
+}
+
+.avatarPop {
+  animation: avatarPop 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes avatarPop {
+  0% {
+    transform: scale(0.82);
+  }
+  100% {
+    transform: scale(1);
+  }
 }
 
 .userMeta {
@@ -312,35 +357,126 @@
 
 .userName {
   margin: 0;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .userRole {
   margin: 0;
-  font-size: 12px;
+  font-size: 11.5px;
   color: #cfcde6;
 }
 
-.roleSelect {
-  margin-top: 2px;
-  padding: 2px 6px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 6px;
-  background: var(--surface);
-  color: #cfcde6;
+.roleChevron {
+  margin-left: 2px;
+  color: #b7b5d8;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), color 0.18s ease;
+}
+
+.roleChevronOpen {
+  transform: rotate(180deg);
+  color: #67d5f0;
+}
+
+.roleMenu {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 224px;
+  padding: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+  background: rgba(34, 33, 60, 0.96);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 18px 44px rgba(8, 7, 22, 0.45);
+  opacity: 0;
+  transform: translateY(-6px) scale(0.97);
+  transform-origin: top right;
+  pointer-events: none;
+  visibility: hidden;
+  transition:
+    opacity 0.18s ease,
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0.18s ease;
+}
+
+.roleMenuOpen {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+  visibility: visible;
+}
+
+.roleOption {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
   font: inherit;
-  font-size: 11px;
-  font-weight: 600;
+  text-align: left;
   cursor: pointer;
+  transition: background 0.15s ease, transform 0.15s ease;
 }
 
-.roleSelect:focus {
-  outline: none;
-  border-color: var(--accent);
+.roleOption:hover {
+  background: rgba(255, 255, 255, 0.07);
 }
 
-.roleSelect option {
-  background: #2f2e4e;
-  color: #fff;
+.roleOptionActive {
+  background: rgba(103, 213, 240, 0.14);
+}
+
+.roleOptionAvatar {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  color: #1f1e38;
+  font-size: 12px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.roleOptionMeta {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+  flex: 1;
+  min-width: 0;
+}
+
+.roleOptionName {
+  font-size: 13px;
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.roleOptionLabel {
+  font-size: 11px;
+  color: #b7b5d8;
+}
+
+.roleCheck {
+  color: #67d5f0;
+  flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .avatarPop,
+  .roleChevron,
+  .roleMenu {
+    animation: none;
+    transition: none;
+  }
 }

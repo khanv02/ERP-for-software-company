@@ -4,8 +4,8 @@ import type { LeaveRequest, PayrollPeriod, Profile } from '@erp/shared';
 export const INITIAL_PROFILES: Profile[] = [
   {
     id: '11111111-1111-4111-8111-111111111101',
-    fullName: 'Andrew Nguyen',
-    email: 'andrew@kapzet.tech',
+    fullName: 'Khang Pham',
+    email: 'khang.pham@kapzet.tech',
     role: 'admin',
     departmentId: '22222222-2222-4222-8222-222222222201',
     position: 'Managing Director',
@@ -160,7 +160,7 @@ export const INITIAL_LEAVE_REQUESTS: LeaveRequest[] = [
   {
     id: '33333333-3333-4333-8333-333333333305',
     employeeId: '11111111-1111-4111-8111-111111111101',
-    employeeName: 'Andrew Nguyen',
+    employeeName: 'Khang Pham',
     leaveType: 'annual',
     startDate: '2026-12-24',
     endDate: '2026-12-25',

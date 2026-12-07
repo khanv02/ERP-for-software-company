@@ -22,6 +22,7 @@ export interface RoleProfile {
   profileId: string;
   name: string;
   initial: string;
+  accent: string;
   labelEn: string;
   labelVi: string;
 }
@@ -30,8 +31,9 @@ export interface RoleProfile {
 export const ROLE_PROFILES: Record<UserRole, RoleProfile> = {
   admin: {
     profileId: '11111111-1111-4111-8111-111111111101',
-    name: 'Andrew Nguyen',
-    initial: 'A',
+    name: 'Khang Pham',
+    initial: 'K',
+    accent: '#fbbf24',
     labelEn: 'Admin',
     labelVi: 'Quản trị',
   },
@@ -39,6 +41,7 @@ export const ROLE_PROFILES: Record<UserRole, RoleProfile> = {
     profileId: '11111111-1111-4111-8111-111111111102',
     name: 'Linh Tran',
     initial: 'L',
+    accent: '#f7a2e5',
     labelEn: 'HR',
     labelVi: 'Nhân sự',
   },
@@ -46,6 +49,7 @@ export const ROLE_PROFILES: Record<UserRole, RoleProfile> = {
     profileId: '11111111-1111-4111-8111-111111111103',
     name: 'Minh Pham',
     initial: 'M',
+    accent: '#67d5f0',
     labelEn: 'Finance',
     labelVi: 'Tài chính',
   },
@@ -53,6 +57,7 @@ export const ROLE_PROFILES: Record<UserRole, RoleProfile> = {
     profileId: '11111111-1111-4111-8111-111111111104',
     name: 'Hoa Le',
     initial: 'H',
+    accent: '#9896f1',
     labelEn: 'PM',
     labelVi: 'Quản lý DA',
   },
@@ -60,6 +65,7 @@ export const ROLE_PROFILES: Record<UserRole, RoleProfile> = {
     profileId: '11111111-1111-4111-8111-111111111105',
     name: 'Nam Vu',
     initial: 'N',
+    accent: '#4ade80',
     labelEn: 'Employee',
     labelVi: 'Nhân viên',
   },
