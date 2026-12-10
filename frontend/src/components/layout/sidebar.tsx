@@ -29,7 +29,7 @@ export function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
   const { t } = useLanguage();
-  const { allowedRoutes, defaultRoute, role } = useRole();
+  const { allowedRoutes, defaultRoute, role, isDevAuth, setDevMode } = useRole();
   const { startNavigation } = useRouteLoading();
   const sidebarRef = useRef<HTMLElement>(null);
   const indicatorRef = useRef<HTMLDivElement>(null);
@@ -279,6 +279,11 @@ export function Sidebar() {
           type="button"
           className={styles.logout}
           onClick={async () => {
+            if (isDevAuth) {
+              setDevMode(false);
+              router.push('/dev');
+              return;
+            }
             try {
               const supabase = createBrowserSupabaseClient();
               if (supabase) {

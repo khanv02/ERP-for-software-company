@@ -7,22 +7,23 @@ import { fetchMe } from '@/features/admin/api';
 import { useCompanySettings } from '@/lib/company-settings';
 import { useLanguage } from '@/lib/i18n';
 import { ROLE_PROFILES, useRole } from '@/lib/role-context';
-import { createBrowserSupabaseClient, isSupabaseConfigured } from '@/lib/supabase';
+import { createBrowserSupabaseClient } from '@/lib/supabase';
 import styles from './login.module.css';
 
 export function LoginForm() {
   const router = useRouter();
   const { locale, t } = useLanguage();
   const { settings } = useCompanySettings();
-  const { role, setRole } = useRole();
+  const { isDevAuth, setDevMode } = useRole();
 
+  const [selectedRole, setSelectedRole] = useState<UserRole>('admin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [devRole, setDevRole] = useState<UserRole>(role);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const supabaseEnabled = isSupabaseConfigured();
+  const roleLabel = (r: UserRole) =>
+    locale === 'vi' ? ROLE_PROFILES[r].labelVi : ROLE_PROFILES[r].labelEn;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -36,37 +37,49 @@ export function LoginForm() {
 
     const supabase = createBrowserSupabaseClient();
     if (!supabase) {
-      setRole(devRole);
-      router.push(getDefaultRoute(devRole));
+      setError(
+        locale === 'vi'
+          ? 'Supabase Auth chưa được cấu hình (.env).'
+          : 'Supabase Auth is not configured (.env).',
+      );
       return;
+    }
+
+    if (isDevAuth) {
+      setDevMode(false);
     }
 
     setSubmitting(true);
-    const { error: authError } = await supabase.auth.signInWithPassword(parsed.data);
-
-    if (authError) {
-      setSubmitting(false);
-      setError(authError.message);
-      return;
-    }
-
-    let nextRoute: string = '/dashboard';
     try {
+      const { error: authError } = await supabase.auth.signInWithPassword(parsed.data);
+      if (authError) {
+        setError(authError.message);
+        return;
+      }
+
       const { data } = await fetchMe();
-      nextRoute = getDefaultRoute(data.role);
+      if (data.role !== selectedRole) {
+        await supabase.auth.signOut();
+        setError(
+          locale === 'vi'
+            ? `Tài khoản này thuộc vai trò ${roleLabel(data.role)}, không thể đăng nhập qua cổng ${roleLabel(selectedRole)}.`
+            : `This account belongs to ${roleLabel(data.role)}, not the ${roleLabel(selectedRole)} portal.`,
+        );
+        return;
+      }
+
+      router.push(getDefaultRoute(data.role));
+      router.refresh();
     } catch {
-      nextRoute = '/dashboard';
+      await supabase.auth.signOut();
+      setError(
+        locale === 'vi'
+          ? 'Không thể xác thực hồ sơ quyền trên máy chủ.'
+          : 'Unable to verify server role profile.',
+      );
     } finally {
       setSubmitting(false);
     }
-
-    router.push(nextRoute);
-    router.refresh();
-  };
-
-  const handleDevEnter = () => {
-    setRole(devRole);
-    router.push(getDefaultRoute(devRole));
   };
 
   return (
@@ -81,7 +94,42 @@ export function LoginForm() {
           </div>
         </div>
 
-        <form className={styles.form} onSubmit={handleSubmit} noValidate>
+        <form className={styles.form} onSubmit={(e) => void handleSubmit(e)} noValidate>
+          <div className={styles.field}>
+            <span className={styles.label}>
+              {locale === 'vi' ? 'Cổng vai trò' : 'Sign-in Role Portal'}
+            </span>
+            <div
+              className={styles.roleTabs}
+              role="radiogroup"
+              aria-label={locale === 'vi' ? 'Cổng vai trò' : 'Role portal'}
+            >
+              {ROLES.map((item) => {
+                const active = selectedRole === item;
+                return (
+                  <button
+                    key={item}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    className={`${styles.roleTab} ${active ? styles.roleTabActive : ''}`}
+                    onClick={() => {
+                      setSelectedRole(item);
+                      setError(null);
+                    }}
+                  >
+                    <span
+                      className={styles.roleDot}
+                      style={{ background: ROLE_PROFILES[item].accent }}
+                      aria-hidden
+                    />
+                    <span>{roleLabel(item)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <label className={styles.field}>
             <span className={styles.label}>{t.loginPage.email}</span>
             <input
@@ -118,32 +166,6 @@ export function LoginForm() {
             {submitting ? t.loginPage.signingIn : t.loginPage.signIn}
           </button>
         </form>
-
-        {!supabaseEnabled && (
-          <div className={styles.devBox}>
-            <span className={styles.devBadge}>DEV MODE</span>
-            <p className={styles.devHint}>{t.loginPage.devHint}</p>
-            <label className={styles.field}>
-              <span className={styles.label}>{t.loginPage.devRole}</span>
-              <select
-                className={styles.select}
-                value={devRole}
-                onChange={(e) => setDevRole(e.target.value as UserRole)}
-              >
-                {ROLES.map((item) => (
-                  <option key={item} value={item}>
-                    {locale === 'vi'
-                      ? `${ROLE_PROFILES[item].name} — ${ROLE_PROFILES[item].labelVi}`
-                      : `${ROLE_PROFILES[item].name} — ${ROLE_PROFILES[item].labelEn}`}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button type="button" className={styles.devBtn} onClick={handleDevEnter}>
-              {t.loginPage.devEnter}
-            </button>
-          </div>
-        )}
 
         <p className={styles.footnote}>{t.loginPage.inviteOnly}</p>
       </section>

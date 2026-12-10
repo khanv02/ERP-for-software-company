@@ -122,6 +122,48 @@
   letter-spacing: 0.04em;
 }
 
+.roleTabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.roleTab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  background: #3d3c60;
+  color: #dcdbf0;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.roleTab:hover {
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.roleTabActive {
+  border-color: var(--accent);
+  background: rgba(10, 124, 255, 0.22);
+  color: #fff;
+  font-weight: 600;
+}
+
+.roleDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
 .devHint {
   margin: 0 0 12px;
   color: var(--text-muted);

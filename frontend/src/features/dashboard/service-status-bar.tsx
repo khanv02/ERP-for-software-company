@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Activity, RefreshCw } from 'lucide-react';
 import { useErpStore } from '@/lib/erp-store';
@@ -36,8 +37,9 @@ async function checkBackendHealth(): Promise<HealthResult> {
 }
 
 export function ServiceStatusBar() {
+  const router = useRouter();
   const { locale } = useLanguage();
-  const { isDevAuth, canToggleDevMode, setDevMode } = useRole();
+  const { isDevAuth, setDevMode } = useRole();
   const { lastSyncError, clearSyncError } = useErpStore();
   const queryClient = useQueryClient();
   const supabaseReady = isSupabaseConfigured();
@@ -48,10 +50,10 @@ export function ServiceStatusBar() {
     staleTime: 15_000,
   });
 
-  const handleToggleMode = () => {
-    const next = !isDevAuth;
-    setDevMode(next);
+  const handleExitDev = () => {
+    setDevMode(false);
     void queryClient.invalidateQueries();
+    router.push('/login');
   };
 
   return (
@@ -91,6 +93,14 @@ export function ServiceStatusBar() {
               ? 'Chưa cấu hình (.env)'
               : 'Not configured'}
         </span>
+
+        {isDevAuth && (
+          <span className={styles.pill}>
+            <span className={`${styles.dot} ${styles.dotWarn}`} />
+            DEV SANDBOX (Mock)
+          </span>
+        )}
+
         {lastSyncError && (
           <button
             type="button"
@@ -105,32 +115,10 @@ export function ServiceStatusBar() {
       </div>
 
       <div className={styles.right}>
-        {canToggleDevMode && (
-          <span
-            className={styles.switchLabel}
-            title={
-              !supabaseReady
-                ? locale === 'vi'
-                  ? 'Cần cấu hình Supabase (.env) để bật Live API'
-                  : 'Configure Supabase (.env) to enable Live API'
-                : undefined
-            }
-          >
-            <span>
-              {isDevAuth ? 'Dev Mode (Mock)' : 'Live API'}
-            </span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={isDevAuth}
-              aria-label="Toggle Dev Mode"
-              disabled={!supabaseReady && isDevAuth}
-              className={`${styles.switchBtn} ${isDevAuth ? styles.switchBtnActive : ''}`}
-              onClick={handleToggleMode}
-            >
-              <span className={styles.switchThumb} />
-            </button>
-          </span>
+        {isDevAuth && (
+          <button type="button" className={styles.pingBtn} onClick={handleExitDev}>
+            {locale === 'vi' ? 'Thoát Dev Mode' : 'Exit Dev Mode'}
+          </button>
         )}
 
         <button
