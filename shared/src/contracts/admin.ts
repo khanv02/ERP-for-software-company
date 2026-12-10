@@ -19,3 +19,11 @@ export const updateUserSchema = inviteUserSchema
   .partial()
   .extend({ status: z.enum(PROFILE_STATUSES).optional() });
 export type UpdateUserInput = z.infer<typeof updateUserSchema>;
+
+/** GET/PUT /api/v1/company-settings — singleton company configuration. */
+export const companySettingsSchema = z.object({
+  companyName: z.string().trim().max(120),
+  emailDomain: z.string().trim().min(1).max(120),
+  cardBrand: z.string().trim().min(1).max(120),
+});
+export type CompanySettings = z.infer<typeof companySettingsSchema>;
