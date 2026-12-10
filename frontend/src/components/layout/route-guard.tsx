@@ -11,7 +11,7 @@ export function RouteGuard({ children }: { children: ReactNode }) {
 
   const isDevRoute =
     process.env.NODE_ENV !== 'production' &&
-    (pathname === '/dev' || pathname.startsWith('/dev/'));
+    (pathname === '/dev-mode' || pathname.startsWith('/dev-mode/'));
   const allowed = isDevRoute || canAccess(pathname);
 
   useEffect(() => {

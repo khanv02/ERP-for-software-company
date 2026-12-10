@@ -6,7 +6,6 @@ import { usePathname, useRouter } from 'next/navigation';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import {
-  Activity,
   Banknote,
   BarChart3,
   Database,
@@ -185,14 +184,12 @@ export function Sidebar() {
     );
   });
 
-  const logoHref = isDevAuth ? '/dev/health' : defaultRoute;
-
   return (
     <aside ref={sidebarRef} className={styles.sidebar}>
       <Link
-        href={logoHref}
+        href={defaultRoute}
         className={styles.brand}
-        aria-label={isDevAuth ? 'Dev Health Check' : t.nav.homeAria}
+        aria-label={t.nav.homeAria}
         onMouseEnter={handleLogoEnter}
         onMouseLeave={handleLogoLeave}
         onClick={(e) => {
@@ -200,7 +197,7 @@ export function Sidebar() {
           if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
             return;
           }
-          startNavigation(logoHref);
+          startNavigation(defaultRoute);
         }}
       >
         <svg
@@ -278,23 +275,13 @@ export function Sidebar() {
       </nav>
 
       <div className={styles.sidebarFooter}>
-        {isDevAuth && (
-          <Link
-            href="/dev/health"
-            className={styles.logout}
-            style={{ textDecoration: 'none', marginBottom: 6 }}
-          >
-            <Activity size={17} aria-hidden />
-            Health Check
-          </Link>
-        )}
         <button
           type="button"
           className={styles.logout}
           onClick={async () => {
             if (isDevAuth) {
               setDevMode(false);
-              router.push('/dev');
+              router.push('/dev-mode');
               return;
             }
             try {

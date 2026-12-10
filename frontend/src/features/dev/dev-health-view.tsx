@@ -46,7 +46,7 @@ function getSupabaseHost(): string {
 export function DevHealthView() {
   const router = useRouter();
   const { locale } = useLanguage();
-  const { isDevAuth, setDevMode } = useRole();
+  const { isDevAuth, canToggleDevMode, setDevMode } = useRole();
   const rootRef = useRef<HTMLDivElement>(null);
   const [checking, setChecking] = useState(true);
   const [state, setState] = useState<ProbeState>({
@@ -152,8 +152,9 @@ export function DevHealthView() {
   const ringOffset = RING_CIRCUMFERENCE * (1 - healthPct / 100);
 
   return (
-    <div ref={rootRef} className={styles.page}>
-      <div className={`health-enter ${styles.kpiGrid}`}>
+    <div ref={rootRef} className={styles.sandboxShell}>
+      <div className={styles.sandboxWrap}>
+        <div className={`health-enter ${styles.kpiGrid}`}>
         <article className={`${styles.tile} ${styles.tileLavender}`}>
           <div className={styles.tileHeader}>
             <span>NestJS API (:4000)</span>
@@ -395,7 +396,7 @@ export function DevHealthView() {
             </h2>
             <span className={styles.devPill}>
               <span className={styles.devDot} aria-hidden />
-              {isDevAuth ? 'Dev mode: On' : 'Dev check'}
+              {isDevAuth ? 'Dev mode: On' : 'System Status'}
             </span>
           </div>
 
@@ -457,10 +458,12 @@ export function DevHealthView() {
             </svg>
 
             <div className={styles.actionRow}>
-              <Link href="/dev" className={dataStyles.primaryBtn} style={{ textDecoration: 'none' }}>
-                {locale === 'vi' ? 'Chọn vai trò Dev (/dev)' : 'Dev Personas (/dev)'}
-                <ArrowRight size={14} aria-hidden />
-              </Link>
+              {canToggleDevMode && (
+                <Link href="/dev-mode" className={dataStyles.primaryBtn} style={{ textDecoration: 'none' }}>
+                  {locale === 'vi' ? 'Chọn vai trò Dev (/dev-mode)' : 'Dev Mode (/dev-mode)'}
+                  <ArrowRight size={14} aria-hidden />
+                </Link>
+              )}
               {isDevAuth ? (
                 <button
                   type="button"
@@ -474,12 +477,13 @@ export function DevHealthView() {
                 </button>
               ) : (
                 <Link href="/login" className={dataStyles.secondaryBtn} style={{ textDecoration: 'none' }}>
-                  {locale === 'vi' ? 'Đăng nhập thật' : 'Live Login'}
+                  {locale === 'vi' ? 'Đăng nhập (/login)' : 'Login (/login)'}
                 </Link>
               )}
             </div>
           </div>
         </section>
+      </div>
       </div>
     </div>
   );

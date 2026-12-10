@@ -1,11 +1,10 @@
 'use client';
 
 import { useRef } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
-import { Activity, ArrowRight, LogIn } from 'lucide-react';
+import { ArrowRight, LogIn } from 'lucide-react';
 import { ROLE_ROUTES, ROLES, getDefaultRoute, type UserRole } from '@erp/shared';
 import dataStyles from '@/components/ui/data-page.module.css';
 import { useLanguage } from '@/lib/i18n';
@@ -61,18 +60,10 @@ export function DevPortal() {
             </h1>
             <p className={styles.subtitle}>
               {locale === 'vi'
-                ? 'Dữ liệu mock hoàn toàn tách khỏi Supabase Live Auth và tự tắt ở bản production. Bấm Logo trong Dev Mode để xem Health Check.'
-                : 'In-memory mock sandbox completely isolated from Supabase Live Auth and disabled in production. Click the Sidebar Logo for Health Check.'}
+                ? 'Dữ liệu mock hoàn toàn tách khỏi Supabase Live Auth và tự tắt ở bản production.'
+                : 'In-memory mock sandbox completely isolated from Supabase Live Auth and disabled in production.'}
             </p>
             <div className={styles.actionRow} style={{ marginTop: 14 }}>
-              <Link
-                href="/dev/health"
-                className={dataStyles.primaryBtn}
-                style={{ textDecoration: 'none' }}
-              >
-                <Activity size={14} aria-hidden />
-                Health Check (/dev/health)
-              </Link>
               <button
                 type="button"
                 className={dataStyles.secondaryBtn}

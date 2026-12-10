@@ -16,12 +16,13 @@ function redirectTo(request: NextRequest, pathname: string) {
 export async function middleware(request: NextRequest) {
   const isDevRuntime = process.env.NODE_ENV !== 'production';
   const pathname = request.nextUrl.pathname;
-  const isDevRoute = pathname === '/dev' || pathname.startsWith('/dev/');
+  const isDevRoute = pathname === '/dev-mode' || pathname.startsWith('/dev-mode/');
+  const isHealthRoute = pathname === '/health';
   const isLoginRoute = pathname === '/login';
   const isAuthCallback = pathname === '/auth/callback';
   const isSetPasswordRoute = pathname === '/set-password';
 
-  if (isAuthCallback) {
+  if (isAuthCallback || isHealthRoute) {
     return NextResponse.next();
   }
 
@@ -45,7 +46,7 @@ export async function middleware(request: NextRequest) {
         { status: 503 },
       );
     }
-    return redirectTo(request, '/dev');
+    return redirectTo(request, '/dev-mode');
   }
 
   let response = NextResponse.next({ request });
