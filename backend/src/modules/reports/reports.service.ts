@@ -92,16 +92,23 @@ export class ReportsService {
     if (kinds.includes('pnl')) {
       const { data, error } = await client
         .from('v_reports_pnl')
-        .select('period, label, amount_usd')
+        .select('period, account_type, label, amount_usd')
         .order('period', { ascending: false });
       throwIfSupabaseError(error);
 
-      for (const r of (data ?? []) as { period: string; label: string; amount_usd: number }[]) {
+      for (const r of (data ?? []) as {
+        period: string;
+        account_type: 'revenue' | 'expense';
+        label: string;
+        amount_usd: number;
+      }[]) {
         results.push({
           kind: 'pnl',
           label: r.label,
           period: r.period,
           amountUsd: Number(r.amount_usd),
+          unit: 'usd',
+          accountType: r.account_type,
         });
       }
     }
@@ -119,6 +126,7 @@ export class ReportsService {
           label: r.label,
           period: r.period,
           amountUsd: Number(r.amount_usd),
+          unit: 'usd',
         });
       }
     }
@@ -151,6 +159,7 @@ export class ReportsService {
           label: item.label,
           period: item.period,
           amountUsd: Number(item.hours.toFixed(2)),
+          unit: 'hours',
         });
       }
     }

@@ -35,11 +35,11 @@ export class MeController {
 }
 
 @Controller('users')
-@Roles('admin')
 export class UsersController {
   constructor(@Inject(AdminService) private readonly adminService: AdminService) {}
 
   @Get()
+  @Roles('admin', 'hr', 'pm')
   async list(
     @CurrentUser() user: AuthUser,
     @Query(new ZodValidationPipe(cursorQuerySchema)) query: CursorQuery,
@@ -49,6 +49,7 @@ export class UsersController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
+  @Roles('admin')
   async invite(
     @Body(new ZodValidationPipe(inviteUserSchema)) body: InviteUserInput,
   ) {
@@ -56,6 +57,7 @@ export class UsersController {
   }
 
   @Patch(':id')
+  @Roles('admin')
   async update(
     @CurrentUser() user: AuthUser,
     @Param('id', new ZodValidationPipe(idSchema)) id: string,

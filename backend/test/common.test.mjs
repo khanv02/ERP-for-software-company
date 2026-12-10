@@ -19,6 +19,17 @@ test('cursor encode/decode round-trips and rejects malformed input', () => {
     assert.equal(err.code, 'INVALID_CURSOR');
     return true;
   });
+
+  const nonIsoCursor = Buffer.from(
+    JSON.stringify({ createdAt: 'Jan 1, 2026', id: SAMPLE_ID }),
+    'utf8',
+  ).toString('base64url');
+  assert.throws(() => decodeCursor(nonIsoCursor), (err) => {
+    assert.ok(err instanceof AppException);
+    assert.equal(err.getStatus(), 400);
+    assert.equal(err.code, 'INVALID_CURSOR');
+    return true;
+  });
 });
 
 test('buildPage computes nextCursor only when limit+1 rows are present', () => {

@@ -90,11 +90,11 @@ export class LeaveRequestsController {
 }
 
 @Controller('payroll-periods')
-@Roles('admin', 'hr')
 export class PayrollPeriodsController {
   constructor(@Inject(HrService) private readonly hrService: HrService) {}
 
   @Get()
+  @Roles('admin', 'hr', 'finance', 'pm', 'employee')
   async list(
     @CurrentUser() user: AuthUser,
     @Query(new ZodValidationPipe(cursorQuerySchema)) query: CursorQuery,
@@ -104,6 +104,7 @@ export class PayrollPeriodsController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
+  @Roles('admin', 'hr')
   async create(
     @CurrentUser() user: AuthUser,
     @Body(new ZodValidationPipe(createPayrollPeriodSchema)) body: CreatePayrollPeriodInput,
@@ -113,6 +114,7 @@ export class PayrollPeriodsController {
 
   @Post(':id/lock')
   @HttpCode(HttpStatus.OK)
+  @Roles('admin', 'hr')
   async lock(
     @CurrentUser() user: AuthUser,
     @Param('id', new ZodValidationPipe(idSchema)) id: string,

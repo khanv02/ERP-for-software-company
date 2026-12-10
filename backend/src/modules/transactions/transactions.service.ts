@@ -12,7 +12,12 @@ import {
 } from '@erp/shared';
 import type { AuthUser } from '../../common/auth.types.js';
 import { paginateTable } from '../../common/cursor.js';
-import { AppException, assertNonEmptyPatch, throwIfSupabaseError } from '../../common/errors.js';
+import {
+  AppException,
+  assertNonEmptyPatch,
+  throwIfSupabaseError,
+  throwStatusTransitionError,
+} from '../../common/errors.js';
 import { SupabaseService } from '../../common/supabase.service.js';
 
 interface InvoiceRow {
@@ -186,10 +191,14 @@ export class TransactionsService {
         total_usd: merged.data.totalUsd,
       })
       .eq('id', id)
+      .in('status', ['draft', 'submitted'])
       .select(INVOICE_SELECT)
-      .single();
+      .maybeSingle();
 
     throwIfSupabaseError(error);
+    if (!data) {
+      await throwStatusTransitionError(client, 'invoices', 'Invoice', id, 'draft or submitted');
+    }
     return toInvoice(data as InvoiceRow);
   }
 

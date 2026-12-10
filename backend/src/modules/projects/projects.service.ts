@@ -40,6 +40,7 @@ interface TimesheetRow {
   week_start: string;
   hours: number;
   note: string | null;
+  rejection_reason: string | null;
   status: Timesheet['status'];
   approved_by: string | null;
   payroll_period_id: string | null;
@@ -52,7 +53,7 @@ const PROJECT_SELECT =
   'id, code, name, client_name, pm_id, budget_hours, budget_usd, status, created_at, pm:profiles!projects_pm_id_fkey(full_name)';
 
 const TIMESHEET_SELECT =
-  'id, employee_id, project_id, week_start, hours, note, status, approved_by, payroll_period_id, created_at, employee:profiles!timesheets_employee_id_fkey(full_name), project:projects!timesheets_project_id_fkey(code)';
+  'id, employee_id, project_id, week_start, hours, note, rejection_reason, status, approved_by, payroll_period_id, created_at, employee:profiles!timesheets_employee_id_fkey(full_name), project:projects!timesheets_project_id_fkey(code)';
 
 function firstRel<T>(rel: T | T[] | null | undefined): T | null {
   if (!rel) return null;
@@ -84,6 +85,7 @@ function toTimesheet(row: TimesheetRow): Timesheet {
     weekStart: row.week_start,
     hours: Number(row.hours),
     note: row.note,
+    rejectionReason: row.rejection_reason ?? null,
     status: row.status,
     approvedBy: row.approved_by,
     payrollPeriodId: row.payroll_period_id,
@@ -95,25 +97,27 @@ function toTimesheet(row: TimesheetRow): Timesheet {
 export class ProjectsService {
   constructor(@Inject(SupabaseService) private readonly supabase: SupabaseService) {}
 
+  private async fetchProjectLoggedHours(projectIds: string[]): Promise<Map<string, number>> {
+    const hoursMap = new Map<string, number>();
+    if (projectIds.length === 0) return hoursMap;
+
+    const admin = this.supabase.getAdminClient();
+    const { data, error } = await admin
+      .from('v_project_logged_hours')
+      .select('project_id, logged_hours')
+      .in('project_id', projectIds);
+    throwIfSupabaseError(error);
+
+    for (const row of (data ?? []) as { project_id: string; logged_hours: number }[]) {
+      hoursMap.set(row.project_id, Number(row.logged_hours));
+    }
+    return hoursMap;
+  }
+
   async listProjects(user: AuthUser, query: CursorQuery): Promise<Paginated<Project>> {
     const client = this.supabase.createUserClient(user.accessToken);
     const { items, meta } = await paginateTable<ProjectRow>(client, 'projects', PROJECT_SELECT, query);
-    const projectIds = items.map((p) => p.id);
-    const hoursMap = new Map<string, number>();
-
-    if (projectIds.length > 0) {
-      const admin = this.supabase.getAdminClient();
-      const { data: tsRows, error: tsError } = await admin
-        .from('timesheets')
-        .select('project_id, hours')
-        .in('project_id', projectIds)
-        .in('status', ['approved', 'locked']);
-      throwIfSupabaseError(tsError);
-
-      for (const row of (tsRows ?? []) as { project_id: string; hours: number }[]) {
-        hoursMap.set(row.project_id, (hoursMap.get(row.project_id) ?? 0) + Number(row.hours));
-      }
-    }
+    const hoursMap = await this.fetchProjectLoggedHours(items.map((p) => p.id));
 
     return {
       data: items.map((row) => toProject(row, hoursMap.get(row.id) ?? 0)),
@@ -173,7 +177,8 @@ export class ProjectsService {
       .single();
 
     throwIfSupabaseError(error);
-    return toProject(data as ProjectRow, 0);
+    const hoursMap = await this.fetchProjectLoggedHours([id]);
+    return toProject(data as ProjectRow, hoursMap.get(id) ?? 0);
   }
 
   async listTimesheets(user: AuthUser, query: CursorQuery): Promise<Paginated<Timesheet>> {
@@ -257,12 +262,16 @@ export class ProjectsService {
     user: AuthUser,
     id: string,
     decision: 'approved' | 'rejected',
-    _rejectBody?: RejectInput,
+    rejectBody?: RejectInput,
   ): Promise<Timesheet> {
     const client = this.supabase.createUserClient(user.accessToken);
     const { data, error } = await client
       .from('timesheets')
-      .update({ status: decision, approved_by: user.id })
+      .update({
+        status: decision,
+        approved_by: user.id,
+        rejection_reason: decision === 'rejected' ? (rejectBody?.reason ?? null) : null,
+      })
       .eq('id', id)
       .eq('status', 'submitted')
       .select(TIMESHEET_SELECT)

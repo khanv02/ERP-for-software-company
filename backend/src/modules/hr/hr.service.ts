@@ -28,6 +28,7 @@ interface LeaveRequestRow {
   end_date: string;
   days: number;
   reason: string | null;
+  rejection_reason: string | null;
   status: LeaveRequest['status'];
   approved_by: string | null;
   payroll_period_id: string | null;
@@ -47,7 +48,7 @@ interface PayrollPeriodRow {
 }
 
 const LEAVE_SELECT =
-  'id, employee_id, leave_type, start_date, end_date, days, reason, status, approved_by, payroll_period_id, created_at, employee:profiles!leave_requests_employee_id_fkey(full_name)';
+  'id, employee_id, leave_type, start_date, end_date, days, reason, rejection_reason, status, approved_by, payroll_period_id, created_at, employee:profiles!leave_requests_employee_id_fkey(full_name)';
 
 const PERIOD_SELECT = 'id, period_key, start_date, end_date, status, locked_by, locked_at, created_at';
 
@@ -62,6 +63,7 @@ function toLeaveRequest(row: LeaveRequestRow): LeaveRequest {
     endDate: row.end_date,
     days: Number(row.days),
     reason: row.reason,
+    rejectionReason: row.rejection_reason ?? null,
     status: row.status,
     approvedBy: row.approved_by,
     payrollPeriodId: row.payroll_period_id,
@@ -220,12 +222,12 @@ export class HrService {
   async rejectLeaveRequest(
     user: AuthUser,
     id: string,
-    _body: RejectInput,
+    body: RejectInput,
   ): Promise<LeaveRequest> {
     const client = this.supabase.createUserClient(user.accessToken);
     const { data, error } = await client
       .from('leave_requests')
-      .update({ status: 'rejected', approved_by: user.id })
+      .update({ status: 'rejected', approved_by: user.id, rejection_reason: body.reason })
       .eq('id', id)
       .eq('status', 'submitted')
       .select(LEAVE_SELECT)
