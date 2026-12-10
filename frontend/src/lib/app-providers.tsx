@@ -13,11 +13,11 @@ export function AppProviders({ children }: { children: ReactNode }) {
     <QueryProvider>
       <LanguageProvider>
         <CurrencyProvider>
-          <CompanySettingsProvider>
-            <RoleProvider>
+          <RoleProvider>
+            <CompanySettingsProvider>
               <ErpStoreProvider>{children}</ErpStoreProvider>
-            </RoleProvider>
-          </CompanySettingsProvider>
+            </CompanySettingsProvider>
+          </RoleProvider>
         </CurrencyProvider>
       </LanguageProvider>
     </QueryProvider>

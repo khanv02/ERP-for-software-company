@@ -24,7 +24,7 @@ export function MasterDataView() {
   const { locale, t } = useLanguage();
   const { formatMoney } = useCurrency();
   const { role } = useRole();
-  const { accounts, departments, hasMore, loadingMore, loadMore, addAccount, addDepartment } =
+  const { accounts, departments, hasMore, loadingMore, loadMore, createAccount, createDepartment } =
     useErpStore();
   const [tab, setTab] = useState<'accounts' | 'departments'>('accounts');
   const [query, setQuery] = useState('');
@@ -36,6 +36,7 @@ export function MasterDataView() {
   const [accountType, setAccountType] = useState<Account['type']>('expense');
   const [openingBalance, setOpeningBalance] = useState('0');
   const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const canCreate =
     (tab === 'accounts' && (role === 'admin' || role === 'finance')) ||
@@ -66,7 +67,7 @@ export function MasterDataView() {
     setModalOpen(true);
   };
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setFormError(null);
 
@@ -87,18 +88,29 @@ export function MasterDataView() {
         setFormError(locale === 'vi' ? 'Mã tài khoản đã tồn tại' : 'Account code already exists');
         return;
       }
-      addAccount({
-        id: crypto.randomUUID(),
-        code: parsed.data.code,
-        nameEn: parsed.data.name,
-        nameVi: parsed.data.name,
-        type: parsed.data.type,
-        systemCode: null,
-        catEn: ACCOUNT_TYPE_LABELS[parsed.data.type].en,
-        catVi: ACCOUNT_TYPE_LABELS[parsed.data.type].vi,
-        balanceUsd: parsed.data.openingBalanceUsd,
-        isActive: true,
-      });
+      setSubmitting(true);
+      try {
+        const ok = await createAccount({
+          id: crypto.randomUUID(),
+          code: parsed.data.code,
+          nameEn: parsed.data.name,
+          nameVi: parsed.data.name,
+          type: parsed.data.type,
+          systemCode: null,
+          catEn: ACCOUNT_TYPE_LABELS[parsed.data.type].en,
+          catVi: ACCOUNT_TYPE_LABELS[parsed.data.type].vi,
+          balanceUsd: parsed.data.openingBalanceUsd,
+          isActive: true,
+        });
+        if (!ok) {
+          setFormError(
+            locale === 'vi' ? 'Không thể lưu tài khoản.' : 'Failed to create account.',
+          );
+          return;
+        }
+      } finally {
+        setSubmitting(false);
+      }
     } else {
       const parsed = createDepartmentSchema.safeParse({
         code: code.trim().toUpperCase(),
@@ -114,16 +126,27 @@ export function MasterDataView() {
         setFormError(locale === 'vi' ? 'Mã phòng ban đã tồn tại' : 'Department code already exists');
         return;
       }
-      addDepartment({
-        id: crypto.randomUUID(),
-        code: parsed.data.code,
-        nameEn: parsed.data.name,
-        nameVi: parsed.data.name,
-        catEn: 'Operations',
-        catVi: 'Vận hành',
-        balanceUsd: 0,
-        isActive: true,
-      });
+      setSubmitting(true);
+      try {
+        const ok = await createDepartment({
+          id: crypto.randomUUID(),
+          code: parsed.data.code,
+          nameEn: parsed.data.name,
+          nameVi: parsed.data.name,
+          catEn: 'Operations',
+          catVi: 'Vận hành',
+          balanceUsd: 0,
+          isActive: true,
+        });
+        if (!ok) {
+          setFormError(
+            locale === 'vi' ? 'Không thể lưu phòng ban.' : 'Failed to create department.',
+          );
+          return;
+        }
+      } finally {
+        setSubmitting(false);
+      }
     }
 
     setPage(1);
@@ -252,7 +275,7 @@ export function MasterDataView() {
         onClose={() => setModalOpen(false)}
         ariaLabel={tab === 'accounts' ? 'New Account' : 'New Department'}
       >
-        <form className={styles.modal} onSubmit={handleSubmit}>
+        <form className={styles.modal} onSubmit={(e) => void handleSubmit(e)}>
           <h3 className={styles.modalTitle}>
             {tab === 'accounts'
               ? locale === 'vi'
@@ -339,7 +362,7 @@ export function MasterDataView() {
             >
               {t.dashboard.cancel}
             </button>
-            <button type="submit" className={styles.primaryBtn}>
+            <button type="submit" className={styles.primaryBtn} disabled={submitting}>
               {locale === 'vi' ? 'Lưu' : 'Save'}
             </button>
           </div>

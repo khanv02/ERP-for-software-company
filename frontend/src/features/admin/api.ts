@@ -1,4 +1,5 @@
 import type {
+  CompanySettings,
   InviteUserInput,
   Paginated,
   Profile,
@@ -16,7 +17,7 @@ export function fetchUsers(cursor?: string, limit = 50) {
   return apiFetch<Paginated<Profile>>(`/api/v1/users?${qs.toString()}`);
 }
 
-export function inviteUser(input: InviteUserInput) {
+export function createUser(input: InviteUserInput) {
   return apiFetch<{ data: Profile }>('/api/v1/users', {
     method: 'POST',
     body: JSON.stringify(input),
@@ -26,6 +27,17 @@ export function inviteUser(input: InviteUserInput) {
 export function updateUser(id: string, input: UpdateUserInput) {
   return apiFetch<{ data: Profile }>(`/api/v1/users/${id}`, {
     method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+export function fetchCompanySettings() {
+  return apiFetch<{ data: CompanySettings }>('/api/v1/company-settings');
+}
+
+export function replaceCompanySettings(input: CompanySettings) {
+  return apiFetch<{ data: CompanySettings }>('/api/v1/company-settings', {
+    method: 'PUT',
     body: JSON.stringify(input),
   });
 }

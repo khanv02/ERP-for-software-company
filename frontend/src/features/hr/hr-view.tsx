@@ -32,7 +32,7 @@ export function HrView() {
     hasMore,
     loadingMore,
     loadMore,
-    addPayrollPeriod,
+    createPayrollPeriod,
     decideLeaveRequest,
     lockPeriod,
   } = useErpStore();
@@ -52,6 +52,7 @@ export function HrView() {
   const [periodStart, setPeriodStart] = useState('');
   const [periodEnd, setPeriodEnd] = useState('');
   const [periodError, setPeriodError] = useState<string | null>(null);
+  const [submittingPeriod, setSubmittingPeriod] = useState(false);
 
   const pendingLeavesCount = leaves.filter((l) => l.status === 'submitted').length;
   const currentPeriod = periods[0];
@@ -80,12 +81,13 @@ export function HrView() {
 
   const leaveSlice = paginate(filteredLeaves, page, PAGE_SIZE);
   const profileSlice = paginate(filteredProfiles, page, PAGE_SIZE);
+  const periodSlice = paginate(periods, page, PAGE_SIZE);
   const activeSlice =
     tab === 'leaves'
       ? leaveSlice
       : tab === 'employees'
         ? profileSlice
-        : paginate(periods, page, PAGE_SIZE);
+        : periodSlice;
 
   const totalPages = activeSlice.totalPages;
   const currentPage = activeSlice.page;
@@ -134,7 +136,7 @@ export function HrView() {
     }
   };
 
-  const handleCreatePeriod = (e: FormEvent) => {
+  const handleCreatePeriod = async (e: FormEvent) => {
     e.preventDefault();
     setPeriodError(null);
     const parsed = createPayrollPeriodSchema.safeParse({
@@ -162,19 +164,30 @@ export function HrView() {
       return;
     }
 
-    addPayrollPeriod({
-      id: crypto.randomUUID(),
-      periodKey: parsed.data.periodKey,
-      startDate: parsed.data.startDate,
-      endDate: parsed.data.endDate,
-      status: 'open',
-      lockedBy: null,
-      lockedAt: null,
-    });
-    setPeriodKey('');
-    setPeriodStart('');
-    setPeriodEnd('');
-    setPeriodModalOpen(false);
+    setSubmittingPeriod(true);
+    try {
+      const ok = await createPayrollPeriod({
+        id: crypto.randomUUID(),
+        periodKey: parsed.data.periodKey,
+        startDate: parsed.data.startDate,
+        endDate: parsed.data.endDate,
+        status: 'open',
+        lockedBy: null,
+        lockedAt: null,
+      });
+      if (!ok) {
+        setPeriodError(
+          locale === 'vi' ? 'Không thể tạo kỳ lương.' : 'Failed to create payroll period.',
+        );
+        return;
+      }
+      setPeriodKey('');
+      setPeriodStart('');
+      setPeriodEnd('');
+      setPeriodModalOpen(false);
+    } finally {
+      setSubmittingPeriod(false);
+    }
   };
 
   return (
@@ -386,39 +399,47 @@ export function HrView() {
                 </tr>
               </thead>
               <tbody>
-                {periods.map((period) => (
-                  <tr key={period.id}>
-                    <td className={`${styles.strong} ${styles.tabular}`}>
-                      {period.periodKey}
-                    </td>
-                    <td className={styles.tabular}>
-                      {period.startDate} → {period.endDate}
-                    </td>
-                    <td>
-                      <span
-                        className={`${styles.badge} ${
-                          period.status === 'locked' ? styles.badgeBlue : styles.badgeGreen
-                        }`}
-                      >
-                        {period.status === 'locked' ? t.hrPage.locked : t.hrPage.open}
-                      </span>
-                    </td>
-                    <td className={styles.alignRight}>
-                      {period.status === 'open' ? (
-                        <button
-                          type="button"
-                          className={styles.lockBtn}
-                          onClick={() => setLockingPeriod(period)}
-                        >
-                          <Lock size={13} aria-hidden />
-                          {t.hrPage.lockPeriod}
-                        </button>
-                      ) : (
-                        '—'
-                      )}
+                {periodSlice.items.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className={styles.empty}>
+                      {t.common.noResults}
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  periodSlice.items.map((period) => (
+                    <tr key={period.id}>
+                      <td className={`${styles.strong} ${styles.tabular}`}>
+                        {period.periodKey}
+                      </td>
+                      <td className={styles.tabular}>
+                        {period.startDate} → {period.endDate}
+                      </td>
+                      <td>
+                        <span
+                          className={`${styles.badge} ${
+                            period.status === 'locked' ? styles.badgeBlue : styles.badgeGreen
+                          }`}
+                        >
+                          {period.status === 'locked' ? t.hrPage.locked : t.hrPage.open}
+                        </span>
+                      </td>
+                      <td className={styles.alignRight}>
+                        {period.status === 'open' ? (
+                          <button
+                            type="button"
+                            className={styles.lockBtn}
+                            onClick={() => setLockingPeriod(period)}
+                          >
+                            <Lock size={13} aria-hidden />
+                            {t.hrPage.lockPeriod}
+                          </button>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           )}
@@ -474,7 +495,7 @@ export function HrView() {
         onClose={() => setPeriodModalOpen(false)}
         ariaLabel={locale === 'vi' ? 'Tạo kỳ lương mới' : 'Create Payroll Period'}
       >
-        <form className={styles.modal} onSubmit={handleCreatePeriod}>
+        <form className={styles.modal} onSubmit={(e) => void handleCreatePeriod(e)}>
           <h3 className={styles.modalTitle}>
             {locale === 'vi' ? 'Tạo kỳ lương mới' : 'Create Payroll Period'}
           </h3>
@@ -528,7 +549,7 @@ export function HrView() {
             >
               {t.dashboard.cancel}
             </button>
-            <button type="submit" className={styles.primaryBtn}>
+            <button type="submit" className={styles.primaryBtn} disabled={submittingPeriod}>
               {locale === 'vi' ? 'Tạo kỳ' : 'Create'}
             </button>
           </div>

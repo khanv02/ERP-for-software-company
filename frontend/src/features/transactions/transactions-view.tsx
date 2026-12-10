@@ -45,8 +45,8 @@ export function TransactionsView() {
     hasMore,
     loadingMore,
     loadMore,
-    addJournalEntry,
-    addInvoice,
+    createJournalEntry,
+    createInvoice,
     approveInvoice,
   } = useErpStore();
   const paymentRef = useRef<HTMLElement>(null);
@@ -532,7 +532,7 @@ export function TransactionsView() {
           accounts={accounts}
           onClose={() => setModal(null)}
           onCreated={async (input) => {
-            const nextId = await addJournalEntry(input);
+            const nextId = await createJournalEntry(input);
             if (nextId !== null) {
               setExpandedId(nextId);
               setJournalPage(1);
@@ -546,7 +546,7 @@ export function TransactionsView() {
           accounts={accounts}
           onClose={() => setModal(null)}
           onCreated={async (input) => {
-            await addInvoice(input);
+            await createInvoice(input);
             setInvoicePage(1);
           }}
         />

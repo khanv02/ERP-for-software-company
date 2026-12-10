@@ -34,8 +34,8 @@ export function MyWorkspaceView() {
     hasMore,
     loadingMore,
     loadMore,
-    addTimesheet,
-    addLeaveRequest,
+    createTimesheet,
+    createLeaveRequest,
     submitTimesheet,
     submitLeaveRequest,
   } = useErpStore();
@@ -299,7 +299,7 @@ export function MyWorkspaceView() {
           lockedPeriods={lockedPeriods}
           onClose={() => setModal(null)}
           onCreated={async (entry) => {
-            const ok = await addTimesheet(entry);
+            const ok = await createTimesheet(entry);
             if (ok) setPage(1);
             return ok;
           }}
@@ -313,7 +313,7 @@ export function MyWorkspaceView() {
           lockedPeriods={lockedPeriods}
           onClose={() => setModal(null)}
           onCreated={async (entry) => {
-            const ok = await addLeaveRequest(entry);
+            const ok = await createLeaveRequest(entry);
             if (ok) setPage(1);
             return ok;
           }}

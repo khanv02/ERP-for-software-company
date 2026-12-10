@@ -20,7 +20,7 @@ export function AdminView() {
   const { locale, t } = useLanguage();
   const { profile: me } = useRole();
   const { settings, updateSettings, resetSettings } = useCompanySettings();
-  const { profiles, departments, hasMore, loadingMore, loadMore, addProfile, updateUserProfile } =
+  const { profiles, departments, hasMore, loadingMore, loadMore, createUser, updateUser } =
     useErpStore();
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [tab, setTab] = useState<AdminTab>("users");
@@ -35,6 +35,7 @@ export function AdminView() {
     departmentId || departments.find((d) => d.code === "ENG")?.id || departments[0]?.id || "";
   const [role, setRole] = useState<UserRole>("employee");
   const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const [companyName, setCompanyName] = useState(settings.companyName);
   const [emailDomain, setEmailDomain] = useState(settings.emailDomain);
@@ -47,10 +48,10 @@ export function AdminView() {
     setCardBrand(settings.cardBrand);
   }, [settings]);
 
-  const handleSaveSettings = (e: FormEvent) => {
+  const handleSaveSettings = async (e: FormEvent) => {
     e.preventDefault();
-    updateSettings({ companyName, emailDomain, cardBrand });
-    setSettingsSaved(true);
+    const ok = await updateSettings({ companyName, emailDomain, cardBrand });
+    setSettingsSaved(ok);
   };
 
   const departmentMap = useMemo(
@@ -78,7 +79,7 @@ export function AdminView() {
     totalPages,
   } = paginate(filtered, page, PAGE_SIZE);
 
-  const handleInviteUser = (e: FormEvent) => {
+  const handleInviteUser = async (e: FormEvent) => {
     e.preventDefault();
     setFormError(null);
 
@@ -105,23 +106,34 @@ export function AdminView() {
       return;
     }
 
-    addProfile({
-      id: crypto.randomUUID(),
-      fullName: parsed.data.fullName,
-      email: parsed.data.email,
-      role: parsed.data.role,
-      departmentId: parsed.data.departmentId,
-      position: parsed.data.position,
-      contractType: parsed.data.contractType,
-      annualLeaveBalance: 12,
-      hourlyRateUsd: 40,
-      status: "invited",
-    });
-    setFullName("");
-    setEmail("");
-    setRole("employee");
-    setModalOpen(false);
-    setPage(1);
+    setSubmitting(true);
+    try {
+      const ok = await createUser({
+        id: crypto.randomUUID(),
+        fullName: parsed.data.fullName,
+        email: parsed.data.email,
+        role: parsed.data.role,
+        departmentId: parsed.data.departmentId,
+        position: parsed.data.position,
+        contractType: parsed.data.contractType,
+        annualLeaveBalance: 12,
+        hourlyRateUsd: 40,
+        status: "invited",
+      });
+      if (!ok) {
+        setFormError(
+          locale === "vi" ? "Không thể mời người dùng." : "Failed to invite user.",
+        );
+        return;
+      }
+      setFullName("");
+      setEmail("");
+      setRole("employee");
+      setModalOpen(false);
+      setPage(1);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -224,7 +236,7 @@ export function AdminView() {
                           onChange={(e) => {
                             const nextRole = e.target.value as UserRole;
                             setUpdatingId(user.id);
-                            void updateUserProfile(user.id, { role: nextRole }).finally(() =>
+                            void updateUser(user.id, { role: nextRole }).finally(() =>
                               setUpdatingId(null),
                             );
                           }}
@@ -265,7 +277,7 @@ export function AdminView() {
                             className={`${styles.actionBtn} ${isInactive ? styles.approveBtn : styles.rejectBtn}`}
                             onClick={() => {
                               setUpdatingId(user.id);
-                              void updateUserProfile(user.id, {
+                              void updateUser(user.id, {
                                 status: isInactive ? "active" : "inactive",
                               }).finally(() => setUpdatingId(null));
                             }}
@@ -300,7 +312,7 @@ export function AdminView() {
             )}
           </>
         ) : (
-          <form onSubmit={handleSaveSettings} style={{ maxWidth: 640 }}>
+          <form onSubmit={(e) => void handleSaveSettings(e)} style={{ maxWidth: 640 }}>
             <div className={styles.formGrid}>
               <label className={`${styles.formField} ${styles.formFieldFull}`}>
                 <span className={styles.formLabel}>
@@ -371,8 +383,7 @@ export function AdminView() {
                 type="button"
                 className={styles.secondaryBtn}
                 onClick={() => {
-                  resetSettings();
-                  setSettingsSaved(true);
+                  void resetSettings().then((ok) => setSettingsSaved(ok));
                 }}
               >
                 <RotateCcw size={15} aria-hidden />
@@ -388,7 +399,7 @@ export function AdminView() {
         onClose={() => setModalOpen(false)}
         ariaLabel={t.adminPage.addUser}
       >
-        <form className={styles.modal} onSubmit={handleInviteUser}>
+        <form className={styles.modal} onSubmit={(e) => void handleInviteUser(e)}>
             <h3 className={styles.modalTitle}>{t.adminPage.addUser}</h3>
             <div className={styles.formGrid}>
               <label className={`${styles.formField} ${styles.formFieldFull}`}>
@@ -456,7 +467,7 @@ export function AdminView() {
               >
                 {t.dashboard.cancel}
               </button>
-              <button type="submit" className={styles.primaryBtn}>
+              <button type="submit" className={styles.primaryBtn} disabled={submitting}>
                 {t.adminPage.addUser}
               </button>
             </div>

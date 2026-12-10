@@ -2,18 +2,19 @@
 
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { CompanySettings } from '@erp/shared';
+import { fetchCompanySettings, replaceCompanySettings } from '@/features/admin/api';
+import { useRole } from './role-context';
 
-export interface CompanySettings {
-  companyName: string;
-  emailDomain: string;
-  cardBrand: string;
-}
+export type { CompanySettings };
 
 export const DEFAULT_COMPANY_SETTINGS: CompanySettings = {
   companyName: '',
@@ -25,8 +26,8 @@ const STORAGE_KEY = 'erp-company-settings';
 
 interface CompanySettingsContextValue {
   settings: CompanySettings;
-  updateSettings: (next: CompanySettings) => void;
-  resetSettings: () => void;
+  updateSettings: (next: CompanySettings) => Promise<boolean>;
+  resetSettings: () => Promise<boolean>;
 }
 
 const CompanySettingsContext = createContext<CompanySettingsContextValue | null>(null);
@@ -36,15 +37,25 @@ function sanitizeDomain(raw: string): string {
   return cleaned || DEFAULT_COMPANY_SETTINGS.emailDomain;
 }
 
+function normalizeSettings(next: CompanySettings): CompanySettings {
+  return {
+    companyName: next.companyName.trim(),
+    emailDomain: sanitizeDomain(next.emailDomain),
+    cardBrand: next.cardBrand.trim() || DEFAULT_COMPANY_SETTINGS.cardBrand,
+  };
+}
+
 export function CompanySettingsProvider({ children }: { children: ReactNode }) {
-  const [settings, setSettings] = useState<CompanySettings>(DEFAULT_COMPANY_SETTINGS);
+  const { isDevAuth, authLoading, authSessionKey } = useRole();
+  const queryClient = useQueryClient();
+  const [devSettings, setDevSettings] = useState<CompanySettings>(DEFAULT_COMPANY_SETTINGS);
 
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem(STORAGE_KEY);
       if (!saved) return;
       const parsed = JSON.parse(saved) as Partial<CompanySettings>;
-      setSettings({
+      setDevSettings({
         companyName:
           typeof parsed.companyName === 'string'
             ? parsed.companyName
@@ -63,24 +74,58 @@ export function CompanySettingsProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const updateSettings = (next: CompanySettings) => {
-    const normalized: CompanySettings = {
-      companyName: next.companyName.trim(),
-      emailDomain: sanitizeDomain(next.emailDomain),
-      cardBrand: next.cardBrand.trim() || DEFAULT_COMPANY_SETTINGS.cardBrand,
-    };
-    setSettings(normalized);
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
-  };
+  const liveEnabled = !isDevAuth && !authLoading;
+  const { data: liveSettings } = useQuery({
+    queryKey: ['company-settings', authSessionKey],
+    queryFn: async () => {
+      const { data } = await fetchCompanySettings();
+      return data;
+    },
+    enabled: liveEnabled,
+  });
 
-  const resetSettings = () => {
-    setSettings(DEFAULT_COMPANY_SETTINGS);
+  useEffect(() => {
+    if (!liveEnabled || !liveSettings) return;
+    setDevSettings(liveSettings);
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(liveSettings));
+  }, [liveEnabled, liveSettings]);
+
+  const settings = liveEnabled && liveSettings ? liveSettings : devSettings;
+
+  const updateSettings = useCallback(
+    async (next: CompanySettings): Promise<boolean> => {
+      const normalized = normalizeSettings(next);
+      if (liveEnabled) {
+        try {
+          const { data } = await replaceCompanySettings(normalized);
+          queryClient.setQueryData(['company-settings', authSessionKey], data);
+          await queryClient.invalidateQueries({ queryKey: ['company-settings'] });
+          setDevSettings(data);
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+          return true;
+        } catch {
+          return false;
+        }
+      }
+      setDevSettings(normalized);
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+      return true;
+    },
+    [authSessionKey, liveEnabled, queryClient],
+  );
+
+  const resetSettings = useCallback(async (): Promise<boolean> => {
+    if (liveEnabled) {
+      return updateSettings(DEFAULT_COMPANY_SETTINGS);
+    }
+    setDevSettings(DEFAULT_COMPANY_SETTINGS);
     window.localStorage.removeItem(STORAGE_KEY);
-  };
+    return true;
+  }, [liveEnabled, updateSettings]);
 
   const value = useMemo(
     () => ({ settings, updateSettings, resetSettings }),
-    [settings],
+    [resetSettings, settings, updateSettings],
   );
 
   return (

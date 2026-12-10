@@ -39,7 +39,7 @@ export function ProjectsView() {
     hasMore,
     loadingMore,
     loadMore,
-    addProject,
+    createProject,
     decideTimesheet,
   } = useErpStore();
   const [tab, setTab] = useState<ProjectsTab>('projects');
@@ -54,6 +54,7 @@ export function ProjectsView() {
   const [budgetHours, setBudgetHours] = useState('320');
   const [budgetUsd, setBudgetUsd] = useState('25000');
   const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [rejectingTsId, setRejectingTsId] = useState<string | null>(null);
@@ -111,7 +112,7 @@ export function ProjectsView() {
   const paginatedProjects = projectSlice.items;
   const paginatedTimesheets = timesheetSlice.items;
 
-  const handleCreateProject = (e: FormEvent) => {
+  const handleCreateProject = async (e: FormEvent) => {
     e.preventDefault();
     setFormError(null);
 
@@ -138,11 +139,23 @@ export function ProjectsView() {
       pmName: pmOwner?.fullName ?? profile.name,
       loggedHours: 0,
     };
-    addProject(created);
-    setCode('');
-    setName('');
-    setClientName('');
-    setModalOpen(false);
+    setSubmitting(true);
+    try {
+      const ok = await createProject(created);
+      if (!ok) {
+        setFormError(
+          locale === 'vi' ? 'Không thể tạo dự án.' : 'Failed to create project.',
+        );
+        return;
+      }
+      setCode('');
+      setName('');
+      setClientName('');
+      setModalOpen(false);
+      setPage(1);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleTimesheetDecision = async (
@@ -385,7 +398,7 @@ export function ProjectsView() {
         onClose={() => setModalOpen(false)}
         ariaLabel={t.projectsPage.newProject}
       >
-        <form className={styles.modal} onSubmit={handleCreateProject}>
+        <form className={styles.modal} onSubmit={(e) => void handleCreateProject(e)}>
             <h3 className={styles.modalTitle}>{t.projectsPage.newProject}</h3>
             <div className={styles.formGrid}>
               <label className={styles.formField}>
@@ -471,7 +484,7 @@ export function ProjectsView() {
               >
                 {t.dashboard.cancel}
               </button>
-              <button type="submit" className={styles.primaryBtn}>
+              <button type="submit" className={styles.primaryBtn} disabled={submitting}>
                 {t.projectsPage.createProject}
               </button>
             </div>

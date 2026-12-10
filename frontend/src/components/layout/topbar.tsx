@@ -5,8 +5,9 @@ import Link from 'next/link';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import { Bell, Check, ChevronDown, Mail, Search } from 'lucide-react';
-import { ROLES, type UserRole } from '@erp/shared';
+import { CURRENCY_CODES, ROLES, type UserRole } from '@erp/shared';
 import { useCompanySettings } from '@/lib/company-settings';
+import { useCurrency } from '@/lib/currency-context';
 import { useErpStore } from '@/lib/erp-store';
 import { useLanguage, type Locale } from '@/lib/i18n';
 import { ROLE_PROFILES, useRole } from '@/lib/role-context';
@@ -27,6 +28,7 @@ interface FeedItem {
 
 export function Topbar() {
   const { locale, setLocale, t } = useLanguage();
+  const { currency, setCurrency } = useCurrency();
   const { settings } = useCompanySettings();
   const { role, setRole, profile, isDevAuth } = useRole();
   const { leaveRequests, timesheets, invoices, payrollPeriods } = useErpStore();
@@ -239,6 +241,24 @@ export function Topbar() {
       </label>
 
       <div ref={actionsRef} className={styles.actions}>
+        <div
+          className={styles.langSwitch}
+          role="group"
+          aria-label={t.dashboard.selectCurrency}
+        >
+          {CURRENCY_CODES.map((code) => (
+            <button
+              key={code}
+              type="button"
+              className={`${styles.langBtn} ${currency === code ? styles.langBtnActive : ''}`}
+              onClick={() => setCurrency(code)}
+              aria-pressed={currency === code}
+            >
+              {code}
+            </button>
+          ))}
+        </div>
+
         <div
           className={styles.langSwitch}
           role="group"

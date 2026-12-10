@@ -31,7 +31,7 @@ import {
   type Timesheet,
   type UpdateUserInput,
 } from '@erp/shared';
-import { fetchUsers, inviteUser, updateUser } from '@/features/admin/api';
+import { createUser as createUserApi, fetchUsers, updateUser as updateUserApi } from '@/features/admin/api';
 import {
   approveLeaveRequestApi,
   createLeaveRequestApi,
@@ -48,8 +48,8 @@ import {
   INITIAL_PROFILES,
 } from '@/features/hr/mock-data';
 import {
-  createAccount,
-  createDepartment,
+  createAccount as createAccountApi,
+  createDepartment as createDepartmentApi,
   fetchAccounts,
   fetchDepartments,
 } from '@/features/master-data/api';
@@ -62,8 +62,8 @@ import {
 } from '@/features/master-data/mock-data';
 import {
   approveTimesheetApi,
-  createProject,
-  createTimesheet,
+  createProject as createProjectApi,
+  createTimesheet as createTimesheetApi,
   fetchProjects,
   fetchTimesheets,
   rejectTimesheetApi,
@@ -221,16 +221,16 @@ interface ErpStoreValue {
   loadMore: (key: ErpResourceKey) => Promise<void>;
   lastSyncError: string | null;
   clearSyncError: () => void;
-  addDepartment: (dept: DepartmentRecord) => void;
-  addAccount: (account: AccountRecord) => void;
-  addPayrollPeriod: (period: PayrollPeriod) => void;
-  addProfile: (profile: Profile) => void;
-  updateUserProfile: (id: string, input: UpdateUserInput) => Promise<boolean>;
-  addProject: (project: Project) => void;
-  addTimesheet: (entry: Timesheet) => Promise<boolean>;
-  addLeaveRequest: (entry: LeaveRequest) => Promise<boolean>;
-  addJournalEntry: (input: CreateJournalEntryInput) => Promise<number | null>;
-  addInvoice: (input: CreateInvoiceInput) => Promise<void>;
+  createDepartment: (dept: DepartmentRecord) => Promise<boolean>;
+  createAccount: (account: AccountRecord) => Promise<boolean>;
+  createPayrollPeriod: (period: PayrollPeriod) => Promise<boolean>;
+  createUser: (profile: Profile) => Promise<boolean>;
+  updateUser: (id: string, input: UpdateUserInput) => Promise<boolean>;
+  createProject: (project: Project) => Promise<boolean>;
+  createTimesheet: (entry: Timesheet) => Promise<boolean>;
+  createLeaveRequest: (entry: LeaveRequest) => Promise<boolean>;
+  createJournalEntry: (input: CreateJournalEntryInput) => Promise<number | null>;
+  createInvoice: (input: CreateInvoiceInput) => Promise<boolean>;
   approveInvoice: (invoiceId: number) => Promise<void>;
   submitTimesheet: (timesheetId: string) => Promise<HrRuleResult<void>>;
   submitLeaveRequest: (leaveId: string) => Promise<HrRuleResult<void>>;
@@ -440,86 +440,106 @@ export function ErpStoreProvider({ children }: { children: ReactNode }) {
     void queryClient.invalidateQueries({ queryKey: ['reports'] });
   }, [queryClient]);
 
-  const addDepartment = useCallback(
-    (dept: DepartmentRecord) => {
+  const createDepartment = useCallback(
+    async (dept: DepartmentRecord): Promise<boolean> => {
       if (liveMode) {
-        void createDepartment({
-          code: dept.code,
-          name: dept.nameEn,
-          managerId: null,
-          isActive: dept.isActive,
-        })
-          .then(() => invalidateResources('departments'))
-          .catch(reportSyncError);
-        return;
+        try {
+          await createDepartmentApi({
+            code: dept.code,
+            name: dept.nameEn,
+            managerId: null,
+            isActive: dept.isActive,
+          });
+          await invalidateResources('departments');
+          return true;
+        } catch (err) {
+          reportSyncError(err);
+          return false;
+        }
       }
       setDevDepartments((prev) => [dept, ...prev]);
+      return true;
     },
     [invalidateResources, liveMode, reportSyncError],
   );
 
-  const addAccount = useCallback(
-    (account: AccountRecord) => {
+  const createAccount = useCallback(
+    async (account: AccountRecord): Promise<boolean> => {
       if (liveMode) {
-        void createAccount({
-          code: account.code,
-          name: account.nameEn,
-          type: account.type,
-          systemCode: account.systemCode,
-          isActive: account.isActive,
-          openingBalanceUsd: Math.max(0, account.balanceUsd),
-        })
-          .then(() => invalidateResources('accounts'))
-          .catch(reportSyncError);
-        return;
+        try {
+          await createAccountApi({
+            code: account.code,
+            name: account.nameEn,
+            type: account.type,
+            systemCode: account.systemCode,
+            isActive: account.isActive,
+            openingBalanceUsd: Math.max(0, account.balanceUsd),
+          });
+          await invalidateResources('accounts');
+          return true;
+        } catch (err) {
+          reportSyncError(err);
+          return false;
+        }
       }
       setDevAccounts((prev) => [account, ...prev]);
+      return true;
     },
     [invalidateResources, liveMode, reportSyncError],
   );
 
-  const addPayrollPeriod = useCallback(
-    (period: PayrollPeriod) => {
+  const createPayrollPeriod = useCallback(
+    async (period: PayrollPeriod): Promise<boolean> => {
       if (liveMode) {
-        void createPayrollPeriodApi({
-          periodKey: period.periodKey,
-          startDate: period.startDate,
-          endDate: period.endDate,
-        })
-          .then(() => invalidateResources('payrollPeriods'))
-          .catch(reportSyncError);
-        return;
+        try {
+          await createPayrollPeriodApi({
+            periodKey: period.periodKey,
+            startDate: period.startDate,
+            endDate: period.endDate,
+          });
+          await invalidateResources('payrollPeriods');
+          return true;
+        } catch (err) {
+          reportSyncError(err);
+          return false;
+        }
       }
       setDevPayrollPeriods((prev) => [period, ...prev]);
+      return true;
     },
     [invalidateResources, liveMode, reportSyncError],
   );
 
-  const addProfile = useCallback(
-    (profile: Profile) => {
+  const createUser = useCallback(
+    async (profile: Profile): Promise<boolean> => {
       if (liveMode) {
-        void inviteUser({
-          email: profile.email,
-          fullName: profile.fullName,
-          role: profile.role,
-          departmentId: profile.departmentId,
-          position: profile.position,
-          contractType: profile.contractType,
-        })
-          .then(() => invalidateResources('profiles'))
-          .catch(reportSyncError);
-        return;
+        try {
+          await createUserApi({
+            email: profile.email,
+            fullName: profile.fullName,
+            role: profile.role,
+            departmentId: profile.departmentId,
+            position: profile.position,
+            contractType: profile.contractType,
+          });
+          await invalidateResources('profiles');
+          return true;
+        } catch (err) {
+          reportSyncError(err);
+          return false;
+        }
       }
       setDevProfiles((prev) => [profile, ...prev]);
+      return true;
     },
     [invalidateResources, liveMode, reportSyncError],
   );
 
-  const updateUserProfile = useCallback(
+  const updateUser = useCallback(
     async (id: string, input: UpdateUserInput): Promise<boolean> => {
       if (liveMode) {
         try {
-          await updateUser(id, input);
+          await updateUserApi(id, input);
           await invalidateResources('profiles');
           return true;
         } catch (err) {
@@ -544,32 +564,37 @@ export function ErpStoreProvider({ children }: { children: ReactNode }) {
     [invalidateResources, liveMode, reportSyncError],
   );
 
-  const addProject = useCallback(
-    (project: Project) => {
+  const createProject = useCallback(
+    async (project: Project): Promise<boolean> => {
       if (liveMode) {
-        void createProject({
-          code: project.code,
-          name: project.name,
-          clientName: project.clientName,
-          pmId: project.pmId,
-          budgetHours: project.budgetHours,
-          budgetUsd: project.budgetUsd,
-          status: project.status,
-        })
-          .then(() => invalidateResources('projects'))
-          .catch(reportSyncError);
-        return;
+        try {
+          await createProjectApi({
+            code: project.code,
+            name: project.name,
+            clientName: project.clientName,
+            pmId: project.pmId,
+            budgetHours: project.budgetHours,
+            budgetUsd: project.budgetUsd,
+            status: project.status,
+          });
+          await invalidateResources('projects');
+          return true;
+        } catch (err) {
+          reportSyncError(err);
+          return false;
+        }
       }
       setDevProjects((prev) => [project, ...prev]);
+      return true;
     },
     [invalidateResources, liveMode, reportSyncError],
   );
 
-  const addTimesheet = useCallback(
+  const createTimesheet = useCallback(
     async (entry: Timesheet): Promise<boolean> => {
       if (liveMode) {
         try {
-          await createTimesheet({
+          await createTimesheetApi({
             projectId: entry.projectId,
             weekStart: entry.weekStart,
             hours: entry.hours,
@@ -588,7 +613,7 @@ export function ErpStoreProvider({ children }: { children: ReactNode }) {
     [invalidateResources, liveMode, reportSyncError],
   );
 
-  const addLeaveRequest = useCallback(
+  const createLeaveRequest = useCallback(
     async (entry: LeaveRequest): Promise<boolean> => {
       if (liveMode) {
         try {
@@ -612,7 +637,7 @@ export function ErpStoreProvider({ children }: { children: ReactNode }) {
     [invalidateResources, liveMode, reportSyncError],
   );
 
-  const addJournalEntry = useCallback(
+  const createJournalEntry = useCallback(
     async (input: CreateJournalEntryInput): Promise<number | null> => {
       if (liveMode) {
         try {
@@ -662,16 +687,17 @@ export function ErpStoreProvider({ children }: { children: ReactNode }) {
     [devAccounts, devJournalEntries, invalidateDashboard, invalidateResources, liveMode, reportSyncError],
   );
 
-  const addInvoice = useCallback(
-    async (input: CreateInvoiceInput): Promise<void> => {
+  const createInvoice = useCallback(
+    async (input: CreateInvoiceInput): Promise<boolean> => {
       if (liveMode) {
         try {
           await createInvoiceApi(input);
           await invalidateResources('invoices');
+          return true;
         } catch (err) {
           reportSyncError(err);
+          return false;
         }
-        return;
       }
 
       const nextId = Math.max(0, ...devInvoices.map((item) => item.id)) + 1;
@@ -688,6 +714,7 @@ export function ErpStoreProvider({ children }: { children: ReactNode }) {
         },
         ...prev,
       ]);
+      return true;
     },
     [devInvoices, invalidateResources, liveMode, reportSyncError],
   );
@@ -941,16 +968,16 @@ export function ErpStoreProvider({ children }: { children: ReactNode }) {
       loadMore,
       lastSyncError,
       clearSyncError,
-      addDepartment,
-      addAccount,
-      addPayrollPeriod,
-      addProfile,
-      updateUserProfile,
-      addProject,
-      addTimesheet,
-      addLeaveRequest,
-      addJournalEntry,
-      addInvoice,
+      createDepartment,
+      createAccount,
+      createPayrollPeriod,
+      createUser,
+      updateUser,
+      createProject,
+      createTimesheet,
+      createLeaveRequest,
+      createJournalEntry,
+      createInvoice,
       approveInvoice,
       submitTimesheet,
       submitLeaveRequest,
@@ -960,17 +987,17 @@ export function ErpStoreProvider({ children }: { children: ReactNode }) {
     }),
     [
       accounts,
-      addAccount,
-      addDepartment,
-      addInvoice,
-      addJournalEntry,
-      addLeaveRequest,
-      addPayrollPeriod,
-      addProfile,
-      addProject,
-      addTimesheet,
       approveInvoice,
       clearSyncError,
+      createAccount,
+      createDepartment,
+      createInvoice,
+      createJournalEntry,
+      createLeaveRequest,
+      createPayrollPeriod,
+      createProject,
+      createTimesheet,
+      createUser,
       decideLeaveRequest,
       decideTimesheet,
       departments,
@@ -988,7 +1015,7 @@ export function ErpStoreProvider({ children }: { children: ReactNode }) {
       submitLeaveRequest,
       submitTimesheet,
       timesheets,
-      updateUserProfile,
+      updateUser,
     ],
   );
 
