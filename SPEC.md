@@ -33,6 +33,7 @@ Build Connected Modular Monolith ERP unifying Admin, Master Data, HR, PM, Financ
 - `invoices`: `id, invoice_no, direction ∈ (ar|ap), project_id? → projects, offset_account_id → accounts, counterparty, issue_date, due_date, total_usd, status ∈ APPROVAL_STATUSES, journal_entry_id? → journal_entries, created_by → profiles, created_at`
 - `journal_entries`: `id, reference_no, entry_date, description, source_type ∈ (manual|invoice|payroll), source_id?, status ∈ (draft|posted|locked), created_by → profiles, created_at`
 - `journal_lines`: `id, entry_id → journal_entries (CASCADE), account_id → accounts, debit_usd, credit_usd`
+- `company_settings`: `id = true` (singleton), `company_name, email_domain, card_brand, updated_at, updated_by`
 - Views: `v_reports_pnl`, `v_reports_department_cost`, `v_dashboard_summary`, `v_project_logged_hours` (read-only aggregations).
 
 ### §I.api (`backend/` NestJS BFF `/api/v1/*`)
@@ -40,6 +41,8 @@ Build Connected Modular Monolith ERP unifying Admin, Master Data, HR, PM, Financ
 - `GET /health` → `200 { status: 'ok', service: 'erp-backend' }` (public)
 - `GET /api/v1/me` → `200 { data: Profile }`
 - `GET|POST|PATCH /api/v1/users` → `admin` only (`POST` invites via `auth.admin`)
+- `GET|PUT /api/v1/company-settings` → read all authenticated roles; replace `admin` only
+- `GET /api/v1/fx-rates` → public cached USD/VND/EUR spot rates (`coinbase` primary)
 - `GET|POST|PATCH /api/v1/departments` → read `admin|hr|finance|pm`; write `admin|hr`
 - `GET|POST|PATCH /api/v1/accounts` → read `admin|finance|hr`; write `admin|finance`
 - `GET|POST|PATCH /api/v1/projects` → read `admin|pm|finance|hr|employee`; write `admin|pm`
@@ -97,10 +100,11 @@ T15|x|Replace FE mock data across all 8 app pages with live `frontend/src/featur
 T16|.|Run `pnpm typecheck`, `pnpm build`, and verify Docker compose + end-to-end role flows manually|V1,V4,V7
 T17|x|Create `supabase/migrations/0004_security_hardening.sql` (revoke `rpc_*` from `anon`/`authenticated`, pin `search_path` on triggers) & apply to Supabase|V1,V2,V3
 T18|x|Wire live Dashboard history & Reports charts, hide mock-only widgets in Live Mode, add HR/Projects rejection reason modal|V2,I.ui
-T19|.|Provision first admin user (`backend/scripts/seed-admin.mjs`) & verify live 5-role E2E flows on Supabase Cloud|V1,V2,V3
+T19|x|Provision first admin user (`backend/scripts/seed-admin.mjs`) & verify live 5-role E2E flows on Supabase Cloud|V1,V2,V3
 T20|x|Run `pnpm build` and all workspace unit tests (`shared`, `backend`, `frontend`)|V10
 T21|x|Move `current_user_role()` to `private` schema via `0005_private_role_helper.sql` & verify 0 Security Advisor warnings|V3
 T22|x|Refactor `erp-store.tsx` to React Query `useInfiniteQuery` & wire `nextCursor` Load More pagination across views|V9,I.ui
+T23|x|Standardize resource-oriented API/store CRUD, persist `company_settings` (`GET/PUT`), add Topbar currency switcher & fix HR pagination/modal awaits|I.api,I.ui
 
 ## §B Bugs
 id|date|cause|fix
