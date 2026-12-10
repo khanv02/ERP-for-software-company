@@ -46,8 +46,36 @@ function toCompanySettings(row: CompanySettingsRow): CompanySettings {
   };
 }
 
+interface ProfileDirectoryRow {
+  id: string;
+  full_name: string;
+  email: string;
+  role: Profile['role'];
+  department_id: string | null;
+  status: Profile['status'];
+  created_at: string;
+}
+
 const PROFILE_COLUMNS =
-  'id, full_name, email, role, department_id, position, contract_type, annual_leave_balance, hourly_rate_usd, status, created_at';
+  'id, full_name, email, role, department_id, contract_type, annual_leave_balance, hourly_rate_usd, position, status, created_at';
+
+const PROFILE_DIRECTORY_COLUMNS =
+  'id, full_name, email, role, department_id, status, created_at';
+
+function toDirectoryProfile(row: ProfileDirectoryRow): Profile {
+  return {
+    id: row.id,
+    fullName: row.full_name,
+    email: row.email,
+    role: row.role,
+    departmentId: row.department_id,
+    position: null,
+    contractType: 'full_time',
+    annualLeaveBalance: 0,
+    hourlyRateUsd: 0,
+    status: row.status,
+  };
+}
 
 function toProfile(row: ProfileRow): Profile {
   return {
@@ -81,6 +109,18 @@ export class AdminService {
   }
 
   async listUsers(user: AuthUser, query: CursorQuery): Promise<Paginated<Profile>> {
+    if (user.role === 'pm') {
+      // Least-privilege projection: PM needs only directory fields for project assignment, never salaries/leave balances.
+      const admin = this.supabase.getAdminClient();
+      const { items, meta } = await paginateTable<ProfileDirectoryRow>(
+        admin,
+        'profiles',
+        PROFILE_DIRECTORY_COLUMNS,
+        query,
+      );
+      return { data: items.map(toDirectoryProfile), meta };
+    }
+
     const client = this.supabase.createUserClient(user.accessToken);
     const { items, meta } = await paginateTable<ProfileRow>(client, 'profiles', PROFILE_COLUMNS, query);
     return { data: items.map(toProfile), meta };

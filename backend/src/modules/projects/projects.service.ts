@@ -30,7 +30,14 @@ interface ProjectRow {
   budget_usd: number;
   status: Project['status'];
   created_at: string;
-  pm?: { full_name: string } | { full_name: string }[] | null;
+}
+
+interface ProjectDirectoryRow {
+  id: string;
+  code: string;
+  name: string;
+  status: Project['status'];
+  created_at: string;
 }
 
 interface TimesheetRow {
@@ -45,29 +52,24 @@ interface TimesheetRow {
   approved_by: string | null;
   payroll_period_id: string | null;
   created_at: string;
-  employee?: { full_name: string } | { full_name: string }[] | null;
-  project?: { code: string } | { code: string }[] | null;
 }
 
 const PROJECT_SELECT =
-  'id, code, name, client_name, pm_id, budget_hours, budget_usd, status, created_at, pm:profiles!projects_pm_id_fkey(full_name)';
+  'id, code, name, client_name, pm_id, budget_hours, budget_usd, status, created_at';
+
+const PROJECT_DIRECTORY_SELECT = 'id, code, name, status, created_at';
 
 const TIMESHEET_SELECT =
-  'id, employee_id, project_id, week_start, hours, note, rejection_reason, status, approved_by, payroll_period_id, created_at, employee:profiles!timesheets_employee_id_fkey(full_name), project:projects!timesheets_project_id_fkey(code)';
+  'id, employee_id, project_id, week_start, hours, note, rejection_reason, status, approved_by, payroll_period_id, created_at';
 
-function firstRel<T>(rel: T | T[] | null | undefined): T | null {
-  if (!rel) return null;
-  return Array.isArray(rel) ? (rel[0] ?? null) : rel;
-}
-
-function toProject(row: ProjectRow, loggedHours = 0): Project {
+function toProject(row: ProjectRow, loggedHours = 0, pmName = ''): Project {
   return {
     id: row.id,
     code: row.code,
     name: row.name,
     clientName: row.client_name,
     pmId: row.pm_id,
-    pmName: firstRel(row.pm)?.full_name ?? '',
+    pmName,
     budgetHours: Number(row.budget_hours),
     loggedHours: Number(loggedHours.toFixed(2)),
     budgetUsd: Number(row.budget_usd),
@@ -75,13 +77,17 @@ function toProject(row: ProjectRow, loggedHours = 0): Project {
   };
 }
 
-function toTimesheet(row: TimesheetRow): Timesheet {
+function toTimesheet(
+  row: TimesheetRow,
+  employeeName = '',
+  projectCode = '',
+): Timesheet {
   return {
     id: row.id,
     employeeId: row.employee_id,
-    employeeName: firstRel(row.employee)?.full_name ?? '',
+    employeeName,
     projectId: row.project_id,
-    projectCode: firstRel(row.project)?.code ?? '',
+    projectCode,
     weekStart: row.week_start,
     hours: Number(row.hours),
     note: row.note,
@@ -114,13 +120,92 @@ export class ProjectsService {
     return hoursMap;
   }
 
+  private async fetchProfileNames(ids: string[]): Promise<Map<string, string>> {
+    const unique = [...new Set(ids.filter(Boolean))];
+    const map = new Map<string, string>();
+    if (unique.length === 0) return map;
+
+    const admin = this.supabase.getAdminClient();
+    const { data, error } = await admin
+      .from('profiles')
+      .select('id, full_name')
+      .in('id', unique);
+    throwIfSupabaseError(error);
+
+    for (const row of (data ?? []) as { id: string; full_name: string }[]) {
+      map.set(row.id, row.full_name);
+    }
+    return map;
+  }
+
+  private async fetchProjectCodes(ids: string[]): Promise<Map<string, string>> {
+    const unique = [...new Set(ids.filter(Boolean))];
+    const map = new Map<string, string>();
+    if (unique.length === 0) return map;
+
+    const admin = this.supabase.getAdminClient();
+    const { data, error } = await admin
+      .from('projects')
+      .select('id, code')
+      .in('id', unique);
+    throwIfSupabaseError(error);
+
+    for (const row of (data ?? []) as { id: string; code: string }[]) {
+      map.set(row.id, row.code);
+    }
+    return map;
+  }
+
+  private async hydrateTimesheet(row: TimesheetRow): Promise<Timesheet> {
+    const [names, codes] = await Promise.all([
+      this.fetchProfileNames([row.employee_id]),
+      this.fetchProjectCodes([row.project_id]),
+    ]);
+    return toTimesheet(
+      row,
+      names.get(row.employee_id) ?? '',
+      codes.get(row.project_id) ?? '',
+    );
+  }
+
   async listProjects(user: AuthUser, query: CursorQuery): Promise<Paginated<Project>> {
+    if (user.role === 'employee') {
+      // Least-privilege projection: employees only need project code & name for timesheet selection.
+      const admin = this.supabase.getAdminClient();
+      const { items, meta } = await paginateTable<ProjectDirectoryRow>(
+        admin,
+        'projects',
+        PROJECT_DIRECTORY_SELECT,
+        query,
+      );
+      return {
+        data: items.map((row) => ({
+          id: row.id,
+          code: row.code,
+          name: row.name,
+          clientName: '',
+          pmId: user.id,
+          pmName: '',
+          budgetHours: 0,
+          loggedHours: 0,
+          budgetUsd: 0,
+          status: row.status,
+        })),
+        meta,
+      };
+    }
+
     const client = this.supabase.createUserClient(user.accessToken);
     const { items, meta } = await paginateTable<ProjectRow>(client, 'projects', PROJECT_SELECT, query);
-    const hoursMap = await this.fetchProjectLoggedHours(items.map((p) => p.id));
+    const [hoursMap, pmNames] = await Promise.all([
+      this.fetchProjectLoggedHours(items.map((p) => p.id)),
+      this.fetchProfileNames(items.map((p) => p.pm_id)),
+    ]);
 
     return {
-      data: items.map((row) => toProject(row, hoursMap.get(row.id) ?? 0)),
+      data: items.map((row) =>
+        toProject(row, hoursMap.get(row.id) ?? 0, pmNames.get(row.pm_id) ?? ''),
+      ),
       meta,
     };
   }
@@ -150,7 +235,9 @@ export class ProjectsService {
       .single();
 
     throwIfSupabaseError(error);
-    return toProject(data as ProjectRow, 0);
+    const row = data as ProjectRow;
+    const pmNames = await this.fetchProfileNames([row.pm_id]);
+    return toProject(row, 0, pmNames.get(row.pm_id) ?? '');
   }
 
   async updateProject(
@@ -177,8 +264,12 @@ export class ProjectsService {
       .single();
 
     throwIfSupabaseError(error);
-    const hoursMap = await this.fetchProjectLoggedHours([id]);
-    return toProject(data as ProjectRow, hoursMap.get(id) ?? 0);
+    const row = data as ProjectRow;
+    const [hoursMap, pmNames] = await Promise.all([
+      this.fetchProjectLoggedHours([id]),
+      this.fetchProfileNames([row.pm_id]),
+    ]);
+    return toProject(row, hoursMap.get(id) ?? 0, pmNames.get(row.pm_id) ?? '');
   }
 
   async listTimesheets(user: AuthUser, query: CursorQuery): Promise<Paginated<Timesheet>> {
@@ -189,7 +280,16 @@ export class ProjectsService {
       TIMESHEET_SELECT,
       query,
     );
-    return { data: items.map(toTimesheet), meta };
+    const [names, codes] = await Promise.all([
+      this.fetchProfileNames(items.map((t) => t.employee_id)),
+      this.fetchProjectCodes(items.map((t) => t.project_id)),
+    ]);
+    return {
+      data: items.map((row) =>
+        toTimesheet(row, names.get(row.employee_id) ?? '', codes.get(row.project_id) ?? ''),
+      ),
+      meta,
+    };
   }
 
   async createTimesheet(user: AuthUser, input: CreateTimesheetInput): Promise<Timesheet> {
@@ -208,7 +308,7 @@ export class ProjectsService {
       .single();
 
     throwIfSupabaseError(error);
-    return toTimesheet(data as TimesheetRow);
+    return this.hydrateTimesheet(data as TimesheetRow);
   }
 
   async updateTimesheet(
@@ -237,7 +337,7 @@ export class ProjectsService {
     if (!data) {
       await throwStatusTransitionError(client, 'timesheets', 'Timesheet', id, 'draft');
     }
-    return toTimesheet(data as TimesheetRow);
+    return this.hydrateTimesheet(data as TimesheetRow);
   }
 
   async submitTimesheet(user: AuthUser, id: string): Promise<Timesheet> {
@@ -255,7 +355,7 @@ export class ProjectsService {
     if (!data) {
       await throwStatusTransitionError(client, 'timesheets', 'Timesheet', id, 'draft');
     }
-    return toTimesheet(data as TimesheetRow);
+    return this.hydrateTimesheet(data as TimesheetRow);
   }
 
   async decideTimesheet(
@@ -281,6 +381,6 @@ export class ProjectsService {
     if (!data) {
       await throwStatusTransitionError(client, 'timesheets', 'Timesheet', id, 'submitted');
     }
-    return toTimesheet(data as TimesheetRow);
+    return this.hydrateTimesheet(data as TimesheetRow);
   }
 }

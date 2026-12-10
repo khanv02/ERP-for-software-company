@@ -114,7 +114,9 @@ export class ReportsService {
     }
 
     if (kinds.includes('department_cost')) {
-      const { data, error } = await client
+      const deptClient =
+        user.role === 'finance' ? this.supabase.getAdminClient() : client;
+      const { data, error } = await deptClient
         .from('v_reports_department_cost')
         .select('period, label, amount_usd')
         .order('period', { ascending: false });
