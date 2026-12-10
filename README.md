@@ -12,7 +12,7 @@ ERP theo mô hình **Connected Modular Monolith** cho công ty phần mềm: HR,
 - **Frontend (`frontend/`):** Next.js 15 (App Router), React 19, TypeScript, CSS Modules, GSAP, i18n `VI / EN`
 - **Backend (`backend/`):** NestJS 12 (Express), TypeScript, tsx, Zod
 - **Shared (`shared/`):** `@erp/shared` — Zod schemas, types, constants, pure domain rules
-- **DB & Auth (`supabase/`):** PostgreSQL, Auth JWT, RLS, migrations *(đang lên kế hoạch ở `SPEC.md` T8–T9)*
+- **DB & Auth (`supabase/`):** PostgreSQL, Auth JWT, RLS, migrations (`0001`–`0004`) & triggers/RPCs
 - **Container (`docker/`):** Docker Compose
 
 ## Cấu trúc
@@ -37,17 +37,17 @@ frontend (:3000) ──JWT──> backend (:4000) ──service role──> supa
 
 | Module | UI | API | DB |
 | --- | --- | --- | --- |
-| Auth | form đăng nhập | — | — |
-| Dashboard | có | chưa | chưa |
-| Master Data | có | chưa | chưa |
-| Transactions | có | chưa | chưa |
-| Reports | có | chưa | chưa |
-| Admin | có | chưa | chưa |
-| HR | có | chưa | chưa |
-| Projects | có | chưa | chưa |
-| My Workspace | có | chưa | chưa |
+| Auth | có (`/login`) | `/api/v1/me` | `profiles` + RLS |
+| Dashboard | có | `/api/v1/dashboard` | `v_dashboard_summary` |
+| Master Data | có | `/departments`, `/accounts` | `departments`, `accounts` |
+| Transactions | có | `/invoices`, `/journal-entries` | `invoices`, `journal_*` |
+| Reports | có | `/api/v1/reports` | `v_reports_*`, `v_project_logged_hours` |
+| Admin | có | `/api/v1/users` | `profiles` + `auth.admin` |
+| HR | có | `/leave-requests`, `/payroll-periods` | `leave_requests`, `payroll_periods` |
+| Projects | có | `/projects`, `/timesheets` | `projects`, `timesheets` |
+| My Workspace | có | `/timesheets`, `/leave-requests` | RLS theo `auth.uid()` |
 
-UI hiện dùng state in-memory dùng chung (`ErpStoreProvider` khởi tạo từ `mock-data.ts`); backend mới có `main.ts` (`GET /health`), `supabase/migrations/` còn trống.
+UI tự dùng **Live API** khi đã cấu hình Supabase `.env` (kèm Dev Mode mock khi chưa cấu hình DB ở môi trường dev); còn bước kiểm thử end-to-end trên Supabase local & Docker (`SPEC.md` T16).
 
 ## Yêu cầu môi trường
 
@@ -65,7 +65,12 @@ pnpm dev            # FE :3000 + BE :4000
 
 Các lệnh khác: `pnpm dev:fe`, `pnpm dev:be`, `pnpm typecheck`, `pnpm build`.
 Docker: `docker compose -f docker/docker-compose.yml up --build`.
-Kết nối Supabase thật: copy `.env.example` → `.env` rồi điền URL/keys.
+Kết nối Supabase thật: copy `.env.example` → `.env` (hoặc điền `SUPABASE_SERVICE_ROLE_KEY`), tạo tài khoản Admin đầu tiên rồi chạy:
+
+```bash
+node backend/scripts/seed-admin.mjs admin@company.com StrongPass123 "ERP Admin"
+pnpm dev
+```
 
 ## Supabase local
 

@@ -19,7 +19,7 @@ Build Connected Modular Monolith ERP unifying Admin, Master Data, HR, PM, Financ
 
 ### §I.env
 - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_API_URL` ! set for `frontend/`.
-- `PORT`, `FRONTEND_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET` ! set for `backend/`.
+- `PORT`, `FRONTEND_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` ! set for `backend/`.
 - `?` `RESEND_API_KEY`, `SLACK_WEBHOOK_URL` (optional notifications post-MVP).
 
 ### §I.db (`supabase/migrations/`)
@@ -33,7 +33,7 @@ Build Connected Modular Monolith ERP unifying Admin, Master Data, HR, PM, Financ
 - `invoices`: `id, invoice_no, direction ∈ (ar|ap), project_id? → projects, offset_account_id → accounts, counterparty, issue_date, due_date, total_usd, status ∈ APPROVAL_STATUSES, journal_entry_id? → journal_entries, created_by → profiles, created_at`
 - `journal_entries`: `id, reference_no, entry_date, description, source_type ∈ (manual|invoice|payroll), source_id?, status ∈ (draft|posted|locked), created_by → profiles, created_at`
 - `journal_lines`: `id, entry_id → journal_entries (CASCADE), account_id → accounts, debit_usd, credit_usd`
-- Views: `v_reports_pnl`, `v_reports_department_cost`, `v_dashboard_summary` (read-only aggregations).
+- Views: `v_reports_pnl`, `v_reports_department_cost`, `v_dashboard_summary`, `v_project_logged_hours` (read-only aggregations).
 
 ### §I.api (`backend/` NestJS BFF `/api/v1/*`)
 - Envelope: `200/201 { data, meta?: { nextCursor: string | null, limit: number } }` | `4xx/5xx { error: { code: string, message: string, details?: unknown } }`
@@ -95,6 +95,12 @@ T13|x|Implement `transactions` NestJS module (`/invoices` + idempotent auto-post
 T14|x|Implement `dashboard` & `reports` NestJS modules (role-filtered KPIs, P&L, project hours, department cost)|V2,V8,I.api
 T15|x|Replace FE mock data across all 8 app pages with live `frontend/src/features/*/api.ts` calls to NestJS BFF|V1,V10,I.api,I.ui
 T16|.|Run `pnpm typecheck`, `pnpm build`, and verify Docker compose + end-to-end role flows manually|V1,V4,V7
+T17|x|Create `supabase/migrations/0004_security_hardening.sql` (revoke `rpc_*` from `anon`/`authenticated`, pin `search_path` on triggers) & apply to Supabase|V1,V2,V3
+T18|x|Wire live Dashboard history & Reports charts, hide mock-only widgets in Live Mode, add HR/Projects rejection reason modal|V2,I.ui
+T19|.|Provision first admin user (`backend/scripts/seed-admin.mjs`) & verify live 5-role E2E flows on Supabase Cloud|V1,V2,V3
+T20|x|Run `pnpm build` and all workspace unit tests (`shared`, `backend`, `frontend`)|V10
+T21|x|Move `current_user_role()` to `private` schema via `0005_private_role_helper.sql` & verify 0 Security Advisor warnings|V3
+T22|x|Refactor `erp-store.tsx` to React Query `useInfiniteQuery` & wire `nextCursor` Load More pagination across views|V9,I.ui
 
 ## §B Bugs
 id|date|cause|fix
