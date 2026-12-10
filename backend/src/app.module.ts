@@ -4,6 +4,7 @@ import { AllExceptionsFilter } from './common/all-exceptions.filter.js';
 import { JwtAuthGuard } from './common/jwt-auth.guard.js';
 import { RolesGuard } from './common/roles.guard.js';
 import { SupabaseModule } from './common/supabase.module.js';
+import { FxController } from './fx.controller.js';
 import { HealthController } from './health.controller.js';
 import { AdminModule } from './modules/admin/admin.module.js';
 import { HrModule } from './modules/hr/hr.module.js';
@@ -22,7 +23,7 @@ import { TransactionsModule } from './modules/transactions/transactions.module.j
     TransactionsModule,
     ReportsModule,
   ],
-  controllers: [HealthController],
+  controllers: [HealthController, FxController],
   providers: [
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
