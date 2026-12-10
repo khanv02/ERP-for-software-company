@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import {
+  Activity,
   Banknote,
   BarChart3,
   Database,
@@ -275,6 +276,16 @@ export function Sidebar() {
       </nav>
 
       <div className={styles.sidebarFooter}>
+        {isDevAuth && (
+          <Link
+            href="/dev/health"
+            className={styles.logout}
+            style={{ textDecoration: 'none', marginBottom: 6 }}
+          >
+            <Activity size={17} aria-hidden />
+            Health Check
+          </Link>
+        )}
         <button
           type="button"
           className={styles.logout}

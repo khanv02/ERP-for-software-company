@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ROLES, getDefaultRoute, type UserRole } from '@erp/shared';
 import styles from '@/features/auth/login.module.css';
@@ -78,6 +79,20 @@ export function DevPortal() {
               ? 'Thoát Dev Mode → Đăng nhập thật (/login)'
               : 'Exit Dev Mode → Live Login (/login)'}
           </button>
+
+          <Link
+            href="/dev/health"
+            className={styles.devBtn}
+            style={{
+              display: 'grid',
+              placeItems: 'center',
+              textDecoration: 'none',
+              background: 'rgba(255, 255, 255, 0.08)',
+              color: 'var(--text)',
+            }}
+          >
+            {locale === 'vi' ? 'Kiểm tra Health Check (/dev/health)' : 'Service Health Check (/dev/health)'}
+          </Link>
         </div>
       </section>
     </div>
