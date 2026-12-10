@@ -185,12 +185,14 @@ export function Sidebar() {
     );
   });
 
+  const logoHref = isDevAuth ? '/dev/health' : defaultRoute;
+
   return (
     <aside ref={sidebarRef} className={styles.sidebar}>
       <Link
-        href={defaultRoute}
+        href={logoHref}
         className={styles.brand}
-        aria-label={t.nav.homeAria}
+        aria-label={isDevAuth ? 'Dev Health Check' : t.nav.homeAria}
         onMouseEnter={handleLogoEnter}
         onMouseLeave={handleLogoLeave}
         onClick={(e) => {
@@ -198,7 +200,7 @@ export function Sidebar() {
           if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
             return;
           }
-          startNavigation(defaultRoute);
+          startNavigation(logoHref);
         }}
       >
         <svg

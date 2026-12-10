@@ -18,6 +18,12 @@ export async function middleware(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
   const isDevRoute = pathname === '/dev' || pathname.startsWith('/dev/');
   const isLoginRoute = pathname === '/login';
+  const isAuthCallback = pathname === '/auth/callback';
+  const isSetPasswordRoute = pathname === '/set-password';
+
+  if (isAuthCallback) {
+    return NextResponse.next();
+  }
 
   // Isolated Dev Sandbox route: strictly unavailable in production builds.
   if (isDevRoute) {
@@ -67,6 +73,10 @@ export async function middleware(request: NextRequest) {
 
   if (!user) {
     return isLoginRoute ? response : redirectTo(request, '/login');
+  }
+
+  if (isSetPasswordRoute) {
+    return response;
   }
 
   // Enforce RBAC on the Next.js server using authoritative profiles.role (V2).

@@ -1,0 +1,335 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.sandboxShell {
+  min-height: 100vh;
+  padding: 36px 24px;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at top right, #2b4e86 0%, var(--bg) 52%);
+}
+
+.sandboxWrap {
+  width: 100%;
+  max-width: 980px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.heroCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 24px 28px;
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+}
+
+.heroTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.devPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  background: rgba(52, 211, 153, 0.14);
+  color: #6ee7b7;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.devDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #34d399;
+  box-shadow: 0 0 8px #34d399;
+  animation: pulseDot 2s ease-in-out infinite;
+}
+
+.title {
+  margin: 8px 0 4px;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.subtitle {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.kpiGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 124px;
+  padding: 18px 20px;
+  border-radius: 16px;
+  color: #2d2c48;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.16);
+}
+
+.tileLavender {
+  background: #9896f1;
+}
+
+.tileLight {
+  background: #f0f0f4;
+  color: #2f2f3f;
+}
+
+.tilePink {
+  background: #f7a2e5;
+}
+
+.tileHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.tileValue {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.tileMeta {
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.85;
+}
+
+.mainGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+
+.card {
+  padding: 22px 24px;
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
+.cardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+.cardTitle {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.flowSvg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.flowLine {
+  stroke-dasharray: 6 6;
+  animation: dashFlow 1.6s linear infinite;
+}
+
+.gaugeWrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.gaugeSvg {
+  width: 164px;
+  height: 164px;
+}
+
+.gaugeProgress {
+  transition: stroke-dashoffset 0.75s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ecgSvg {
+  width: 100%;
+  height: 46px;
+  display: block;
+}
+
+.ecgPath {
+  stroke-dasharray: 220;
+  animation: ecgSweep 2.6s ease-in-out infinite;
+}
+
+.orbitSlow {
+  transform-origin: 48px 48px;
+  animation: orbitSpin 18s linear infinite;
+}
+
+.personaGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 14px;
+}
+
+.personaCard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+}
+
+.personaCard:hover {
+  transform: translateY(-2px);
+  border-color: rgba(103, 213, 240, 0.55);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.personaTop {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.personaAvatar {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  color: #1e2440;
+  font-size: 15px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.personaName {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.personaRole {
+  margin: 2px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.personaAction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+  color: #67d5f0;
+}
+
+.actionRow {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+@keyframes pulseDot {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.82);
+  }
+}
+
+@keyframes dashFlow {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+@keyframes ecgSweep {
+  0% {
+    stroke-dashoffset: 220;
+    opacity: 0.35;
+  }
+  50% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: -220;
+    opacity: 0.35;
+  }
+}
+
+@keyframes orbitSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .devDot,
+  .flowLine,
+  .ecgPath,
+  .orbitSlow {
+    animation: none;
+  }
+  .gaugeProgress,
+  .personaCard {
+    transition: none;
+  }
+}
+
+@media (max-width: 920px) {
+  .kpiGrid,
+  .mainGrid {
+    grid-template-columns: 1fr;
+  }
+  .heroCard {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

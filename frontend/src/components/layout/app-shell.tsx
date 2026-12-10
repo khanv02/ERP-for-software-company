@@ -2,6 +2,7 @@ import { PageTransition } from './page-transition';
 import { RouteGuard } from './route-guard';
 import { RouteLoadingOverlay, RouteLoadingProvider } from './route-loading';
 import { Sidebar } from './sidebar';
+import { SyncErrorBanner } from './sync-error-banner';
 import { Topbar } from './topbar';
 import styles from './app-shell.module.css';
 
@@ -25,6 +26,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Topbar />
           <main className={styles.content}>
             <RouteLoadingOverlay />
+            <SyncErrorBanner />
             <RouteGuard>
               <PageTransition>{children}</PageTransition>
             </RouteGuard>

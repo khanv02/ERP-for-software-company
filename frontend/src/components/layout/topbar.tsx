@@ -241,6 +241,13 @@ export function Topbar() {
       </label>
 
       <div ref={actionsRef} className={styles.actions}>
+        {isDevAuth && (
+          <Link href="/dev" className={styles.devModePill}>
+            <span className={styles.devModeDot} aria-hidden />
+            Dev mode: On
+          </Link>
+        )}
+
         <div
           className={styles.langSwitch}
           role="group"

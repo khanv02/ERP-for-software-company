@@ -34,6 +34,7 @@ export function AdminView() {
   const effectiveDepartmentId =
     departmentId || departments.find((d) => d.code === "ENG")?.id || departments[0]?.id || "";
   const [role, setRole] = useState<UserRole>("employee");
+  const [initialPassword, setInitialPassword] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -83,6 +84,7 @@ export function AdminView() {
     e.preventDefault();
     setFormError(null);
 
+    const passwordTrimmed = initialPassword.trim();
     const parsed = inviteUserSchema.safeParse({
       email,
       fullName,
@@ -90,6 +92,7 @@ export function AdminView() {
       departmentId: effectiveDepartmentId || null,
       position: null,
       contractType: "full_time",
+      ...(passwordTrimmed ? { password: passwordTrimmed } : {}),
     });
 
     if (!parsed.success) {
@@ -108,18 +111,21 @@ export function AdminView() {
 
     setSubmitting(true);
     try {
-      const ok = await createUser({
-        id: crypto.randomUUID(),
-        fullName: parsed.data.fullName,
-        email: parsed.data.email,
-        role: parsed.data.role,
-        departmentId: parsed.data.departmentId,
-        position: parsed.data.position,
-        contractType: parsed.data.contractType,
-        annualLeaveBalance: 12,
-        hourlyRateUsd: 40,
-        status: "invited",
-      });
+      const ok = await createUser(
+        {
+          id: crypto.randomUUID(),
+          fullName: parsed.data.fullName,
+          email: parsed.data.email,
+          role: parsed.data.role,
+          departmentId: parsed.data.departmentId,
+          position: parsed.data.position,
+          contractType: parsed.data.contractType,
+          annualLeaveBalance: 12,
+          hourlyRateUsd: 40,
+          status: passwordTrimmed ? "active" : "invited",
+        },
+        parsed.data.password,
+      );
       if (!ok) {
         setFormError(
           locale === "vi" ? "Không thể mời người dùng." : "Failed to invite user.",
@@ -129,6 +135,7 @@ export function AdminView() {
       setFullName("");
       setEmail("");
       setRole("employee");
+      setInitialPassword("");
       setModalOpen(false);
       setPage(1);
     } finally {
@@ -452,6 +459,23 @@ export function AdminView() {
                     </option>
                   ))}
                 </select>
+              </label>
+              <label className={`${styles.formField} ${styles.formFieldFull}`}>
+                <span className={styles.formLabel}>
+                  {locale === "vi"
+                    ? "Mật khẩu khởi tạo (bỏ trống = gửi email mời)"
+                    : "Initial Password (blank = send invite email)"}
+                </span>
+                <input
+                  type="password"
+                  className={styles.formInput}
+                  value={initialPassword}
+                  onChange={(e) => setInitialPassword(e.target.value)}
+                  placeholder={locale === "vi" ? "Tối thiểu 8 ký tự hoặc để trống" : "Min 8 chars or leave blank"}
+                  minLength={8}
+                  maxLength={72}
+                  autoComplete="new-password"
+                />
               </label>
             </div>
             {formError && (

@@ -9,15 +9,18 @@ export function RouteGuard({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { authLoading, canAccess, defaultRoute } = useRole();
 
-  const allowed = canAccess(pathname);
+  const isDevRoute =
+    process.env.NODE_ENV !== 'production' &&
+    (pathname === '/dev' || pathname.startsWith('/dev/'));
+  const allowed = isDevRoute || canAccess(pathname);
 
   useEffect(() => {
-    if (!authLoading && !allowed) {
+    if (!isDevRoute && !authLoading && !allowed) {
       router.replace(defaultRoute);
     }
-  }, [allowed, authLoading, defaultRoute, router]);
+  }, [allowed, authLoading, defaultRoute, isDevRoute, router]);
 
-  if (authLoading || !allowed) {
+  if ((!isDevRoute && authLoading) || !allowed) {
     return null;
   }
 

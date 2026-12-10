@@ -11,6 +11,12 @@ export function fetchMe() {
   return apiFetch<{ data: Profile }>('/api/v1/me');
 }
 
+export function activateMe() {
+  return apiFetch<{ data: Profile }>('/api/v1/me/activate', {
+    method: 'POST',
+  });
+}
+
 export function fetchUsers(cursor?: string, limit = 50) {
   const qs = new URLSearchParams({ limit: String(limit) });
   if (cursor) qs.set('cursor', cursor);

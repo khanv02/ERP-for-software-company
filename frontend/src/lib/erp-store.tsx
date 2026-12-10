@@ -224,7 +224,7 @@ interface ErpStoreValue {
   createDepartment: (dept: DepartmentRecord) => Promise<boolean>;
   createAccount: (account: AccountRecord) => Promise<boolean>;
   createPayrollPeriod: (period: PayrollPeriod) => Promise<boolean>;
-  createUser: (profile: Profile) => Promise<boolean>;
+  createUser: (profile: Profile, password?: string) => Promise<boolean>;
   updateUser: (id: string, input: UpdateUserInput) => Promise<boolean>;
   createProject: (project: Project) => Promise<boolean>;
   createTimesheet: (entry: Timesheet) => Promise<boolean>;
@@ -511,7 +511,7 @@ export function ErpStoreProvider({ children }: { children: ReactNode }) {
   );
 
   const createUser = useCallback(
-    async (profile: Profile): Promise<boolean> => {
+    async (profile: Profile, password?: string): Promise<boolean> => {
       if (liveMode) {
         try {
           await createUserApi({
@@ -521,6 +521,7 @@ export function ErpStoreProvider({ children }: { children: ReactNode }) {
             departmentId: profile.departmentId,
             position: profile.position,
             contractType: profile.contractType,
+            ...(password ? { password } : {}),
           });
           await invalidateResources('profiles');
           return true;
