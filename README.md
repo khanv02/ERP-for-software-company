@@ -1,66 +1,79 @@
+<div align="center">
+
+<img src="docs/banner.svg" alt="ERP for Software Companies" width="100%" />
+
 # ERP for Software Companies
 
-Hệ thống **ERP nội bộ cho công ty phần mềm** xây dựng theo kiến trúc **Connected Modular Monolith**, thống nhất **Admin, Master Data, HR, Project Management, Finance & Reports** trên một nguồn dữ liệu duy nhất (**Supabase PostgreSQL**).
+**ERP nội bộ cho công ty phần mềm — một nguồn dữ liệu duy nhất cho Admin, Nhân sự, Dự án và Tài chính.**
 
-Dữ liệu được nhập một lần và liên thông xuyên suốt:
-**Admin & Master Data → My Workspace / Projects / HR → Payroll Lock & Transactions → Reports & Dashboard**.
+<p>
+  <img src="https://img.shields.io/badge/version-0.1.0-blue" alt="Version" />
+  <img src="https://img.shields.io/badge/status-MVP-yellow" alt="Status" />
+  <img src="https://img.shields.io/badge/Next.js-15-000000?logo=nextdotjs" alt="Next.js" />
+  <img src="https://img.shields.io/badge/NestJS-12-e0234e?logo=nestjs" alt="NestJS" />
+  <img src="https://img.shields.io/badge/TypeScript-5.8-3178c6?logo=typescript" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/PostgreSQL-Supabase-3ecf8e?logo=supabase" alt="Supabase" />
+</p>
 
-![ERP for Software Companies Banner](docs/banner.svg)
+<p>
+  <a href="#tính-năng-nổi-bật">Tính năng</a> •
+  <a href="#kiến-trúc-hệ-thống">Kiến trúc</a> •
+  <a href="#phân-quyền">Phân quyền</a> •
+  <a href="#cài-đặt-nhanh">Cài đặt</a> •
+  <a href="#cấu-trúc-dự-án">Cấu trúc</a> •
+  <a href="#roadmap">Roadmap</a>
+</p>
 
----
-
-## Mục lục
-
-1. [Tính năng chính & Bảo đảm nghiệp vụ](#tính-năng-chính--bảo-đảm-nghiệp-vụ)
-2. [Tech Stack & Kiến trúc hệ thống](#tech-stack--kiến-trúc-hệ-thống)
-3. [Cấu trúc thư mục](#cấu-trúc-thư-mục)
-4. [Phân quyền 5 vai trò (RBAC Matrix)](#phân-quyền-5-vai-trò-rbac-matrix)
-5. [Danh sách REST API (`/api/v1/*`)](#danh-sách-rest-api-apiv1)
-6. [Cơ sở dữ liệu & Migrations](#cơ-sở-dữ-liệu--migrations)
-7. [Cài đặt & Chạy dự án](#cài-đặt--chạy-dự-án)
-8. [Các đường dẫn Frontend](#các-đường-dẫn-frontend)
-9. [Credit](#credit)
-
----
-
-## Tính năng chính & Bảo đảm nghiệp vụ
-
-- **Bảo mật 3 lớp (Defense-in-depth):**
-  - **Next.js Server Middleware:** Kiểm tra phiên Supabase Auth và đối chiếu `profiles.role` ngay trên server trước khi trả trang; người dùng truy cập route ngoài quyền bị redirect về trang mặc định.
-  - **NestJS BFF Guards:** Xác thực Bearer JWT (`JwtAuthGuard`), kiểm tra quyền theo controller/method (`RolesGuard`), và lọc trường dữ liệu nhạy cảm theo vai trò (PM không thấy `hourlyRateUsd` / `annualLeaveBalance`, Employee không thấy `budgetUsd` / `clientName`).
-  - **PostgreSQL RLS & Least Privilege:** Toàn bộ 11 bảng bật Row-Level Security (`private.current_user_role()`), thu hồi quyền truy cập schema `public` khỏi `anon`, và cô lập dự án của PM theo `pm_id = auth.uid()`.
-- **Hạch toán & Nghiệp vụ chuẩn:**
-  - **Sổ cái kép (Double-entry Ledger):** Trigger `DEFERRABLE` ở PostgreSQL bảo đảm mọi bút toán luôn cân bằng `SUM(debit_usd) = SUM(credit_usd)` và tối thiểu 2 dòng. Duyệt hóa đơn AR/AP tự động sinh bút toán và cập nhật số dư tài khoản đúng một lần (idempotent).
-  - **Chốt kỳ lương nguyên tử (Payroll Period Lock):** Một RPC duy nhất khóa đồng thời kỳ lương, timesheet (`week_start + 2 ngày` thuộc kỳ) và đơn nghỉ phép (`start_date` thuộc kỳ). Bản ghi ở trạng thái `locked` bị chặn `UPDATE`/`DELETE` ở cả NestJS lẫn trigger DB.
-  - **Nghỉ phép & Timesheet:** Tự động tính số ngày công Mon–Fri từ khoảng ngày (cho phép `0.5` ngày nếu cùng 1 ngày làm việc), trừ phép năm nguyên tử khi duyệt, và cộng giờ đã duyệt/khóa vào dự án qua view `v_project_logged_hours`.
-- **Tiền tệ & Đa ngôn ngữ:**
-  - DB lưu duy nhất **`USD` (`NUMERIC(18, 2)`)**.
-  - Frontend hỗ trợ chuyển đổi hiển thị **`USD / VND / EUR`** đồng bộ toàn app từ `GET /api/v1/fx-rates` (lấy tỷ giá realtime từ **Coinbase**, fallback **FXRatesAPI**, cache 15 phút) và đa ngôn ngữ **`VI / EN`**.
-- **Onboarding nhân viên 2 chế độ:**
-  - Mặc định gửi email mời Supabase (`/auth/callback` → `/set-password` → `POST /api/v1/me/activate` chuyển `invited → active`).
-  - Hoặc Admin nhập sẵn mật khẩu khởi tạo (tối thiểu 8 ký tự) tại `/admin` để tạo nhanh tài khoản `active` ngay lập tức.
-- **Tách biệt Đăng nhập thật, Dev Mode & Health Check:**
-  - `/login` chia cổng theo 5 vai trò, đối chiếu lại `profiles.role` trên server (lệch vai trò tự động đăng xuất và báo lỗi).
-  - Dev Mode nằm tách riêng tại `/dev-mode` (chỉ hoạt động khi chạy `pnpm dev`, trả `404` ở bản production).
-  - Trang chẩn đoán hệ thống độc lập tại `/health`.
+</div>
 
 ---
 
-## Tech Stack & Kiến trúc hệ thống
+<div align="center">
+  <img src="docs/screenshots/dashboard.jpeg" alt="Dashboard" width="100%" />
+</div>
 
-- **Monorepo:** Node.js `>=20.0.0`, `pnpm@10.32.1` (workspaces via Corepack)
-- **Frontend (`frontend/`):** Next.js `^15.2.0` (App Router), React `^19.0.0`, TypeScript `strict: true`, TanStack React Query (`useInfiniteQuery` cursor pagination), `@supabase/ssr`, GSAP, Lucide Icons, CSS Modules
-- **Backend (`backend/`):** NestJS `^12.6.3` (`@nestjs/platform-express`), TypeScript `strict: true`, `tsx`, `@supabase/supabase-js`, Zod validation pipes & global exception filter
-- **Shared (`shared/`):** `@erp/shared` — single-source Zod schemas, DTO types, constants (`ROLES`, `ROLE_ROUTES`), và pure domain rules (`hr-rules.ts`)
-- **Database & Auth (`supabase/`):** Supabase PostgreSQL + Auth + RLS + Triggers + Atomic `SECURITY DEFINER` RPCs (`0001`–`0008`)
-- **Container (`docker/`):** `docker-compose.yml` + `frontend.Dockerfile` + `backend.Dockerfile`
+## Giới thiệu
+
+Dữ liệu được nhập **một lần** và liên thông xuyên suốt:
+
+**Admin & Master Data → My Workspace / Projects / HR → Payroll Lock & Transactions → Reports & Dashboard**
+
+Thay vì vá nhiều công cụ rời rạc, dự án gộp 4 miền nghiệp vụ vào một **Connected Modular Monolith** trên Supabase PostgreSQL, nơi giờ công, đơn nghỉ phép, bút toán kế toán và báo cáo cùng đọc trên một sổ dữ liệu.
+
+> [!TIP]
+> Chưa có Supabase? Chạy `pnpm dev` rồi mở `/dev-mode` để xem toàn bộ UI với dữ liệu mẫu, không cần cấu hình Auth.
+
+## Tính năng nổi bật
+
+- **Bảo mật 3 lớp (defense-in-depth):**
+  - Next.js Server Middleware kiểm tra phiên Supabase Auth và đối chiếu `profiles.role` trước khi trả trang.
+  - NestJS BFF Guards xác thực Bearer JWT (`JwtAuthGuard`), kiểm tra quyền theo route (`RolesGuard`) và lọc trường nhạy cảm theo vai trò.
+  - PostgreSQL RLS + least privilege: toàn bộ 11 bảng bật Row-Level Security, `anon` bị thu hồi quyền trên schema `public`, PM chỉ thấy dự án của mình.
+- **Sổ cái kép (double-entry):** trigger `DEFERRABLE` bảo đảm mọi bút toán cân bằng và có tối thiểu 2 dòng; duyệt hóa đơn AR/AP tự sinh bút toán đúng một lần (idempotent).
+- **Chốt kỳ lương nguyên tử:** một RPC khóa đồng thời kỳ lương, timesheet và đơn nghỉ phép trong một transaction; bản ghi `locked` bị chặn `UPDATE`/`DELETE` ở cả NestJS lẫn trigger DB.
+- **Quy tắc nhân sự thật:** tự tính ngày công Mon–Fri (cho phép `0.5` ngày), trừ phép năm nguyên tử khi duyệt, cộng giờ đã duyệt vào dự án qua view.
+- **Tiền tệ & đa ngôn ngữ:** DB chỉ lưu `USD`; frontend đổi hiển thị `USD / VND / EUR` từ tỷ giá realtime (Coinbase, fallback FXRatesAPI, cache 15 phút) và `VI / EN`.
+- **Onboarding 2 chế độ:** gửi email mời Supabase, hoặc Admin tạo tài khoản `active` ngay bằng mật khẩu khởi tạo.
+- **Tách biệt môi trường:** `/login` cho đăng nhập thật, `/dev-mode` cho UI sandbox (tự `404` ở production), `/health` cho chẩn đoán hệ thống.
+
+## Công nghệ sử dụng
+
+| Thành phần | Công nghệ | Ghi chú |
+| :--- | :--- | :--- |
+| **Frontend** | Next.js 15 (App Router), React 19, TypeScript | React Query `useInfiniteQuery`, GSAP, CSS Modules |
+| **Backend** | NestJS 12, TypeScript | BFF `/api/v1/*`, Zod validation pipe, global exception filter |
+| **Database & Auth** | Supabase PostgreSQL | RLS, triggers, views, atomic `SECURITY DEFINER` RPCs |
+| **Shared** | `@erp/shared` | Zod schemas + DTO + pure domain rules dùng chung 2 phía |
+| **Tooling** | pnpm 10.32.1, Node.js ≥ 20, Docker | Monorepo workspaces, Corepack |
+
+## Kiến trúc hệ thống
 
 ```text
 Browser / Next.js (:3000)
    │  SSR Middleware RBAC + React Query
    │  Authorization: Bearer <Supabase JWT>
    ▼
-NestJS BFF API (:4000 /api/v1/*) ──► Coinbase / FXRatesAPI (GET /api/v1/fx-rates)
+NestJS BFF API (:4000 /api/v1/*) ──► Coinbase / FXRatesAPI
    │  JwtAuthGuard + RolesGuard + ZodValidationPipe
    │  User-scoped JWT (RLS) & Service Role (Admin/Atomic RPCs)
    ▼
@@ -69,134 +82,120 @@ Supabase Cloud PostgreSQL (11 tables · RLS · Triggers · Views)
 Shared Contracts: frontend ──► @erp/shared ◄── backend
 ```
 
----
+Frontend không giữ business logic hay secret key. Mọi thao tác nghiệp vụ đi qua Backend API; `SUPABASE_SERVICE_ROLE_KEY` chỉ tồn tại trong `backend/` cho provisioning và RPC nguyên tử.
 
-## Cấu trúc thư mục
+## Phân quyền
 
-```text
-erp/
-├── backend/
-│   ├── scripts/
-│   │   └── seed-admin.mjs          # CLI tạo tài khoản Admin đầu tiên (Auth + profiles)
-│   ├── src/
-│   │   ├── main.ts                 # Bootstrap NestJS, /api/v1 prefix, CORS, Security Headers
-│   │   ├── app.module.ts           # Root module + global JwtAuthGuard, RolesGuard, Filter
-│   │   ├── health.controller.ts    # Public GET / và GET /health
-│   │   ├── fx.controller.ts        # Public GET /api/v1/fx-rates (cache 15 phút)
-│   │   ├── common/                 # Guards, decorators, cursor pagination, Supabase client
-│   │   └── modules/                # admin/, master-data/, projects/, hr/, transactions/, reports/
-│   └── test/                       # Node native unit tests
-├── frontend/
-│   ├── next.config.ts              # Đọc NEXT_PUBLIC_* từ .env gốc, Security Headers
-│   ├── src/
-│   │   ├── middleware.ts           # Server-side RBAC, chặn /dev-mode ở production
-│   │   ├── app/                    # login/, auth/callback/, set-password/, health/, dev-mode/, (app)/*
-│   │   ├── components/             # layout/ (AppShell, Sidebar, Topbar, SyncErrorBanner) & ui/
-│   │   ├── features/               # admin/, auth/, dashboard/, dev/, hr/, master-data/, my-workspace/, projects/, reports/, transactions/
-│   │   └── lib/                    # api-client, supabase, role-context, erp-store, currency-context, company-settings, i18n
-│   └── test/                       # Utility unit tests (currency, paginate, csv)
-├── shared/
-│   ├── src/                        # constants.ts, contracts/*, domain/hr-rules.ts
-│   └── test/                       # Contract & business rule unit tests
-├── supabase/
-│   ├── migrations/                 # 0001 → 0008 SQL migrations
-│   ├── seed.sql                    # Dữ liệu mẫu khởi đầu (departments, accounts, payroll_periods)
-│   └── config.toml                 # Cấu hình Supabase
-├── docker/                         # docker-compose.yml & Dockerfiles
-├── docs/                           # Thiết kế tham chiếu & dashboard.jpeg
-├── .env.example                    # Mẫu biến môi trường ở thư mục gốc
-└── SPEC.md                         # Đặc tả kỹ thuật, invariants (§V) & danh sách task (§T)
-```
-
----
-
-## Phân quyền 5 vai trò (RBAC Matrix)
-
-| Vai trò | Trang truy cập | Phạm vi dữ liệu & Quyền hạn chính |
+| Vai trò | Trang truy cập | Phạm vi dữ liệu & quyền hạn chính |
 |---|---|---|
-| **`admin`** | Tất cả 8 màn hình | Quản trị user, vai trò, cấu hình công ty (`company_settings`), phòng ban, tài khoản, dự án, nhân sự, tài chính, báo cáo. |
-| **`hr`** | `/dashboard`, `/master-data`, `/hr`, `/reports`, `/my-workspace` | Đọc/tạo phòng ban, duyệt/từ chối đơn nghỉ phép, tạo & chốt kỳ lương, xem chi phí phòng ban & giờ dự án. |
-| **`finance`** | `/dashboard`, `/master-data`, `/transactions`, `/reports`, `/my-workspace` | Quản lý hệ thống tài khoản, tạo/duyệt hóa đơn AR/AP, ghi bút toán kép, xem báo cáo P&L và chi phí phòng ban (không xem bảng lương cá nhân). |
-| **`pm`** | `/dashboard`, `/projects`, `/reports`, `/my-workspace` | Tạo/cập nhật **dự án của mình (`pm_id = auth.uid()`)**, duyệt/từ chối timesheet thuộc dự án mình quản lý (chỉ xem danh bạ tên/email nhân viên, ẩn lương giờ). |
-| **`employee`** | `/my-workspace` | Tạo & gửi timesheet, đơn nghỉ phép của chính mình; xem số dư phép năm và trạng thái chốt kỳ (chỉ xem mã/tên dự án, ẩn ngân sách hợp đồng). |
+| **`admin`** | Tất cả 8 màn hình | Quản trị user, vai trò, cấu hình công ty, phòng ban, tài khoản, dự án, nhân sự, tài chính, báo cáo. |
+| **`hr`** | `/dashboard`, `/master-data`, `/hr`, `/reports`, `/my-workspace` | Quản lý phòng ban, duyệt/từ chối nghỉ phép, tạo & chốt kỳ lương, xem chi phí phòng ban. |
+| **`finance`** | `/dashboard`, `/master-data`, `/transactions`, `/reports`, `/my-workspace` | Hệ thống tài khoản, hóa đơn AR/AP, bút toán kép, báo cáo P&L (không xem lương cá nhân). |
+| **`pm`** | `/dashboard`, `/projects`, `/reports`, `/my-workspace` | Tạo/cập nhật dự án của mình, duyệt timesheet thuộc dự án mình quản lý (ẩn lương giờ). |
+| **`employee`** | `/my-workspace` | Timesheet và đơn nghỉ phép của chính mình, số dư phép năm, trạng thái chốt kỳ (ẩn ngân sách dự án). |
 
----
+## API
 
-## Danh sách REST API (`/api/v1/*`)
+Tất cả endpoint list dùng keyset cursor pagination `?cursor=<iso_uuid>&limit=<1..100>`, trả về `{ data, meta: { nextCursor, limit } }`. Lỗi trả `{ error: { code, message, details? } }`.
 
-Tất cả endpoint list đều hỗ trợ keyset cursor pagination `?cursor=<iso_uuid>&limit=<1..100>` trả về `{ data, meta: { nextCursor, limit } }`.
+<details>
+<summary><b>Xem danh sách endpoint đầy đủ</b></summary>
 
-| Resource / Nhóm | Endpoints | Quyền |
+| Nhóm | Endpoints | Quyền |
 |---|---|---|
 | **System & FX** | `GET /health` · `GET /api/v1/fx-rates` | Public |
 | **Session & Onboarding** | `GET /api/v1/me` · `POST /api/v1/me/activate` | Authenticated |
-| **Users** | `GET /api/v1/users` · `POST /api/v1/users` · `PATCH /api/v1/users/:id` | Read: `admin \| hr \| pm` *(PM ẩn lương)* · Write: `admin` |
-| **Company Settings** | `GET /api/v1/company-settings` · `PUT /api/v1/company-settings` | Read: All · Put: `admin` |
-| **Departments & Accounts** | `GET\|POST /api/v1/departments` · `PATCH /api/v1/departments/:id`<br>`GET\|POST /api/v1/accounts` · `PATCH /api/v1/accounts/:id` | Departments write: `admin \| hr`<br>Accounts write: `admin \| finance` |
-| **Projects** | `GET\|POST /api/v1/projects` · `PATCH /api/v1/projects/:id` | Write: `admin \| pm` *(PM theo `pm_id`)* · Read: All *(Employee ẩn budget)* |
-| **Timesheets** | `GET\|POST /api/v1/timesheets` · `PATCH /api/v1/timesheets/:id`<br>`POST /api/v1/timesheets/:id/{submit\|approve\|reject}` | Draft/Submit: Owner<br>Approve/Reject: Assigned `pm \| admin` |
-| **Leave Requests** | `GET\|POST /api/v1/leave-requests` · `PATCH /api/v1/leave-requests/:id`<br>`POST /api/v1/leave-requests/:id/{submit\|approve\|reject}` | Draft/Submit: Owner<br>Approve/Reject: `hr \| admin` |
-| **Payroll Periods** | `GET\|POST /api/v1/payroll-periods` · `POST /api/v1/payroll-periods/:id/lock` | Read: All · Create/Lock: `hr \| admin` |
-| **Invoices & Journals** | `GET\|POST /api/v1/invoices` · `PATCH /api/v1/invoices/:id` · `POST /api/v1/invoices/:id/approve`<br>`GET\|POST /api/v1/journal-entries` | `finance \| admin` |
-| **Dashboard & Reports** | `GET /api/v1/dashboard` · `GET /api/v1/reports?kind=...` | `admin \| finance \| hr \| pm` *(lọc theo role)* |
+| **Users** | `GET` · `POST` · `PATCH /api/v1/users/:id` | Read: `admin \| hr \| pm` · Write: `admin` |
+| **Company Settings** | `GET` · `PUT /api/v1/company-settings` | Read: All · Write: `admin` |
+| **Departments** | `GET` · `POST` · `PATCH /api/v1/departments/:id` | Write: `admin \| hr` |
+| **Accounts** | `GET` · `POST` · `PATCH /api/v1/accounts/:id` | Write: `admin \| finance` |
+| **Projects** | `GET` · `POST` · `PATCH /api/v1/projects/:id` | Write: `admin \| pm` (theo `pm_id`) |
+| **Timesheets** | `GET` · `POST` · `PATCH` · `POST /:id/{submit\|approve\|reject}` | Owner ghi draft · `pm \| admin` duyệt |
+| **Leave Requests** | `GET` · `POST` · `PATCH` · `POST /:id/{submit\|approve\|reject}` | Owner ghi draft · `hr \| admin` duyệt |
+| **Payroll Periods** | `GET` · `POST` · `POST /:id/lock` | `hr \| admin` |
+| **Invoices & Journals** | `GET` · `POST` · `PATCH` · `POST /:id/approve` · `GET/POST /journal-entries` | `finance \| admin` |
+| **Dashboard & Reports** | `GET /api/v1/dashboard` · `GET /api/v1/reports?kind=...` | Lọc theo role |
 
----
+</details>
 
-## Cơ sở dữ liệu & Migrations
+## Database & Migrations
 
-Thư mục [supabase/migrations/](supabase/migrations/) gồm 8 migration tăng dần (không chỉnh sửa migration đã apply):
+8 migration tăng dần trong [`supabase/migrations/`](supabase/migrations/). Quy ước: **không sửa file đã apply**, luôn thêm migration mới.
+
+<details>
+<summary><b>Xem chi tiết 0001 → 0008</b></summary>
 
 | File | Nội dung chính |
 |---|---|
-| `0001_core_schema.sql` | Tạo 10 bảng lõi, khóa ngoại, kiểm tra `USD`, chỉ mục `(created_at DESC, id DESC)`, và views (`v_reports_pnl`, `v_reports_department_cost`, `v_dashboard_summary`). |
-| `0002_rls_and_lock_triggers.sql` | Bật RLS, trigger chống sửa/xóa bản ghi `locked`, kiểm tra bút toán kép `DEFERRABLE`, và 4 RPC nguyên tử (`rpc_lock_payroll_period`, `rpc_approve_leave_request`, `rpc_approve_invoice`, `rpc_create_journal_entry`). |
-| `0003_immutability_and_project_hours.sql` | Bất biến hóa đơn đã duyệt & bút toán đã `posted`, bổ sung cột `rejection_reason`, và view `v_project_logged_hours`. |
-| `0004_security_hardening.sql` | Thu hồi quyền `EXECUTE` trên `rpc_*` khỏi `anon`/`authenticated`; cố định `search_path = public` cho các trigger function. |
-| `0005_private_role_helper.sql` | Di chuyển `current_user_role()` sang schema `private` để làm sạch Supabase Security Advisor. |
-| `0006_company_settings.sql` | Bảng singleton `company_settings` và chính sách RLS. |
-| `0007_security_least_privilege.sql` | Thu hồi toàn bộ quyền `anon` trên schema `public`; giới hạn RLS `profiles_select` (`admin \| hr \| owner`) và `projects_select`. |
-| `0008_pm_project_isolation.sql` | Cô lập `projects_select` cho `pm` chỉ xem các dự án có `pm_id = auth.uid()`. |
+| `0001_core_schema.sql` | 10 bảng lõi, khóa ngoại, check `USD`, index cursor, views báo cáo. |
+| `0002_rls_and_lock_triggers.sql` | RLS toàn bộ bảng, trigger bất biến `locked`, kiểm tra bút toán kép, 4 RPC nguyên tử. |
+| `0003_immutability_and_project_hours.sql` | Bất biến hóa đơn/bút toán đã duyệt, `rejection_reason`, view `v_project_logged_hours`. |
+| `0004_security_hardening.sql` | Thu hồi `EXECUTE` trên `rpc_*`, cố định `search_path` cho trigger. |
+| `0005_private_role_helper.sql` | Chuyển `current_user_role()` sang schema `private`. |
+| `0006_company_settings.sql` | Bảng singleton `company_settings` + RLS. |
+| `0007_security_least_privilege.sql` | Thu hồi quyền `anon`, siết `profiles_select` và `projects_select`. |
+| `0008_pm_project_isolation.sql` | PM chỉ đọc dự án có `pm_id = auth.uid()`. |
 
----
+</details>
 
-## Cài đặt & Chạy dự án
+## Cài đặt nhanh
 
-### 1. Yêu cầu môi trường
-- **Node.js** `>= 20.0.0` (đã test trên `v24.13.0`)
-- **pnpm** `10.32.1` (bật sẵn qua `corepack enable`)
-- Một project **Supabase Cloud** (đã chạy các migration `0001`–`0008` và `seed.sql`), hoặc Docker / Supabase CLI nếu muốn chạy local.
+### 1. Yêu cầu hệ thống
 
-### 2. Cấu hình biến môi trường (`.env`)
-Copy `.env.example` thành `.env` tại thư mục gốc (`erp/.env`) và điền đủ khóa Supabase của bạn:
+- **Node.js** `>= 20` (đã test trên `v24`)
+- **pnpm** `10.32.1` — bật bằng `corepack enable`
+- Một project **Supabase Cloud** đã chạy migration `0001`–`0008` và `seed.sql` (hoặc Docker / Supabase CLI nếu chạy local)
 
-```bash
-cp .env.example .env
-```
-
-> **Lưu ý bảo mật:** Bạn chỉ cần duy nhất 1 file `.env` ở gốc. `backend/` đọc file này lúc khởi động, còn `frontend/next.config.ts` chỉ trích xuất các biến bắt đầu bằng `NEXT_PUBLIC_*` — `SUPABASE_SERVICE_ROLE_KEY` không bao giờ đi vào frontend.
-
-### 3. Cài dependencies & Tạo tài khoản Admin đầu tiên
+### 2. Khởi chạy cục bộ
 
 ```bash
+# Clone repository
+git clone https://github.com/khanv02/ERP-for-software-company.git
+cd ERP-for-software-company
+
+# Cài dependencies
 corepack enable
 pnpm install
 
-# Tạo user Admin đầu tiên trên Supabase Auth + public.profiles
+# Cấu hình biến môi trường
+cp .env.example .env
+```
+
+<details>
+<summary><b>Xem danh sách biến môi trường (.env)</b></summary>
+
+| Biến | Mô tả | Ví dụ |
+| :--- | :--- | :--- |
+| `NEXT_PUBLIC_SUPABASE_URL` | URL project Supabase | `https://xxx.supabase.co` |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Anon key (frontend) | `eyJhbGci...` |
+| `SUPABASE_SERVICE_ROLE_KEY` | Service role key (**chỉ backend**) | `eyJhbGci...` |
+| `NEXT_PUBLIC_API_URL` | Địa chỉ NestJS BFF | `http://localhost:4000` |
+| `PORT` | Cổng backend | `4000` |
+| `FRONTEND_URL` | URL frontend cho redirect invite | `http://localhost:3000` |
+| `RESEND_API_KEY`, `SLACK_WEBHOOK_URL` | Tích hợp tuỳ chọn (chưa dùng ở MVP) | — |
+
+</details>
+
+> **Bảo mật:** chỉ cần một file `.env` ở thư mục gốc. `frontend/next.config.ts` chỉ đọc các biến `NEXT_PUBLIC_*`, nên `SUPABASE_SERVICE_ROLE_KEY` không bao giờ đi vào bundle frontend.
+
+### 3. Tạo tài khoản Admin đầu tiên
+
+```bash
 node backend/scripts/seed-admin.mjs admin@company.com MatKhauManh123! "ERP Admin"
 ```
 
-### 4. Chạy ứng dụng & Kiểm tra
+### 4. Chạy ứng dụng
 
 ```bash
-pnpm dev            # Chạy song song Frontend (:3000) và Backend (:4000)
-pnpm dev:fe         # Chỉ chạy Frontend (:3000)
-pnpm dev:be         # Chỉ chạy Backend (:4000)
+pnpm dev          # Frontend (:3000) + Backend (:4000)
+pnpm dev:fe       # Chỉ frontend
+pnpm dev:be       # Chỉ backend
 
-pnpm typecheck      # Kiểm tra TypeScript toàn repo (shared, backend, frontend)
-pnpm build          # Build production cả 3 workspace
+pnpm typecheck    # TypeScript toàn repo
+pnpm build        # Build production cả 3 workspace
 ```
 
-Chạy unit test theo từng workspace:
+Unit test theo workspace:
 
 ```bash
 pnpm --filter @erp/shared test
@@ -204,25 +203,63 @@ pnpm --filter backend test
 pnpm --filter frontend test
 ```
 
-Chạy bằng Docker Compose:
+Chạy bằng Docker:
 
 ```bash
 docker compose -f docker/docker-compose.yml up --build
 ```
 
----
+## Cấu trúc dự án
 
-## Các đường dẫn Frontend
+```text
+erp/
+├── backend/
+│   ├── scripts/seed-admin.mjs      # CLI tạo Admin đầu tiên (Auth + profiles)
+│   ├── src/
+│   │   ├── main.ts                 # Bootstrap, /api/v1 prefix, CORS, security headers
+│   │   ├── common/                 # Guards, cursor pagination, Supabase client, errors
+│   │   └── modules/                # admin, master-data, projects, hr, transactions, reports
+│   └── test/                       # Node native unit tests
+├── frontend/
+│   ├── next.config.ts              # Đọc NEXT_PUBLIC_* từ .env gốc
+│   ├── src/
+│   │   ├── middleware.ts           # Server-side RBAC, chặn /dev-mode ở production
+│   │   ├── app/                    # login, auth/callback, set-password, health, dev-mode, (app)
+│   │   ├── components/             # layout (AppShell, Sidebar, Topbar) & ui
+│   │   ├── features/               # admin, auth, dashboard, dev, hr, master-data,
+│   │   │                           # my-workspace, projects, reports, transactions
+│   │   └── lib/                    # api-client, supabase, role-context, erp-store, i18n
+│   └── test/
+├── shared/
+│   ├── src/                        # constants, contracts/*, domain/hr-rules
+│   └── test/
+├── supabase/
+│   ├── migrations/                 # 0001 → 0008
+│   ├── seed.sql                    # Dữ liệu mẫu (departments, accounts, payroll_periods)
+│   └── config.toml
+├── docker/                         # docker-compose.yml & Dockerfiles
+├── docs/                           # banner.svg, screenshots/
+└── SPEC.md                         # Đặc tả, invariants (§V) & task list (§T)
+```
 
-- **Live Mode (`http://localhost:3000`):**
-  - Xác thực & kích hoạt: `/login`, `/auth/callback`, `/set-password`
-  - Ứng dụng chính: `/dashboard`, `/admin`, `/master-data`, `/hr`, `/projects`, `/transactions`, `/reports`, `/my-workspace`
-- **Chẩn đoán độc lập (hoạt động ở cả production & dev):**
-  - `/health` — Kiểm tra sống kết nối `NestJS /health`, `/api/v1/fx-rates`, và cấu hình Supabase host
-- **Dev Sandbox (chỉ bật khi chạy `pnpm dev`, trả `404` ở bản production):**
-  - `/dev-mode` — Chọn nhanh 1 trong 5 vai trò giả lập trên bộ nhớ để thử nghiệm UI tách biệt hoàn toàn khỏi Live Auth
+## Đường dẫn Frontend
 
----
+| Đường dẫn | Mô tả |
+|---|---|
+| `/login`, `/auth/callback`, `/set-password` | Đăng nhập và kích hoạt tài khoản |
+| `/dashboard`, `/admin`, `/master-data`, `/hr` | Ứng dụng chính |
+| `/projects`, `/transactions`, `/reports`, `/my-workspace` | Ứng dụng chính |
+| `/health` | Chẩn đoán backend, FX rates, cấu hình Supabase (cả production) |
+| `/dev-mode` | UI sandbox với dữ liệu mẫu — chỉ chạy khi `pnpm dev`, `404` ở production |
+
+## Roadmap
+
+- [x] Contracts, migrations, RLS và trigger bất biến
+- [x] NestJS BFF + 5 vai trò RBAC
+- [x] Live API cho 8 màn hình (React Query, cursor pagination)
+- [x] Chốt kỳ lương, sổ cái kép, tỷ giá realtime
+- [ ] Docker compose + E2E 5 vai trò trên Supabase Cloud
+- [ ] CI/CD (GitHub Actions)
 
 ## Credit
 
@@ -230,3 +267,7 @@ Giao diện tham khảo từ Figma Community — [CC BY 4.0](https://creativecom
 
 - [Md. Masum Rana](https://www.figma.com/files/team/1601184709555114414/resources/community/@4844378c_c043_4?fuid=1601184707742325082)
 - [Haviz Enggar](https://www.figma.com/files/team/1601184709555114414/resources/community/@arshaviz)
+
+## Giấy phép
+
+Mã nguồn nội bộ (`private`), chưa phát hành dưới giấy phép mã nguồn mở.
