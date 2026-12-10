@@ -51,3 +51,26 @@ export const apiErrorSchema = z.object({
   }),
 });
 export type ApiError = z.infer<typeof apiErrorSchema>;
+
+/** Display currencies & live FX snapshot (V8: DB stays USD). */
+export const CURRENCY_CODES = ['USD', 'VND', 'EUR'] as const;
+export type CurrencyCode = (typeof CURRENCY_CODES)[number];
+
+export const fxRatesSchema = z.object({
+  base: z.literal('USD'),
+  rates: z.object({
+    USD: z.literal(1),
+    VND: z.number().positive(),
+    EUR: z.number().positive(),
+  }),
+  updatedAt: z.string(),
+  source: z.string(),
+});
+export type FxRates = z.infer<typeof fxRatesSchema>;
+
+export const DEFAULT_FX_RATES: FxRates = {
+  base: 'USD',
+  rates: { USD: 1, VND: 25987.37, EUR: 0.9213 },
+  updatedAt: '2026-12-10T13:00:00.000Z',
+  source: 'fallback',
+};
