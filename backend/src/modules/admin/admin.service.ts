@@ -128,15 +128,23 @@ export class AdminService {
 
   async inviteUser(input: InviteUserInput): Promise<Profile> {
     const admin = this.supabase.getAdminClient();
-    const { data: authData, error: authError } = await admin.auth.admin.inviteUserByEmail(
-      input.email,
-      {
-        data: { full_name: input.fullName, role: input.role },
-      },
-    );
+    const hasPassword = Boolean(input.password);
+    const redirectTo = `${process.env.FRONTEND_URL ?? 'http://localhost:3000'}/auth/callback`;
 
-    if (authError || !authData.user) {
-      const msg = authError?.message ?? 'Failed to invite user';
+    const authResult = input.password
+      ? await admin.auth.admin.createUser({
+          email: input.email,
+          password: input.password,
+          email_confirm: true,
+          user_metadata: { full_name: input.fullName, role: input.role },
+        })
+      : await admin.auth.admin.inviteUserByEmail(input.email, {
+          data: { full_name: input.fullName, role: input.role },
+          redirectTo,
+        });
+
+    if (authResult.error || !authResult.data.user) {
+      const msg = authResult.error?.message ?? 'Failed to invite user';
       const isDuplicate = msg.toLowerCase().includes('already');
       throw new AppException(
         isDuplicate ? HttpStatus.CONFLICT : HttpStatus.BAD_REQUEST,
@@ -148,25 +156,37 @@ export class AdminService {
     const { data: profile, error: insertError } = await admin
       .from('profiles')
       .insert({
-        id: authData.user.id,
+        id: authResult.data.user.id,
         email: input.email,
         full_name: input.fullName,
         role: input.role,
         department_id: input.departmentId,
         position: input.position,
         contract_type: input.contractType,
-        status: 'invited',
+        status: hasPassword ? 'active' : 'invited',
       })
       .select(PROFILE_COLUMNS)
       .single();
 
     if (insertError) {
       // Compensate so failed profile insert does not leave an orphan auth.users row
-      await admin.auth.admin.deleteUser(authData.user.id);
+      await admin.auth.admin.deleteUser(authResult.data.user.id);
       throwIfSupabaseError(insertError);
     }
 
     return toProfile(profile as ProfileRow);
+  }
+
+  async activateMe(user: AuthUser): Promise<Profile> {
+    const admin = this.supabase.getAdminClient();
+    const { error } = await admin
+      .from('profiles')
+      .update({ status: 'active' })
+      .eq('id', user.id)
+      .eq('status', 'invited');
+
+    throwIfSupabaseError(error);
+    return this.getMe(user);
   }
 
   async updateUser(user: AuthUser, id: string, input: UpdateUserInput): Promise<Profile> {

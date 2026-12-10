@@ -35,6 +35,12 @@ export class MeController {
   async getMe(@CurrentUser() user: AuthUser) {
     return { data: await this.adminService.getMe(user) };
   }
+
+  @Post('activate')
+  @HttpCode(HttpStatus.OK)
+  async activate(@CurrentUser() user: AuthUser) {
+    return { data: await this.adminService.activateMe(user) };
+  }
 }
 
 @Controller('users')
