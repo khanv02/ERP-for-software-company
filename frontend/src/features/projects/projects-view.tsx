@@ -11,7 +11,7 @@ import { Modal } from '@/components/ui/modal';
 import { Pagination } from '@/components/ui/pagination';
 import { approvalStatusTone } from '@/components/ui/status-badge';
 import styles from '@/components/ui/data-page.module.css';
-import { formatCurrencyAmount } from '@/lib/currency';
+import { useCurrency } from '@/lib/currency-context';
 import { useErpStore } from '@/lib/erp-store';
 import { useLanguage } from '@/lib/i18n';
 import { paginate } from '@/lib/paginate';
@@ -29,6 +29,7 @@ const projectTone: Record<Project['status'], string> = {
 
 export function ProjectsView() {
   const { locale, t } = useLanguage();
+  const { formatMoney } = useCurrency();
   const { role, profile } = useRole();
   const {
     profiles,
@@ -285,7 +286,7 @@ export function ProjectsView() {
                         {project.loggedHours} / {project.budgetHours} h
                       </td>
                       <td className={`${styles.alignRight} ${styles.tabular}`}>
-                        {formatCurrencyAmount(project.budgetUsd, 'USD', true, locale)}
+                        {formatMoney(project.budgetUsd, true)}
                       </td>
                       <td>
                         <span className={`${styles.badge} ${projectTone[project.status]}`}>

@@ -4,7 +4,8 @@ import { useMemo, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import type { ReportRow } from '@erp/shared';
-import { formatCurrencyAmount } from '@/lib/currency';
+import { formatCompactAxisTick } from '@/lib/currency';
+import { useCurrency } from '@/lib/currency-context';
 import { useLanguage } from '@/lib/i18n';
 import styles from './reports-charts.module.css';
 
@@ -44,7 +45,8 @@ interface ReportsChartsProps {
 }
 
 export function ReportsCharts({ rows = [], isLive = false }: ReportsChartsProps) {
-  const { locale, t } = useLanguage();
+  const { t } = useLanguage();
+  const { currency, rates, formatMoney } = useCurrency();
   const rootRef = useRef<HTMLDivElement>(null);
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
@@ -165,7 +167,7 @@ export function ReportsCharts({ rows = [], isLive = false }: ReportsChartsProps)
                 <g key={tick}>
                   <line x1={38} y1={y} x2={446} y2={y} className={styles.gridLine} />
                   <text x={32} y={y + 4} textAnchor="end" className={styles.axisText}>
-                    {tick === 0 ? '0' : `${tick / 1000}k`}
+                    {formatCompactAxisTick(tick, currency, rates)}
                   </text>
                 </g>
               );
@@ -209,29 +211,33 @@ export function ReportsCharts({ rows = [], isLive = false }: ReportsChartsProps)
                   >
                     {item.month}
                   </text>
-                  {isHovered && (
-                    <g>
-                      <rect
-                        x={Math.min(342, Math.max(40, groupX - 32))}
-                        y={4}
-                        width={112}
-                        height={22}
-                        rx={6}
-                        fill="#2d2c48"
-                      />
-                      <text
-                        x={Math.min(342, Math.max(40, groupX - 32)) + 56}
-                        y={18}
-                        textAnchor="middle"
-                        fill="#fff"
-                        fontSize="10"
-                        fontWeight="600"
-                      >
-                        {formatCurrencyAmount(item.revenue, 'USD', true, locale)} /{' '}
-                        {formatCurrencyAmount(item.cost, 'USD', true, locale)}
-                      </text>
-                    </g>
-                  )}
+                  {isHovered && (() => {
+                    const tooltipText = `${formatMoney(item.revenue, true)} / ${formatMoney(item.cost, true)}`;
+                    const tooltipW = Math.max(112, tooltipText.length * 6.2 + 16);
+                    const tooltipX = Math.min(446 - tooltipW, Math.max(40, groupX + 18 - tooltipW / 2));
+                    return (
+                      <g>
+                        <rect
+                          x={tooltipX}
+                          y={4}
+                          width={tooltipW}
+                          height={22}
+                          rx={6}
+                          fill="#2d2c48"
+                        />
+                        <text
+                          x={tooltipX + tooltipW / 2}
+                          y={18}
+                          textAnchor="middle"
+                          fill="#fff"
+                          fontSize="10"
+                          fontWeight="600"
+                        >
+                          {tooltipText}
+                        </text>
+                      </g>
+                    );
+                  })()}
                 </g>
               );
             })}

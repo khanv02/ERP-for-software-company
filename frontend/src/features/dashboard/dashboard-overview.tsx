@@ -1,11 +1,11 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import { fetchDashboard } from '@/features/reports/api';
-import { formatCurrencyAmount, type CurrencyCode } from '@/lib/currency';
+import { useCurrency } from '@/lib/currency-context';
 import { useErpStore } from '@/lib/erp-store';
 import { useLanguage } from '@/lib/i18n';
 import { useRole } from '@/lib/role-context';
@@ -28,10 +28,10 @@ export function DashboardOverview() {
   const { locale, t } = useLanguage();
   const { role, isDevAuth } = useRole();
   const { accounts, journalEntries } = useErpStore();
-  const [currency, setCurrency] = useState<CurrencyCode>('USD');
+  const { currency, setCurrency, formatMoney } = useCurrency();
   const walletRef = useRef<HTMLDivElement>(null);
   const sharesRef = useRef<HTMLUListElement>(null);
-  const prevCurrencyRef = useRef<CurrencyCode>(currency);
+  const prevCurrencyRef = useRef(currency);
 
   const { data: liveDashboard } = useQuery({
     queryKey: ['dashboard', role],
@@ -137,7 +137,7 @@ export function DashboardOverview() {
               <p
                 className={`wallet-amount ${styles.tileAmount} ${currency === 'VND' ? styles.tileAmountCompact : ''}`}
               >
-                {formatCurrencyAmount(item.amountUsd, currency, true, locale)}
+                {formatMoney(item.amountUsd, true)}
               </p>
             </article>
           ))}
@@ -168,7 +168,7 @@ export function DashboardOverview() {
                     <td>{t.dashboard.categories[tx.category]}</td>
                     <td className={styles.tabular}>{dateFormat.format(new Date(tx.date))}</td>
                     <td className={`${styles.alignRight} ${styles.amount} ${styles.tabular}`}>
-                      {formatCurrencyAmount(tx.totalUsd, currency, false, locale)}
+                      {formatMoney(tx.totalUsd, false)}
                     </td>
                   </tr>
                 ))
@@ -187,7 +187,7 @@ export function DashboardOverview() {
                     <td>{t.transactionsPage.statuses[entry.status]}</td>
                     <td className={styles.tabular}>{dateFormat.format(new Date(entry.date))}</td>
                     <td className={`${styles.alignRight} ${styles.amount} ${styles.tabular}`}>
-                      {formatCurrencyAmount(entry.amount, currency, false, locale)}
+                      {formatMoney(entry.amount, false)}
                     </td>
                   </tr>
                 ))
@@ -201,7 +201,7 @@ export function DashboardOverview() {
 
       {isDevAuth && (
         <div className={styles.bottomRow}>
-          <DistributionChart currency={currency} />
+          <DistributionChart />
           <ul ref={sharesRef} className={styles.shares}>
             {categoryShares.map((share) => (
               <li key={share.category} className={styles.share} data-animate>

@@ -4,12 +4,17 @@ import { formatCurrencyAmount } from '../src/lib/currency.ts';
 import { escapeCsvCell } from '../src/lib/csv.ts';
 import { paginate } from '../src/lib/paginate.ts';
 
-test('formatCurrencyAmount formats USD, EUR, and zero-decimal VND', () => {
+test('formatCurrencyAmount formats USD, EUR, zero-decimal VND, and live FX rates', () => {
   assert.equal(formatCurrencyAmount(1250.5, 'USD'), '$1,250.50');
-  assert.equal(formatCurrencyAmount(1250.5, 'USD', true), '$1,251');
-  assert.equal(formatCurrencyAmount(100, 'EUR'), '€92.00');
-  assert.equal(formatCurrencyAmount(10, 'VND'), '254,000 ₫');
-  assert.equal(formatCurrencyAmount(-50, 'USD'), '$-50.00');
+  assert.equal(formatCurrencyAmount(1250.5, 'USD', true), '$1,250.50');
+  assert.equal(formatCurrencyAmount(1250, 'USD', true), '$1,250');
+  assert.equal(formatCurrencyAmount(100, 'EUR'), '€92.13');
+  assert.equal(formatCurrencyAmount(10, 'VND'), '259,874 ₫');
+  assert.equal(formatCurrencyAmount(-50, 'USD'), '-$50.00');
+  assert.equal(
+    formatCurrencyAmount(1, 'VND', false, 'vi', { USD: 1, VND: 25989.5, EUR: 0.92 }),
+    '25.990 ₫',
+  );
 });
 
 test('paginate clamps out-of-range pages and guards invalid pageSize', () => {

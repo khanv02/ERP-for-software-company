@@ -3,7 +3,8 @@
 import { useRef } from 'react';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
-import { formatCurrencyAmount, type CurrencyCode } from '@/lib/currency';
+import { formatCompactAxisTick } from '@/lib/currency';
+import { useCurrency } from '@/lib/currency-context';
 import { useLanguage } from '@/lib/i18n';
 import { weeklyDistribution } from './mock-data';
 import styles from './dashboard.module.css';
@@ -38,8 +39,9 @@ function smoothPath(points: Point[]) {
   }, '');
 }
 
-export function DistributionChart({ currency }: { currency: CurrencyCode }) {
-  const { locale, t } = useLanguage();
+export function DistributionChart() {
+  const { t } = useLanguage();
+  const { currency, rates, formatMoney } = useCurrency();
   const chartRef = useRef<HTMLElement>(null);
   const { values, highlightIndex } = weeklyDistribution;
   const labels = t.dashboard.shortDays;
@@ -79,7 +81,7 @@ export function DistributionChart({ currency }: { currency: CurrencyCode }) {
   const line = smoothPath(points);
   const area = `${line} L${points[points.length - 1].x},${baseY} L${points[0].x},${baseY} Z`;
   const hl = points[highlightIndex];
-  const tooltipText = formatCurrencyAmount(values[highlightIndex], currency, true, locale);
+  const tooltipText = formatMoney(values[highlightIndex], true);
   const tooltipWidth = Math.max(44, tooltipText.length * 6.5 + 14);
 
   return (
@@ -112,7 +114,7 @@ export function DistributionChart({ currency }: { currency: CurrencyCode }) {
             className={styles.chartAxis}
             textAnchor="end"
           >
-            {tick}
+            {formatCompactAxisTick(tick, currency, rates)}
           </text>
         ))}
         {labels.map((label, i) => (

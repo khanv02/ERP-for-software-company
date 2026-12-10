@@ -7,7 +7,7 @@ import type { UserRole } from '@erp/shared';
 import { Pagination } from '@/components/ui/pagination';
 import styles from '@/components/ui/data-page.module.css';
 import { downloadCsv } from '@/lib/csv';
-import { formatCurrencyAmount } from '@/lib/currency';
+import { useCurrency } from '@/lib/currency-context';
 import { useErpStore } from '@/lib/erp-store';
 import { useLanguage } from '@/lib/i18n';
 import { paginate } from '@/lib/paginate';
@@ -39,6 +39,7 @@ const PAGE_SIZE = 5;
 
 export function ReportsView() {
   const { locale, t } = useLanguage();
+  const { formatMoney } = useCurrency();
   const { role, isDevAuth } = useRole();
   const { accounts } = useErpStore();
   const [page, setPage] = useState(1);
@@ -106,19 +107,19 @@ export function ReportsView() {
           <article className={`${styles.kpiCard} ${styles.kpiLavender}`}>
             <p className={styles.kpiLabel}>{t.reportsPage.revenue}</p>
             <p className={styles.kpiValue}>
-              {formatCurrencyAmount(financeKpi.revenue, 'USD', true, locale)}
+              {formatMoney(financeKpi.revenue, true)}
             </p>
           </article>
           <article className={`${styles.kpiCard} ${styles.kpiLight}`}>
             <p className={styles.kpiLabel}>{t.reportsPage.operatingCost}</p>
             <p className={styles.kpiValue}>
-              {formatCurrencyAmount(financeKpi.operatingCost, 'USD', true, locale)}
+              {formatMoney(financeKpi.operatingCost, true)}
             </p>
           </article>
           <article className={`${styles.kpiCard} ${styles.kpiPink}`}>
             <p className={styles.kpiLabel}>{t.reportsPage.netProfit}</p>
             <p className={styles.kpiValue}>
-              {formatCurrencyAmount(financeKpi.netProfit, 'USD', true, locale)}
+              {formatMoney(financeKpi.netProfit, true)}
             </p>
           </article>
         </div>
@@ -185,7 +186,7 @@ export function ReportsView() {
                     <td className={`${styles.alignRight} ${styles.tabular}`}>
                       {r.unit === 'hours'
                         ? `${r.totalUsd} h`
-                        : formatCurrencyAmount(r.totalUsd, 'USD', true, locale)}
+                        : formatMoney(r.totalUsd, true)}
                     </td>
                     <td>
                       <span

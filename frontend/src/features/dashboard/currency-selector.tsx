@@ -1,7 +1,8 @@
 'use client';
 
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { currencies, type CurrencyCode } from '@/lib/currency';
+import { currencies, formatCurrencyAmount, type CurrencyCode } from '@/lib/currency';
+import { useCurrency } from '@/lib/currency-context';
 import { useLanguage } from '@/lib/i18n';
 import styles from './dashboard.module.css';
 
@@ -69,12 +70,17 @@ interface CurrencySelectorProps {
 }
 
 export function CurrencySelector({ value, onChange }: CurrencySelectorProps) {
-  const { t } = useLanguage();
+  const { locale, t } = useLanguage();
+  const { rates, updatedAt, source } = useCurrency();
   const activeIndex = currencies.findIndex((c) => c.code === value);
   const shift = (delta: number) => {
     const nextIndex = (activeIndex + delta + currencies.length) % currencies.length;
     onChange(currencies[nextIndex].code);
   };
+  const rateText =
+    value !== 'USD'
+      ? `1 USD = ${formatCurrencyAmount(1, value, false, locale, rates)} · ${source} (${updatedAt.slice(0, 10)})`
+      : null;
 
   return (
     <section
@@ -83,7 +89,7 @@ export function CurrencySelector({ value, onChange }: CurrencySelectorProps) {
     >
       <h2 id="currency-title" className={styles.currencyTitle}>
         {t.dashboard.selectCurrency}
-        {value !== 'USD' && (
+        {rateText && (
           <span
             style={{
               display: 'block',
@@ -93,7 +99,7 @@ export function CurrencySelector({ value, onChange }: CurrencySelectorProps) {
               marginTop: 2,
             }}
           >
-            {t.dashboard.referenceRateNote}
+            {rateText}
           </span>
         )}
       </h2>

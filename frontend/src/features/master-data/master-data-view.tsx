@@ -11,7 +11,7 @@ import {
 import { Modal } from '@/components/ui/modal';
 import { Pagination } from '@/components/ui/pagination';
 import styles from '@/components/ui/data-page.module.css';
-import { formatCurrencyAmount } from '@/lib/currency';
+import { useCurrency } from '@/lib/currency-context';
 import { useErpStore } from '@/lib/erp-store';
 import { useLanguage } from '@/lib/i18n';
 import { paginate } from '@/lib/paginate';
@@ -22,6 +22,7 @@ const PAGE_SIZE = 5;
 
 export function MasterDataView() {
   const { locale, t } = useLanguage();
+  const { formatMoney } = useCurrency();
   const { role } = useRole();
   const { accounts, departments, hasMore, loadingMore, loadMore, addAccount, addDepartment } =
     useErpStore();
@@ -220,7 +221,7 @@ export function MasterDataView() {
                     <td>{locale === 'vi' ? item.nameVi : item.nameEn}</td>
                     <td>{locale === 'vi' ? item.catVi : item.catEn}</td>
                     <td className={`${styles.alignRight} ${styles.tabular}`}>
-                      {formatCurrencyAmount(item.balanceUsd, 'USD', true, locale)}
+                      {formatMoney(item.balanceUsd, true)}
                     </td>
                     <td>
                       <span className={`${styles.badge} ${styles.badgeGreen}`}>

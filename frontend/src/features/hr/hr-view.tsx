@@ -11,7 +11,7 @@ import { Modal } from '@/components/ui/modal';
 import { Pagination } from '@/components/ui/pagination';
 import { approvalStatusTone } from '@/components/ui/status-badge';
 import styles from '@/components/ui/data-page.module.css';
-import { formatCurrencyAmount } from '@/lib/currency';
+import { useCurrency } from '@/lib/currency-context';
 import { useErpStore } from '@/lib/erp-store';
 import { useLanguage } from '@/lib/i18n';
 import { paginate } from '@/lib/paginate';
@@ -23,6 +23,7 @@ const PAGE_SIZE = 5;
 
 export function HrView() {
   const { locale, t } = useLanguage();
+  const { formatMoney } = useCurrency();
   const { profile } = useRole();
   const {
     profiles,
@@ -365,7 +366,7 @@ export function HrView() {
                         {p.annualLeaveBalance}
                       </td>
                       <td className={`${styles.alignRight} ${styles.tabular}`}>
-                        {formatCurrencyAmount(p.hourlyRateUsd, 'USD', true, locale)}
+                        {formatMoney(p.hourlyRateUsd, true)}
                       </td>
                     </tr>
                   ))

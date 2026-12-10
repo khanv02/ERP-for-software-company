@@ -18,7 +18,7 @@ import { Pagination } from '@/components/ui/pagination';
 import dataStyles from '@/components/ui/data-page.module.css';
 import { useCompanySettings } from '@/lib/company-settings';
 import { downloadCsv } from '@/lib/csv';
-import { formatCurrencyAmount } from '@/lib/currency';
+import { useCurrency } from '@/lib/currency-context';
 import { useErpStore } from '@/lib/erp-store';
 import { useLanguage } from '@/lib/i18n';
 import { paginate } from '@/lib/paginate';
@@ -35,6 +35,7 @@ type ModalKind = 'journal' | 'invoice' | null;
 
 export function TransactionsView() {
   const { locale, t } = useLanguage();
+  const { formatMoney } = useCurrency();
   const { isDevAuth } = useRole();
   const { settings } = useCompanySettings();
   const {
@@ -265,7 +266,7 @@ export function TransactionsView() {
                         <td className={styles.refCode}>{entry.referenceNo}</td>
                         <td>{desc}</td>
                         <td className={`${styles.alignRight} ${styles.tabular}`}>
-                          {formatCurrencyAmount(entry.amount, 'USD', false, locale)}
+                          {formatMoney(entry.amount, false)}
                         </td>
                         <td>
                           <span className={`${styles.badge} ${styles[`badge_${entry.status}`]}`}>
@@ -317,10 +318,10 @@ export function TransactionsView() {
                                         {locale === 'vi' ? line.accountVi : line.accountEn}
                                       </td>
                                       <td className={`${styles.alignRight} ${styles.tabular}`}>
-                                        {formatCurrencyAmount(line.debit, 'USD', false, locale)}
+                                        {formatMoney(line.debit, false)}
                                       </td>
                                       <td className={`${styles.alignRight} ${styles.tabular}`}>
-                                        {formatCurrencyAmount(line.credit, 'USD', false, locale)}
+                                        {formatMoney(line.credit, false)}
                                       </td>
                                     </tr>
                                   ))}
@@ -398,7 +399,7 @@ export function TransactionsView() {
                       {dateFormat.format(new Date(inv.date))}
                     </td>
                     <td className={`${styles.alignRight} ${styles.amount} ${styles.tabular}`}>
-                      {formatCurrencyAmount(inv.totalUsd, 'USD', false, locale)}
+                      {formatMoney(inv.totalUsd, false)}
                     </td>
                     <td className={styles.alignRight}>
                       {inv.status === 'submitted' ? (
@@ -469,21 +470,21 @@ export function TransactionsView() {
               <div className={styles.metrics}>
                 <div className={styles.metric}>
                   <p className={`${styles.metricValue} ${styles.metricBlue} ${styles.tabular}`}>
-                    {formatCurrencyAmount(corporateCard.balanceUsd, 'USD', true, locale)}
+                    {formatMoney(corporateCard.balanceUsd, true)}
                   </p>
                   <p className={styles.metricLabel}>{t.transactionsPage.currentBalance}</p>
                 </div>
 
                 <div className={styles.metric}>
                   <p className={`${styles.metricValue} ${styles.metricGreen} ${styles.tabular}`}>
-                    {formatCurrencyAmount(corporateCard.incomeUsd, 'USD', true, locale)}
+                    {formatMoney(corporateCard.incomeUsd, true)}
                   </p>
                   <p className={styles.metricLabel}>{t.transactionsPage.income}</p>
                 </div>
 
                 <div className={styles.metric}>
                   <p className={`${styles.metricValue} ${styles.metricRed} ${styles.tabular}`}>
-                    {formatCurrencyAmount(corporateCard.expensesUsd, 'USD', true, locale)}
+                    {formatMoney(corporateCard.expensesUsd, true)}
                   </p>
                   <p className={styles.metricLabel}>{t.transactionsPage.outcome}</p>
                 </div>
@@ -517,8 +518,8 @@ export function TransactionsView() {
               <div className={styles.limitMeta}>
                 <span>{t.transactionsPage.monthlyLimit}</span>
                 <span className={styles.tabular}>
-                  {formatCurrencyAmount(corporateCard.monthlyUsedUsd, 'USD', true, locale)} /{' '}
-                  {formatCurrencyAmount(corporateCard.monthlyLimitUsd, 'USD', true, locale)}
+                  {formatMoney(corporateCard.monthlyUsedUsd, true)} /{' '}
+                  {formatMoney(corporateCard.monthlyLimitUsd, true)}
                 </span>
               </div>
             </div>
