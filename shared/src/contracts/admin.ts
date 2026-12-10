@@ -10,6 +10,7 @@ export const inviteUserSchema = z.object({
   departmentId: idSchema.nullable(),
   position: z.string().trim().min(1).nullable(),
   contractType: z.enum(CONTRACT_TYPES).default('full_time'),
+  password: z.string().min(8).max(72).optional(),
 });
 export type InviteUserInput = z.infer<typeof inviteUserSchema>;
 
