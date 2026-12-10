@@ -12,7 +12,7 @@ node_modules/
 .next/
 dist/
 out/
-build/
+/build/
 *.tsbuildinfo
 
 # Logs & OS
