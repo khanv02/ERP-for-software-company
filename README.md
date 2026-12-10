@@ -5,7 +5,7 @@ Hệ thống **ERP nội bộ cho công ty phần mềm** xây dựng theo kiế
 Dữ liệu được nhập một lần và liên thông xuyên suốt:
 **Admin & Master Data → My Workspace / Projects / HR → Payroll Lock & Transactions → Reports & Dashboard**.
 
-![Dashboard](docs/screenshots/dashboard.jpeg)
+![ERP for Software Companies Banner](docs/banner.svg)
 
 ---
 
