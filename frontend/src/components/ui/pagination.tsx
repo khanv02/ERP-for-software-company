@@ -8,6 +8,9 @@ interface PaginationProps {
   page: number;
   totalPages: number;
   onChange: (page: number) => void;
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  onLoadMore?: () => void;
 }
 
 function getVisiblePages(current: number, total: number): (number | 'ellipsis')[] {
@@ -23,49 +26,77 @@ function getVisiblePages(current: number, total: number): (number | 'ellipsis')[
   return [1, 'ellipsis', current, 'ellipsis', total];
 }
 
-export function Pagination({ page, totalPages, onChange }: PaginationProps) {
-  const { t } = useLanguage();
+export function Pagination({
+  page,
+  totalPages,
+  onChange,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
+}: PaginationProps) {
+  const { locale, t } = useLanguage();
   const items = getVisiblePages(page, totalPages);
 
   return (
     <nav className={styles.pagination} aria-label="Pagination">
-      <button
-        type="button"
-        className={styles.arrow}
-        onClick={() => onChange(Math.max(1, page - 1))}
-        disabled={page <= 1}
-        aria-label={t.common.prevPage}
-      >
-        <ChevronLeft size={16} />
-      </button>
-
-      {items.map((item, idx) =>
-        item === 'ellipsis' ? (
-          <span key={`e-${idx}`} className={styles.ellipsis}>
-            ...
-          </span>
-        ) : (
+      {totalPages > 1 && (
+        <>
           <button
-            key={item}
             type="button"
-            className={`${styles.pageBtn} ${item === page ? styles.pageBtnActive : ''}`}
-            onClick={() => onChange(item)}
-            aria-current={item === page ? 'page' : undefined}
+            className={styles.arrow}
+            onClick={() => onChange(Math.max(1, page - 1))}
+            disabled={page <= 1}
+            aria-label={t.common.prevPage}
           >
-            {item}
+            <ChevronLeft size={16} />
           </button>
-        ),
+
+          {items.map((item, idx) =>
+            item === 'ellipsis' ? (
+              <span key={`e-${idx}`} className={styles.ellipsis}>
+                ...
+              </span>
+            ) : (
+              <button
+                key={item}
+                type="button"
+                className={`${styles.pageBtn} ${item === page ? styles.pageBtnActive : ''}`}
+                onClick={() => onChange(item)}
+                aria-current={item === page ? 'page' : undefined}
+              >
+                {item}
+              </button>
+            ),
+          )}
+
+          <button
+            type="button"
+            className={styles.arrow}
+            onClick={() => onChange(Math.min(totalPages, page + 1))}
+            disabled={page >= totalPages}
+            aria-label={t.common.nextPage}
+          >
+            <ChevronRight size={16} />
+          </button>
+        </>
       )}
 
-      <button
-        type="button"
-        className={styles.arrow}
-        onClick={() => onChange(Math.min(totalPages, page + 1))}
-        disabled={page >= totalPages}
-        aria-label={t.common.nextPage}
-      >
-        <ChevronRight size={16} />
-      </button>
+      {hasMore && onLoadMore && (
+        <button
+          type="button"
+          className={styles.loadMoreBtn}
+          onClick={onLoadMore}
+          disabled={loadingMore}
+        >
+          {loadingMore
+            ? locale === 'vi'
+              ? 'Đang tải...'
+              : 'Loading...'
+            : locale === 'vi'
+              ? 'Tải thêm'
+              : 'Load more'}
+        </button>
+      )}
     </nav>
   );
 }

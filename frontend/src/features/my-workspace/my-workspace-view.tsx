@@ -18,11 +18,12 @@ const PAGE_SIZE = 5;
 
 export function MyWorkspaceView() {
   const { t } = useLanguage();
-  const { profile } = useRole();
+  const { profile, me } = useRole();
   const [tab, setTab] = useState<WorkspaceTab>('timesheets');
   const [page, setPage] = useState(1);
   const [modal, setModal] = useState<ModalKind>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submittingId, setSubmittingId] = useState<string | null>(null);
 
   const {
     profiles,
@@ -30,11 +31,15 @@ export function MyWorkspaceView() {
     timesheets: allTimesheets,
     leaveRequests: allLeaves,
     payrollPeriods,
+    hasMore,
+    loadingMore,
+    loadMore,
     addTimesheet,
     addLeaveRequest,
     submitTimesheet,
     submitLeaveRequest,
   } = useErpStore();
+  const activeResource = tab === 'timesheets' ? 'timesheets' : 'leaveRequests';
 
   const timesheets = allTimesheets.filter((ts) => ts.employeeId === profile.profileId);
   const leaves = allLeaves.filter((l) => l.employeeId === profile.profileId);
@@ -54,7 +59,7 @@ export function MyWorkspaceView() {
         <article className={`${styles.kpiCard} ${styles.kpiLavender}`}>
           <p className={styles.kpiLabel}>{t.myWorkspacePage.remainingLeave}</p>
           <p className={styles.kpiValue}>
-            {myProfile?.annualLeaveBalance ?? 0} {t.myWorkspacePage.daysUnit}
+            {myProfile?.annualLeaveBalance ?? me?.annualLeaveBalance ?? 0} {t.myWorkspacePage.daysUnit}
           </p>
         </article>
         <article className={`${styles.kpiCard} ${styles.kpiLight}`}>
@@ -161,19 +166,30 @@ export function MyWorkspaceView() {
                         <span className={`${styles.badge} ${approvalStatusTone[ts.status]}`}>
                           {t.approvalStatuses[ts.status]}
                         </span>
+                        {ts.status === 'rejected' && ts.rejectionReason && (
+                          <div style={{ fontSize: 12, color: '#dc2626', marginTop: 4, maxWidth: 240 }}>
+                            {ts.rejectionReason}
+                          </div>
+                        )}
                       </td>
                       <td className={styles.alignRight}>
                         {ts.status === 'draft' ? (
                           <button
                             type="button"
+                            disabled={submittingId === ts.id}
                             className={`${styles.actionBtn} ${styles.approveBtn}`}
-                            onClick={() => {
-                              const result = submitTimesheet(ts.id);
-                              if (!result.ok && result.code === 'PERIOD_LOCKED') {
-                                setSubmitError(t.myWorkspacePage.lockedPeriodError);
-                                return;
+                            onClick={async () => {
+                              setSubmittingId(ts.id);
+                              try {
+                                const result = await submitTimesheet(ts.id);
+                                if (!result.ok && result.code === 'PERIOD_LOCKED') {
+                                  setSubmitError(t.myWorkspacePage.lockedPeriodError);
+                                  return;
+                                }
+                                setSubmitError(null);
+                              } finally {
+                                setSubmittingId(null);
                               }
-                              setSubmitError(null);
                             }}
                           >
                             {t.myWorkspacePage.submit}
@@ -223,19 +239,30 @@ export function MyWorkspaceView() {
                         <span className={`${styles.badge} ${approvalStatusTone[leave.status]}`}>
                           {t.approvalStatuses[leave.status]}
                         </span>
+                        {leave.status === 'rejected' && leave.rejectionReason && (
+                          <div style={{ fontSize: 12, color: '#dc2626', marginTop: 4, maxWidth: 240 }}>
+                            {leave.rejectionReason}
+                          </div>
+                        )}
                       </td>
                       <td className={styles.alignRight}>
                         {leave.status === 'draft' ? (
                           <button
                             type="button"
+                            disabled={submittingId === leave.id}
                             className={`${styles.actionBtn} ${styles.approveBtn}`}
-                            onClick={() => {
-                              const result = submitLeaveRequest(leave.id);
-                              if (!result.ok && result.code === 'PERIOD_LOCKED') {
-                                setSubmitError(t.myWorkspacePage.lockedPeriodError);
-                                return;
+                            onClick={async () => {
+                              setSubmittingId(leave.id);
+                              try {
+                                const result = await submitLeaveRequest(leave.id);
+                                if (!result.ok && result.code === 'PERIOD_LOCKED') {
+                                  setSubmitError(t.myWorkspacePage.lockedPeriodError);
+                                  return;
+                                }
+                                setSubmitError(null);
+                              } finally {
+                                setSubmittingId(null);
                               }
-                              setSubmitError(null);
                             }}
                           >
                             {t.myWorkspacePage.submit}
@@ -252,11 +279,14 @@ export function MyWorkspaceView() {
           )}
         </div>
 
-        {activeSlice.totalPages > 1 && (
+        {(activeSlice.totalPages > 1 || hasMore[activeResource]) && (
           <Pagination
             page={activeSlice.page}
             totalPages={activeSlice.totalPages}
             onChange={setPage}
+            hasMore={hasMore[activeResource]}
+            loadingMore={loadingMore[activeResource]}
+            onLoadMore={() => void loadMore(activeResource)}
           />
         )}
       </section>
@@ -268,9 +298,10 @@ export function MyWorkspaceView() {
           projects={projects}
           lockedPeriods={lockedPeriods}
           onClose={() => setModal(null)}
-          onCreated={(entry) => {
-            addTimesheet(entry);
-            setPage(1);
+          onCreated={async (entry) => {
+            const ok = await addTimesheet(entry);
+            if (ok) setPage(1);
+            return ok;
           }}
         />
       )}
@@ -281,9 +312,10 @@ export function MyWorkspaceView() {
           employeeName={profile.name}
           lockedPeriods={lockedPeriods}
           onClose={() => setModal(null)}
-          onCreated={(entry) => {
-            addLeaveRequest(entry);
-            setPage(1);
+          onCreated={async (entry) => {
+            const ok = await addLeaveRequest(entry);
+            if (ok) setPage(1);
+            return ok;
           }}
         />
       )}

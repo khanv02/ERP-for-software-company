@@ -27,7 +27,7 @@ const toneClass = {
 export function DashboardOverview() {
   const { locale, t } = useLanguage();
   const { role, isDevAuth } = useRole();
-  const { accounts } = useErpStore();
+  const { accounts, journalEntries } = useErpStore();
   const [currency, setCurrency] = useState<CurrencyCode>('USD');
   const walletRef = useRef<HTMLDivElement>(null);
   const sharesRef = useRef<HTMLUListElement>(null);
@@ -161,16 +161,37 @@ export function DashboardOverview() {
               </tr>
             </thead>
             <tbody>
-              {transactions.map((tx) => (
-                <tr key={tx.id}>
-                  <td className={styles.recipient}>{tx.recipient}</td>
-                  <td>{t.dashboard.categories[tx.category]}</td>
-                  <td className={styles.tabular}>{dateFormat.format(new Date(tx.date))}</td>
-                  <td className={`${styles.alignRight} ${styles.amount} ${styles.tabular}`}>
-                    {formatCurrencyAmount(tx.totalUsd, currency, false, locale)}
+              {isDevAuth ? (
+                transactions.map((tx) => (
+                  <tr key={tx.id}>
+                    <td className={styles.recipient}>{tx.recipient}</td>
+                    <td>{t.dashboard.categories[tx.category]}</td>
+                    <td className={styles.tabular}>{dateFormat.format(new Date(tx.date))}</td>
+                    <td className={`${styles.alignRight} ${styles.amount} ${styles.tabular}`}>
+                      {formatCurrencyAmount(tx.totalUsd, currency, false, locale)}
+                    </td>
+                  </tr>
+                ))
+              ) : journalEntries.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className={styles.tabular} style={{ textAlign: 'center', opacity: 0.7 }}>
+                    {t.common.noResults}
                   </td>
                 </tr>
-              ))}
+              ) : (
+                journalEntries.slice(0, 5).map((entry) => (
+                  <tr key={entry.id}>
+                    <td className={styles.recipient}>
+                      {entry.referenceNo} · {locale === 'vi' ? entry.descriptionVi : entry.descriptionEn}
+                    </td>
+                    <td>{t.transactionsPage.statuses[entry.status]}</td>
+                    <td className={styles.tabular}>{dateFormat.format(new Date(entry.date))}</td>
+                    <td className={`${styles.alignRight} ${styles.amount} ${styles.tabular}`}>
+                      {formatCurrencyAmount(entry.amount, currency, false, locale)}
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
@@ -178,34 +199,36 @@ export function DashboardOverview() {
 
       <DateRangeCalendar />
 
-      <div className={styles.bottomRow}>
-        <DistributionChart currency={currency} />
-        <ul ref={sharesRef} className={styles.shares}>
-          {categoryShares.map((share) => (
-            <li key={share.category} className={styles.share} data-animate>
-              <span
-                className={styles.shareSwatch}
-                style={{ background: share.color }}
-                aria-hidden
-              />
-              <div>
-                <div className={styles.shareTrack}>
-                  <div
-                    className={`share-bar-fill ${styles.shareFill}`}
-                    style={{ width: `${share.percent}%` }}
-                  />
+      {isDevAuth && (
+        <div className={styles.bottomRow}>
+          <DistributionChart currency={currency} />
+          <ul ref={sharesRef} className={styles.shares}>
+            {categoryShares.map((share) => (
+              <li key={share.category} className={styles.share} data-animate>
+                <span
+                  className={styles.shareSwatch}
+                  style={{ background: share.color }}
+                  aria-hidden
+                />
+                <div>
+                  <div className={styles.shareTrack}>
+                    <div
+                      className={`share-bar-fill ${styles.shareFill}`}
+                      style={{ width: `${share.percent}%` }}
+                    />
+                  </div>
+                  <p className={styles.shareLabel}>
+                    {t.dashboard.categories[share.category]}
+                  </p>
                 </div>
-                <p className={styles.shareLabel}>
-                  {t.dashboard.categories[share.category]}
-                </p>
-              </div>
-              <span className={`${styles.sharePercent} ${styles.tabular}`}>
-                {share.percent}%
-              </span>
-            </li>
-          ))}
-        </ul>
-      </div>
+                <span className={`${styles.sharePercent} ${styles.tabular}`}>
+                  {share.percent}%
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

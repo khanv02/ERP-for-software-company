@@ -22,7 +22,7 @@ interface TimesheetModalProps {
   projects: readonly Project[];
   lockedPeriods: readonly PayrollPeriod[];
   onClose: () => void;
-  onCreated: (entry: Timesheet) => void;
+  onCreated: (entry: Timesheet) => boolean | Promise<boolean>;
 }
 
 export function TimesheetModal({
@@ -39,13 +39,15 @@ export function TimesheetModal({
   const [hours, setHours] = useState('40');
   const [note, setNote] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const effectiveProjectId = projectId || projects[0]?.id || '';
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setFormError(null);
 
     const parsed = createTimesheetSchema.safeParse({
-      projectId,
+      projectId: effectiveProjectId,
       weekStart,
       hours: Number(hours),
       note: note.trim() || null,
@@ -61,33 +63,38 @@ export function TimesheetModal({
     }
 
     const project = projects.find((p) => p.id === parsed.data.projectId);
-    onCreated({
-      id: crypto.randomUUID(),
-      employeeId,
-      employeeName,
-      projectId: parsed.data.projectId,
-      projectCode: project?.code ?? 'PRJ',
-      weekStart: parsed.data.weekStart,
-      hours: parsed.data.hours,
-      note: parsed.data.note,
-      status: 'draft',
-      approvedBy: null,
-      payrollPeriodId: null,
-      createdAt: new Date().toISOString(),
-    });
-    onClose();
+    setSubmitting(true);
+    try {
+      const ok = await onCreated({
+        id: crypto.randomUUID(),
+        employeeId,
+        employeeName,
+        projectId: parsed.data.projectId,
+        projectCode: project?.code ?? 'PRJ',
+        weekStart: parsed.data.weekStart,
+        hours: parsed.data.hours,
+        note: parsed.data.note,
+        status: 'draft',
+        approvedBy: null,
+        payrollPeriodId: null,
+        createdAt: new Date().toISOString(),
+      });
+      if (ok) onClose();
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <Modal open onClose={onClose} ariaLabel={t.myWorkspacePage.logTime}>
-      <form className={styles.modal} onSubmit={handleSubmit}>
+      <form className={styles.modal} onSubmit={(e) => void handleSubmit(e)}>
         <h3 className={styles.modalTitle}>{t.myWorkspacePage.logTime}</h3>
         <div className={styles.formGrid}>
           <label className={`${styles.formField} ${styles.formFieldFull}`}>
             <span className={styles.formLabel}>{t.projectsPage.project}</span>
             <select
               className={styles.formInput}
-              value={projectId}
+              value={effectiveProjectId}
               onChange={(e) => setProjectId(e.target.value)}
             >
               {projects.map((p) => (
@@ -139,7 +146,7 @@ export function TimesheetModal({
           <button type="button" className={styles.secondaryBtn} onClick={onClose}>
             {t.dashboard.cancel}
           </button>
-          <button type="submit" className={styles.primaryBtn}>
+          <button type="submit" className={styles.primaryBtn} disabled={submitting}>
             {t.myWorkspacePage.saveDraft}
           </button>
         </div>
@@ -153,7 +160,7 @@ interface LeaveRequestModalProps {
   employeeName: string;
   lockedPeriods: readonly PayrollPeriod[];
   onClose: () => void;
-  onCreated: (entry: LeaveRequest) => void;
+  onCreated: (entry: LeaveRequest) => boolean | Promise<boolean>;
 }
 
 export function LeaveRequestModal({
@@ -170,12 +177,13 @@ export function LeaveRequestModal({
   const [isHalfDay, setIsHalfDay] = useState(false);
   const [reason, setReason] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const workingDays = calculateWorkingDays(startDate, endDate);
   const isSingleWorkingDay = startDate === endDate && workingDays === 1;
   const computedDays = isSingleWorkingDay && isHalfDay ? 0.5 : workingDays;
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setFormError(null);
 
@@ -201,22 +209,27 @@ export function LeaveRequestModal({
       return;
     }
 
-    onCreated({
-      id: crypto.randomUUID(),
-      employeeId,
-      employeeName,
-      ...parsed.data,
-      status: 'draft',
-      approvedBy: null,
-      payrollPeriodId: null,
-      createdAt: new Date().toISOString(),
-    });
-    onClose();
+    setSubmitting(true);
+    try {
+      const ok = await onCreated({
+        id: crypto.randomUUID(),
+        employeeId,
+        employeeName,
+        ...parsed.data,
+        status: 'draft',
+        approvedBy: null,
+        payrollPeriodId: null,
+        createdAt: new Date().toISOString(),
+      });
+      if (ok) onClose();
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <Modal open onClose={onClose} ariaLabel={t.myWorkspacePage.requestLeave}>
-      <form className={styles.modal} onSubmit={handleSubmit}>
+      <form className={styles.modal} onSubmit={(e) => void handleSubmit(e)}>
         <h3 className={styles.modalTitle}>{t.myWorkspacePage.requestLeave}</h3>
         <div className={styles.formGrid}>
           <label className={styles.formField}>
@@ -295,7 +308,7 @@ export function LeaveRequestModal({
           <button type="button" className={styles.secondaryBtn} onClick={onClose}>
             {t.dashboard.cancel}
           </button>
-          <button type="submit" className={styles.primaryBtn}>
+          <button type="submit" className={styles.primaryBtn} disabled={submitting}>
             {t.myWorkspacePage.saveDraft}
           </button>
         </div>

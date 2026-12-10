@@ -4,28 +4,34 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import {
   decideLeaveRequest as applyLeaveDecision,
   decideTimesheet as applyTimesheetDecision,
   lockPayrollPeriod as applyLockPeriod,
   submitLeaveRequest as applySubmitLeave,
   submitTimesheet as applySubmitTimesheet,
+  type Account,
   type CreateInvoiceInput,
   type CreateJournalEntryInput,
+  type Department,
+  type HrRuleErrorCode,
   type HrRuleResult,
+  type Invoice,
+  type JournalEntry,
   type LeaveRequest,
+  type Paginated,
   type PayrollPeriod,
   type Profile,
   type Project,
   type Timesheet,
+  type UpdateUserInput,
 } from '@erp/shared';
-import { fetchUsers, inviteUser } from '@/features/admin/api';
+import { fetchUsers, inviteUser, updateUser } from '@/features/admin/api';
 import {
   approveLeaveRequestApi,
   createLeaveRequestApi,
@@ -81,6 +87,7 @@ import {
   journalEntries as INITIAL_JOURNAL_MOCK,
   type JournalEntry as UiJournalEntry,
 } from '@/features/transactions/mock-data';
+import { ApiClientError } from './api-client';
 import { useRole } from './role-context';
 
 export {
@@ -90,6 +97,114 @@ export {
   type DepartmentRecord,
   type InteractiveInvoice,
 };
+
+export type ErpResourceKey =
+  | 'profiles'
+  | 'departments'
+  | 'accounts'
+  | 'projects'
+  | 'timesheets'
+  | 'leaveRequests'
+  | 'payrollPeriods'
+  | 'journalEntries'
+  | 'invoices';
+
+const HR_ERROR_CODES = new Set<HrRuleErrorCode>([
+  'NOT_FOUND',
+  'INVALID_STATUS',
+  'PERIOD_LOCKED',
+  'INSUFFICIENT_LEAVE',
+  'ALREADY_LOCKED',
+]);
+
+function mapHrApiError(err: unknown): HrRuleErrorCode {
+  if (err instanceof ApiClientError && HR_ERROR_CODES.has(err.code as HrRuleErrorCode)) {
+    return err.code as HrRuleErrorCode;
+  }
+  return 'INVALID_STATUS';
+}
+
+function mapApiDepartments(rows: readonly Department[]): DepartmentRecord[] {
+  return rows.map((d) => ({
+    id: d.id,
+    code: d.code,
+    nameEn: d.name,
+    nameVi: d.name,
+    catEn: 'Operations',
+    catVi: 'Vận hành',
+    balanceUsd: 0,
+    isActive: d.isActive,
+  }));
+}
+
+function mapApiAccounts(rows: readonly Account[]): AccountRecord[] {
+  return rows.map((a) => ({
+    id: a.id,
+    code: a.code,
+    nameEn: a.name,
+    nameVi: a.name,
+    type: a.type,
+    systemCode: a.systemCode,
+    catEn: ACCOUNT_TYPE_LABELS[a.type].en,
+    catVi: ACCOUNT_TYPE_LABELS[a.type].vi,
+    balanceUsd: a.balanceUsd,
+    isActive: a.isActive,
+  }));
+}
+
+function mapApiJournalEntries(
+  rows: readonly JournalEntry[],
+  accById: ReadonlyMap<string, { code: string; name: string }>,
+): UiJournalEntry[] {
+  return rows.map((je, idx) => ({
+    id: idx + 1,
+    date: je.entryDate,
+    referenceNo: je.referenceNo,
+    descriptionEn: je.description,
+    descriptionVi: je.description,
+    amount: je.lines.reduce((sum, line) => sum + line.debitUsd, 0),
+    status: je.status,
+    lines: je.lines.map((line) => {
+      const acc = accById.get(line.accountId);
+      const label = acc ? `${acc.code} ${acc.name}` : line.accountId;
+      return {
+        accountEn: label,
+        accountVi: label,
+        debit: line.debitUsd,
+        credit: line.creditUsd,
+      };
+    }),
+  }));
+}
+
+function mapApiInvoices(rows: readonly Invoice[]): InteractiveInvoice[] {
+  return rows.map((inv, idx) => ({
+    id: idx + 1,
+    apiId: inv.id,
+    recipient: `${inv.counterparty} (${inv.invoiceNo})`,
+    category: inv.direction === 'ar' ? 'electronics' : 'shopping',
+    date: inv.issueDate,
+    totalUsd: inv.totalUsd,
+    direction: inv.direction,
+    offsetAccountId: inv.offsetAccountId,
+    status: inv.status === 'approved' || inv.status === 'locked' ? 'approved' : 'submitted',
+  }));
+}
+
+function useErpListQuery<T>(
+  key: ErpResourceKey,
+  enabled: boolean,
+  authSessionKey: number,
+  fetcher: (cursor?: string) => Promise<Paginated<T>>,
+) {
+  return useInfiniteQuery({
+    queryKey: ['erp', key, authSessionKey] as const,
+    queryFn: ({ pageParam }) => fetcher(pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) => lastPage.meta.nextCursor ?? undefined,
+    enabled,
+  });
+}
 
 interface ErpStoreValue {
   departments: readonly DepartmentRecord[];
@@ -101,146 +216,224 @@ interface ErpStoreValue {
   payrollPeriods: readonly PayrollPeriod[];
   journalEntries: readonly UiJournalEntry[];
   invoices: readonly InteractiveInvoice[];
+  hasMore: Readonly<Record<ErpResourceKey, boolean>>;
+  loadingMore: Readonly<Record<ErpResourceKey, boolean>>;
+  loadMore: (key: ErpResourceKey) => Promise<void>;
   lastSyncError: string | null;
   clearSyncError: () => void;
   addDepartment: (dept: DepartmentRecord) => void;
   addAccount: (account: AccountRecord) => void;
   addPayrollPeriod: (period: PayrollPeriod) => void;
   addProfile: (profile: Profile) => void;
+  updateUserProfile: (id: string, input: UpdateUserInput) => Promise<boolean>;
   addProject: (project: Project) => void;
-  addTimesheet: (entry: Timesheet) => void;
-  addLeaveRequest: (entry: LeaveRequest) => void;
-  addJournalEntry: (input: CreateJournalEntryInput) => number;
-  addInvoice: (input: CreateInvoiceInput) => void;
-  approveInvoice: (invoiceId: number) => void;
-  submitTimesheet: (timesheetId: string) => HrRuleResult<void>;
-  submitLeaveRequest: (leaveId: string) => HrRuleResult<void>;
+  addTimesheet: (entry: Timesheet) => Promise<boolean>;
+  addLeaveRequest: (entry: LeaveRequest) => Promise<boolean>;
+  addJournalEntry: (input: CreateJournalEntryInput) => Promise<number | null>;
+  addInvoice: (input: CreateInvoiceInput) => Promise<void>;
+  approveInvoice: (invoiceId: number) => Promise<void>;
+  submitTimesheet: (timesheetId: string) => Promise<HrRuleResult<void>>;
+  submitLeaveRequest: (leaveId: string) => Promise<HrRuleResult<void>>;
   decideTimesheet: (
     timesheetId: string,
     decision: 'approved' | 'rejected',
     approvedBy: string,
-  ) => HrRuleResult<void>;
+    reason?: string,
+  ) => Promise<HrRuleResult<void>>;
   decideLeaveRequest: (
     leaveId: string,
     decision: 'approved' | 'rejected',
     approvedBy: string,
-  ) => HrRuleResult<void>;
-  lockPeriod: (periodId: string, lockedBy: string) => HrRuleResult<void>;
+    reason?: string,
+  ) => Promise<HrRuleResult<void>>;
+  lockPeriod: (periodId: string, lockedBy: string) => Promise<HrRuleResult<void>>;
 }
 
 const ErpStoreContext = createContext<ErpStoreValue | null>(null);
 
 export function ErpStoreProvider({ children }: { children: ReactNode }) {
-  const { isDevAuth } = useRole();
+  const { isDevAuth, role, authLoading, authSessionKey } = useRole();
   const queryClient = useQueryClient();
-  const [departments, setDepartments] = useState<DepartmentRecord[]>(INITIAL_DEPARTMENTS);
-  const [accounts, setAccounts] = useState<AccountRecord[]>(INITIAL_ACCOUNTS);
-  const [profiles, setProfiles] = useState<Profile[]>(INITIAL_PROFILES);
-  const [projects, setProjects] = useState<Project[]>(INITIAL_PROJECTS);
-  const [timesheets, setTimesheets] = useState<Timesheet[]>(INITIAL_TIMESHEETS);
-  const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>(INITIAL_LEAVE_REQUESTS);
-  const [payrollPeriods, setPayrollPeriods] = useState<PayrollPeriod[]>(INITIAL_PAYROLL_PERIODS);
-  const [journalEntries, setJournalEntries] = useState<UiJournalEntry[]>(INITIAL_JOURNAL_MOCK);
-  const [invoices, setInvoices] = useState<InteractiveInvoice[]>(INITIAL_INTERACTIVE_INVOICES);
+
+  const [devDepartments, setDevDepartments] = useState<DepartmentRecord[]>(INITIAL_DEPARTMENTS);
+  const [devAccounts, setDevAccounts] = useState<AccountRecord[]>(INITIAL_ACCOUNTS);
+  const [devProfiles, setDevProfiles] = useState<Profile[]>(INITIAL_PROFILES);
+  const [devProjects, setDevProjects] = useState<Project[]>(INITIAL_PROJECTS);
+  const [devTimesheets, setDevTimesheets] = useState<Timesheet[]>(INITIAL_TIMESHEETS);
+  const [devLeaveRequests, setDevLeaveRequests] = useState<LeaveRequest[]>(INITIAL_LEAVE_REQUESTS);
+  const [devPayrollPeriods, setDevPayrollPeriods] = useState<PayrollPeriod[]>(INITIAL_PAYROLL_PERIODS);
+  const [devJournalEntries, setDevJournalEntries] = useState<UiJournalEntry[]>(INITIAL_JOURNAL_MOCK);
+  const [devInvoices, setDevInvoices] = useState<InteractiveInvoice[]>(INITIAL_INTERACTIVE_INVOICES);
   const [lastSyncError, setLastSyncError] = useState<string | null>(null);
 
   const liveMode = !isDevAuth;
+  const liveReady = liveMode && !authLoading;
   const clearSyncError = useCallback(() => setLastSyncError(null), []);
   const reportSyncError = useCallback((err: unknown) => {
     setLastSyncError(err instanceof Error ? err.message : 'API sync failed');
   }, []);
 
-  useEffect(() => {
-    if (!liveMode) return;
-    let cancelled = false;
+  const canUsers = role === 'admin' || role === 'hr' || role === 'pm';
+  const canDepartments = role === 'admin' || role === 'hr' || role === 'finance' || role === 'pm';
+  const canAccounts = role === 'admin' || role === 'finance' || role === 'hr';
+  const canFinance = role === 'admin' || role === 'finance';
 
-    void Promise.allSettled([
-      fetchUsers(),
-      fetchDepartments(),
-      fetchAccounts(),
-      fetchProjects(),
-      fetchTimesheets(),
-      fetchLeaveRequests(),
-      fetchPayrollPeriods(),
-      fetchJournalEntries(),
-      fetchInvoices(),
-    ]).then(([uRes, dRes, aRes, pRes, tRes, lRes, ppRes, jeRes, invRes]) => {
-      if (cancelled) return;
-      if (uRes.status === 'fulfilled') setProfiles(uRes.value.data);
-      if (dRes.status === 'fulfilled') {
-        setDepartments(
-          dRes.value.data.map((d) => ({
-            id: d.id,
-            code: d.code,
-            nameEn: d.name,
-            nameVi: d.name,
-            catEn: 'Operations',
-            catVi: 'Vận hành',
-            balanceUsd: 0,
-            isActive: d.isActive,
-          })),
-        );
-      }
-      if (aRes.status === 'fulfilled') {
-        setAccounts(
-          aRes.value.data.map((a) => ({
-            id: a.id,
-            code: a.code,
-            nameEn: a.name,
-            nameVi: a.name,
-            type: a.type,
-            systemCode: a.systemCode,
-            catEn: ACCOUNT_TYPE_LABELS[a.type].en,
-            catVi: ACCOUNT_TYPE_LABELS[a.type].vi,
-            balanceUsd: a.balanceUsd,
-            isActive: a.isActive,
-          })),
-        );
-      }
-      if (pRes.status === 'fulfilled') setProjects(pRes.value.data);
-      if (tRes.status === 'fulfilled') setTimesheets(tRes.value.data);
-      if (lRes.status === 'fulfilled') setLeaveRequests(lRes.value.data);
-      if (ppRes.status === 'fulfilled') setPayrollPeriods(ppRes.value.data);
-      if (jeRes.status === 'fulfilled') {
-        setJournalEntries(
-          jeRes.value.data.map((je, idx) => ({
-            id: idx + 1,
-            date: je.entryDate,
-            referenceNo: je.referenceNo,
-            descriptionEn: je.description,
-            descriptionVi: je.description,
-            amount: je.lines.reduce((sum, line) => sum + line.debitUsd, 0),
-            status: je.status,
-            lines: je.lines.map((line) => ({
-              accountEn: line.accountId,
-              accountVi: line.accountId,
-              debit: line.debitUsd,
-              credit: line.creditUsd,
-            })),
-          })),
-        );
-      }
-      if (invRes.status === 'fulfilled') {
-        setInvoices(
-          invRes.value.data.map((inv, idx) => ({
-            id: idx + 1,
-            apiId: inv.id,
-            recipient: `${inv.counterparty} (${inv.invoiceNo})`,
-            category: inv.direction === 'ar' ? 'electronics' : 'shopping',
-            date: inv.issueDate,
-            totalUsd: inv.totalUsd,
-            direction: inv.direction,
-            offsetAccountId: inv.offsetAccountId,
-            status: inv.status === 'approved' || inv.status === 'locked' ? 'approved' : 'submitted',
-          })),
-        );
-      }
-    });
+  const profilesQuery = useErpListQuery('profiles', liveReady && canUsers, authSessionKey, fetchUsers);
+  const departmentsQuery = useErpListQuery('departments', liveReady && canDepartments, authSessionKey, fetchDepartments);
+  const accountsQuery = useErpListQuery('accounts', liveReady && canAccounts, authSessionKey, fetchAccounts);
+  const projectsQuery = useErpListQuery('projects', liveReady, authSessionKey, fetchProjects);
+  const timesheetsQuery = useErpListQuery('timesheets', liveReady, authSessionKey, fetchTimesheets);
+  const leaveQuery = useErpListQuery('leaveRequests', liveReady, authSessionKey, fetchLeaveRequests);
+  const periodsQuery = useErpListQuery('payrollPeriods', liveReady, authSessionKey, fetchPayrollPeriods);
+  const journalQuery = useErpListQuery('journalEntries', liveReady && canFinance, authSessionKey, fetchJournalEntries);
+  const invoicesQuery = useErpListQuery('invoices', liveReady && canFinance, authSessionKey, fetchInvoices);
 
-    return () => {
-      cancelled = true;
-    };
-  }, [liveMode]);
+  const liveProfiles = useMemo(
+    () => profilesQuery.data?.pages.flatMap((p) => p.data) ?? [],
+    [profilesQuery.data],
+  );
+  const liveDepartments = useMemo(
+    () => mapApiDepartments(departmentsQuery.data?.pages.flatMap((p) => p.data) ?? []),
+    [departmentsQuery.data],
+  );
+  const liveAccounts = useMemo(
+    () => mapApiAccounts(accountsQuery.data?.pages.flatMap((p) => p.data) ?? []),
+    [accountsQuery.data],
+  );
+  const accById = useMemo(
+    () => new Map(liveAccounts.map((a) => [a.id, { code: a.code, name: a.nameEn }])),
+    [liveAccounts],
+  );
+  const liveProjects = useMemo(
+    () => projectsQuery.data?.pages.flatMap((p) => p.data) ?? [],
+    [projectsQuery.data],
+  );
+  const liveTimesheets = useMemo(
+    () => timesheetsQuery.data?.pages.flatMap((p) => p.data) ?? [],
+    [timesheetsQuery.data],
+  );
+  const liveLeaveRequests = useMemo(
+    () => leaveQuery.data?.pages.flatMap((p) => p.data) ?? [],
+    [leaveQuery.data],
+  );
+  const livePayrollPeriods = useMemo(
+    () => periodsQuery.data?.pages.flatMap((p) => p.data) ?? [],
+    [periodsQuery.data],
+  );
+  const liveJournalEntries = useMemo(
+    () => mapApiJournalEntries(journalQuery.data?.pages.flatMap((p) => p.data) ?? [], accById),
+    [accById, journalQuery.data],
+  );
+  const liveInvoices = useMemo(
+    () => mapApiInvoices(invoicesQuery.data?.pages.flatMap((p) => p.data) ?? []),
+    [invoicesQuery.data],
+  );
+
+  const departments = isDevAuth ? devDepartments : liveDepartments;
+  const accounts = isDevAuth ? devAccounts : liveAccounts;
+  const profiles = isDevAuth ? devProfiles : liveProfiles;
+  const projects = isDevAuth ? devProjects : liveProjects;
+  const timesheets = isDevAuth ? devTimesheets : liveTimesheets;
+  const leaveRequests = isDevAuth ? devLeaveRequests : liveLeaveRequests;
+  const payrollPeriods = isDevAuth ? devPayrollPeriods : livePayrollPeriods;
+  const journalEntries = isDevAuth ? devJournalEntries : liveJournalEntries;
+  const invoices = isDevAuth ? devInvoices : liveInvoices;
+
+  const hasMore = useMemo<Record<ErpResourceKey, boolean>>(
+    () => ({
+      profiles: Boolean(liveMode && profilesQuery.hasNextPage),
+      departments: Boolean(liveMode && departmentsQuery.hasNextPage),
+      accounts: Boolean(liveMode && accountsQuery.hasNextPage),
+      projects: Boolean(liveMode && projectsQuery.hasNextPage),
+      timesheets: Boolean(liveMode && timesheetsQuery.hasNextPage),
+      leaveRequests: Boolean(liveMode && leaveQuery.hasNextPage),
+      payrollPeriods: Boolean(liveMode && periodsQuery.hasNextPage),
+      journalEntries: Boolean(liveMode && journalQuery.hasNextPage),
+      invoices: Boolean(liveMode && invoicesQuery.hasNextPage),
+    }),
+    [
+      accountsQuery.hasNextPage,
+      departmentsQuery.hasNextPage,
+      invoicesQuery.hasNextPage,
+      journalQuery.hasNextPage,
+      leaveQuery.hasNextPage,
+      liveMode,
+      periodsQuery.hasNextPage,
+      profilesQuery.hasNextPage,
+      projectsQuery.hasNextPage,
+      timesheetsQuery.hasNextPage,
+    ],
+  );
+
+  const loadingMore = useMemo<Record<ErpResourceKey, boolean>>(
+    () => ({
+      profiles: profilesQuery.isFetchingNextPage,
+      departments: departmentsQuery.isFetchingNextPage,
+      accounts: accountsQuery.isFetchingNextPage,
+      projects: projectsQuery.isFetchingNextPage,
+      timesheets: timesheetsQuery.isFetchingNextPage,
+      leaveRequests: leaveQuery.isFetchingNextPage,
+      payrollPeriods: periodsQuery.isFetchingNextPage,
+      journalEntries: journalQuery.isFetchingNextPage,
+      invoices: invoicesQuery.isFetchingNextPage,
+    }),
+    [
+      accountsQuery.isFetchingNextPage,
+      departmentsQuery.isFetchingNextPage,
+      invoicesQuery.isFetchingNextPage,
+      journalQuery.isFetchingNextPage,
+      leaveQuery.isFetchingNextPage,
+      periodsQuery.isFetchingNextPage,
+      profilesQuery.isFetchingNextPage,
+      projectsQuery.isFetchingNextPage,
+      timesheetsQuery.isFetchingNextPage,
+    ],
+  );
+
+  const loadMore = useCallback(
+    async (key: ErpResourceKey) => {
+      if (!liveMode) return;
+      const queryMap = {
+        profiles: profilesQuery,
+        departments: departmentsQuery,
+        accounts: accountsQuery,
+        projects: projectsQuery,
+        timesheets: timesheetsQuery,
+        leaveRequests: leaveQuery,
+        payrollPeriods: periodsQuery,
+        journalEntries: journalQuery,
+        invoices: invoicesQuery,
+      };
+      const target = queryMap[key];
+      if (!target.hasNextPage || target.isFetchingNextPage) return;
+      try {
+        await target.fetchNextPage();
+      } catch (err) {
+        reportSyncError(err);
+      }
+    },
+    [
+      accountsQuery,
+      departmentsQuery,
+      invoicesQuery,
+      journalQuery,
+      leaveQuery,
+      liveMode,
+      periodsQuery,
+      profilesQuery,
+      projectsQuery,
+      reportSyncError,
+      timesheetsQuery,
+    ],
+  );
+
+  const invalidateResources = useCallback(
+    (...keys: ErpResourceKey[]) =>
+      Promise.all(
+        keys.map((k) => queryClient.invalidateQueries({ queryKey: ['erp', k, authSessionKey] })),
+      ),
+    [authSessionKey, queryClient],
+  );
 
   const invalidateDashboard = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
@@ -249,7 +442,6 @@ export function ErpStoreProvider({ children }: { children: ReactNode }) {
 
   const addDepartment = useCallback(
     (dept: DepartmentRecord) => {
-      setDepartments((prev) => [dept, ...prev]);
       if (liveMode) {
         void createDepartment({
           code: dept.code,
@@ -257,23 +449,17 @@ export function ErpStoreProvider({ children }: { children: ReactNode }) {
           managerId: null,
           isActive: dept.isActive,
         })
-          .then(({ data }) => {
-            setDepartments((prev) =>
-              prev.map((d) => (d.id === dept.id ? { ...d, id: data.id } : d)),
-            );
-          })
-          .catch((err) => {
-            setDepartments((prev) => prev.filter((d) => d.id !== dept.id));
-            reportSyncError(err);
-          });
+          .then(() => invalidateResources('departments'))
+          .catch(reportSyncError);
+        return;
       }
+      setDevDepartments((prev) => [dept, ...prev]);
     },
-    [liveMode, reportSyncError],
+    [invalidateResources, liveMode, reportSyncError],
   );
 
   const addAccount = useCallback(
     (account: AccountRecord) => {
-      setAccounts((prev) => [account, ...prev]);
       if (liveMode) {
         void createAccount({
           code: account.code,
@@ -283,44 +469,34 @@ export function ErpStoreProvider({ children }: { children: ReactNode }) {
           isActive: account.isActive,
           openingBalanceUsd: Math.max(0, account.balanceUsd),
         })
-          .then(({ data }) => {
-            setAccounts((prev) =>
-              prev.map((a) => (a.id === account.id ? { ...a, id: data.id } : a)),
-            );
-          })
-          .catch((err) => {
-            setAccounts((prev) => prev.filter((a) => a.id !== account.id));
-            reportSyncError(err);
-          });
+          .then(() => invalidateResources('accounts'))
+          .catch(reportSyncError);
+        return;
       }
+      setDevAccounts((prev) => [account, ...prev]);
     },
-    [liveMode, reportSyncError],
+    [invalidateResources, liveMode, reportSyncError],
   );
 
   const addPayrollPeriod = useCallback(
     (period: PayrollPeriod) => {
-      setPayrollPeriods((prev) => [period, ...prev]);
       if (liveMode) {
         void createPayrollPeriodApi({
           periodKey: period.periodKey,
           startDate: period.startDate,
           endDate: period.endDate,
         })
-          .then(({ data }) => {
-            setPayrollPeriods((prev) => prev.map((p) => (p.id === period.id ? data : p)));
-          })
-          .catch((err) => {
-            setPayrollPeriods((prev) => prev.filter((p) => p.id !== period.id));
-            reportSyncError(err);
-          });
+          .then(() => invalidateResources('payrollPeriods'))
+          .catch(reportSyncError);
+        return;
       }
+      setDevPayrollPeriods((prev) => [period, ...prev]);
     },
-    [liveMode, reportSyncError],
+    [invalidateResources, liveMode, reportSyncError],
   );
 
   const addProfile = useCallback(
     (profile: Profile) => {
-      setProfiles((prev) => [profile, ...prev]);
       if (liveMode) {
         void inviteUser({
           email: profile.email,
@@ -330,21 +506,46 @@ export function ErpStoreProvider({ children }: { children: ReactNode }) {
           position: profile.position,
           contractType: profile.contractType,
         })
-          .then(({ data }) => {
-            setProfiles((prev) => prev.map((p) => (p.id === profile.id ? data : p)));
-          })
-          .catch((err) => {
-            setProfiles((prev) => prev.filter((p) => p.id !== profile.id));
-            reportSyncError(err);
-          });
+          .then(() => invalidateResources('profiles'))
+          .catch(reportSyncError);
+        return;
       }
+      setDevProfiles((prev) => [profile, ...prev]);
     },
-    [liveMode, reportSyncError],
+    [invalidateResources, liveMode, reportSyncError],
+  );
+
+  const updateUserProfile = useCallback(
+    async (id: string, input: UpdateUserInput): Promise<boolean> => {
+      if (liveMode) {
+        try {
+          await updateUser(id, input);
+          await invalidateResources('profiles');
+          return true;
+        } catch (err) {
+          reportSyncError(err);
+          return false;
+        }
+      }
+      setDevProfiles((prev) =>
+        prev.map((p) =>
+          p.id === id
+            ? {
+                ...p,
+                ...(input.role !== undefined ? { role: input.role } : {}),
+                ...(input.status !== undefined ? { status: input.status } : {}),
+                ...(input.departmentId !== undefined ? { departmentId: input.departmentId } : {}),
+              }
+            : p,
+        ),
+      );
+      return true;
+    },
+    [invalidateResources, liveMode, reportSyncError],
   );
 
   const addProject = useCallback(
     (project: Project) => {
-      setProjects((prev) => [project, ...prev]);
       if (liveMode) {
         void createProject({
           code: project.code,
@@ -355,75 +556,84 @@ export function ErpStoreProvider({ children }: { children: ReactNode }) {
           budgetUsd: project.budgetUsd,
           status: project.status,
         })
-          .then(({ data }) => {
-            setProjects((prev) => prev.map((p) => (p.id === project.id ? data : p)));
-          })
-          .catch((err) => {
-            setProjects((prev) => prev.filter((p) => p.id !== project.id));
-            reportSyncError(err);
-          });
+          .then(() => invalidateResources('projects'))
+          .catch(reportSyncError);
+        return;
       }
+      setDevProjects((prev) => [project, ...prev]);
     },
-    [liveMode, reportSyncError],
+    [invalidateResources, liveMode, reportSyncError],
   );
 
   const addTimesheet = useCallback(
-    (entry: Timesheet) => {
-      setTimesheets((prev) => [entry, ...prev]);
+    async (entry: Timesheet): Promise<boolean> => {
       if (liveMode) {
-        void createTimesheet({
-          projectId: entry.projectId,
-          weekStart: entry.weekStart,
-          hours: entry.hours,
-          note: entry.note,
-        })
-          .then(({ data }) => {
-            setTimesheets((prev) => prev.map((t) => (t.id === entry.id ? data : t)));
-          })
-          .catch((err) => {
-            setTimesheets((prev) => prev.filter((t) => t.id !== entry.id));
-            reportSyncError(err);
+        try {
+          await createTimesheet({
+            projectId: entry.projectId,
+            weekStart: entry.weekStart,
+            hours: entry.hours,
+            note: entry.note,
           });
+          await invalidateResources('timesheets');
+          return true;
+        } catch (err) {
+          reportSyncError(err);
+          return false;
+        }
       }
+      setDevTimesheets((prev) => [entry, ...prev]);
+      return true;
     },
-    [liveMode, reportSyncError],
+    [invalidateResources, liveMode, reportSyncError],
   );
 
   const addLeaveRequest = useCallback(
-    (entry: LeaveRequest) => {
-      setLeaveRequests((prev) => [entry, ...prev]);
+    async (entry: LeaveRequest): Promise<boolean> => {
       if (liveMode) {
-        void createLeaveRequestApi({
-          leaveType: entry.leaveType,
-          startDate: entry.startDate,
-          endDate: entry.endDate,
-          days: entry.days,
-          reason: entry.reason,
-        })
-          .then(({ data }) => {
-            setLeaveRequests((prev) => prev.map((l) => (l.id === entry.id ? data : l)));
-          })
-          .catch((err) => {
-            setLeaveRequests((prev) => prev.filter((l) => l.id !== entry.id));
-            reportSyncError(err);
+        try {
+          await createLeaveRequestApi({
+            leaveType: entry.leaveType,
+            startDate: entry.startDate,
+            endDate: entry.endDate,
+            days: entry.days,
+            reason: entry.reason,
           });
+          await invalidateResources('leaveRequests');
+          return true;
+        } catch (err) {
+          reportSyncError(err);
+          return false;
+        }
       }
+      setDevLeaveRequests((prev) => [entry, ...prev]);
+      return true;
     },
-    [liveMode, reportSyncError],
+    [invalidateResources, liveMode, reportSyncError],
   );
 
   const addJournalEntry = useCallback(
-    (input: CreateJournalEntryInput): number => {
-      const nextId = Math.max(0, ...journalEntries.map((item) => item.id)) + 1;
-      const amount = input.lines.reduce((sum, l) => sum + l.debitUsd, 0);
-      const refNo = `JE-${new Date().getUTCFullYear()}-${String(nextId).padStart(4, '0')}`;
-      const accMap = new Map(accounts.map((a) => [a.id, a]));
+    async (input: CreateJournalEntryInput): Promise<number | null> => {
+      if (liveMode) {
+        try {
+          await createJournalEntryApi(input);
+          await invalidateResources('journalEntries', 'accounts');
+          invalidateDashboard();
+          return 1;
+        } catch (err) {
+          reportSyncError(err);
+          return null;
+        }
+      }
 
-      setJournalEntries((prev) => [
+      const nextId = Math.max(0, ...devJournalEntries.map((item) => item.id)) + 1;
+      const accMap = new Map(devAccounts.map((a) => [a.id, a]));
+      const amount = input.lines.reduce((sum, l) => sum + l.debitUsd, 0);
+      setDevJournalEntries((prev) => [
         {
           id: nextId,
           date: input.entryDate,
-          referenceNo: refNo,
+          referenceNo: `JE-${new Date().getUTCFullYear()}-${String(nextId).padStart(4, '0')}`,
           descriptionEn: input.description,
           descriptionVi: input.description,
           amount,
@@ -440,27 +650,32 @@ export function ErpStoreProvider({ children }: { children: ReactNode }) {
         },
         ...prev,
       ]);
-
-      setAccounts((prev) =>
+      setDevAccounts((prev) =>
         prev.map((acc) =>
           input.lines
             .filter((l) => l.accountId === acc.id)
             .reduce((cur, l) => applyLineToAccount(cur, l.debitUsd, l.creditUsd), acc),
         ),
       );
-
-      if (liveMode) {
-        void createJournalEntryApi(input).then(invalidateDashboard).catch(reportSyncError);
-      }
       return nextId;
     },
-    [accounts, invalidateDashboard, journalEntries, liveMode, reportSyncError],
+    [devAccounts, devJournalEntries, invalidateDashboard, invalidateResources, liveMode, reportSyncError],
   );
 
   const addInvoice = useCallback(
-    (input: CreateInvoiceInput) => {
-      const nextId = Math.max(0, ...invoices.map((item) => item.id)) + 1;
-      setInvoices((prev) => [
+    async (input: CreateInvoiceInput): Promise<void> => {
+      if (liveMode) {
+        try {
+          await createInvoiceApi(input);
+          await invalidateResources('invoices');
+        } catch (err) {
+          reportSyncError(err);
+        }
+        return;
+      }
+
+      const nextId = Math.max(0, ...devInvoices.map((item) => item.id)) + 1;
+      setDevInvoices((prev) => [
         {
           id: nextId,
           recipient: `${input.counterparty} (${input.invoiceNo})`,
@@ -473,41 +688,41 @@ export function ErpStoreProvider({ children }: { children: ReactNode }) {
         },
         ...prev,
       ]);
-
-      if (liveMode) {
-        void createInvoiceApi(input)
-          .then(({ data }) => {
-            setInvoices((prev) =>
-              prev.map((item) => (item.id === nextId ? { ...item, apiId: data.id } : item)),
-            );
-          })
-          .catch((err) => {
-            setInvoices((prev) => prev.filter((item) => item.id !== nextId));
-            reportSyncError(err);
-          });
-      }
     },
-    [invoices, liveMode, reportSyncError],
+    [devInvoices, invalidateResources, liveMode, reportSyncError],
   );
 
   const approveInvoice = useCallback(
-    (invoiceId: number) => {
+    async (invoiceId: number): Promise<void> => {
       const inv = invoices.find((item) => item.id === invoiceId);
       if (!inv || inv.status === 'approved') return;
 
-      setInvoices((prev) =>
+      if (liveMode) {
+        if (!inv.apiId) {
+          reportSyncError(new Error('Invoice is missing server ID'));
+          return;
+        }
+        try {
+          await approveInvoiceApi(inv.apiId);
+          await invalidateResources('invoices', 'journalEntries', 'accounts');
+          invalidateDashboard();
+        } catch (err) {
+          reportSyncError(err);
+        }
+        return;
+      }
+
+      setDevInvoices((prev) =>
         prev.map((item) => (item.id === invoiceId ? { ...item, status: 'approved' } : item)),
       );
-
-      const nextJeId = Math.max(0, ...journalEntries.map((item) => item.id)) + 1;
+      const nextJeId = Math.max(0, ...devJournalEntries.map((item) => item.id)) + 1;
       const { entry, controlAccount, offsetAccount, isAr } = buildAutoInvoiceJournal(
         nextJeId,
         inv,
-        accounts,
+        devAccounts,
       );
-      setJournalEntries((prev) => [entry, ...prev]);
-
-      setAccounts((prev) =>
+      setDevJournalEntries((prev) => [entry, ...prev]);
+      setDevAccounts((prev) =>
         prev.map((acc) => {
           if (controlAccount && acc.id === controlAccount.id) {
             return applyLineToAccount(acc, isAr ? inv.totalUsd : 0, isAr ? 0 : inv.totalUsd);
@@ -518,42 +733,69 @@ export function ErpStoreProvider({ children }: { children: ReactNode }) {
           return acc;
         }),
       );
-
-      if (liveMode && inv.apiId) {
-        void approveInvoiceApi(inv.apiId).then(invalidateDashboard).catch(reportSyncError);
-      }
     },
-    [accounts, invalidateDashboard, invoices, journalEntries, liveMode, reportSyncError],
+    [
+      devAccounts,
+      devJournalEntries,
+      invalidateDashboard,
+      invalidateResources,
+      invoices,
+      liveMode,
+      reportSyncError,
+    ],
   );
 
   const submitTimesheet = useCallback(
-    (timesheetId: string): HrRuleResult<void> => {
+    async (timesheetId: string): Promise<HrRuleResult<void>> => {
       const result = applySubmitTimesheet({ timesheetId, timesheets, periods: payrollPeriods });
       if (!result.ok) return result;
-      setTimesheets(result.data.timesheets);
-      if (liveMode) void submitTimesheetApi(timesheetId).catch(reportSyncError);
+
+      if (liveMode) {
+        try {
+          await submitTimesheetApi(timesheetId);
+          await invalidateResources('timesheets');
+          return { ok: true, data: undefined };
+        } catch (err) {
+          reportSyncError(err);
+          return { ok: false, code: mapHrApiError(err) };
+        }
+      }
+
+      setDevTimesheets(result.data.timesheets);
       return { ok: true, data: undefined };
     },
-    [liveMode, payrollPeriods, reportSyncError, timesheets],
+    [invalidateResources, liveMode, payrollPeriods, reportSyncError, timesheets],
   );
 
   const submitLeaveRequest = useCallback(
-    (leaveId: string): HrRuleResult<void> => {
+    async (leaveId: string): Promise<HrRuleResult<void>> => {
       const result = applySubmitLeave({ leaveId, leaves: leaveRequests, periods: payrollPeriods });
       if (!result.ok) return result;
-      setLeaveRequests(result.data.leaves);
-      if (liveMode) void submitLeaveRequestApi(leaveId).catch(reportSyncError);
+
+      if (liveMode) {
+        try {
+          await submitLeaveRequestApi(leaveId);
+          await invalidateResources('leaveRequests');
+          return { ok: true, data: undefined };
+        } catch (err) {
+          reportSyncError(err);
+          return { ok: false, code: mapHrApiError(err) };
+        }
+      }
+
+      setDevLeaveRequests(result.data.leaves);
       return { ok: true, data: undefined };
     },
-    [leaveRequests, liveMode, payrollPeriods, reportSyncError],
+    [invalidateResources, leaveRequests, liveMode, payrollPeriods, reportSyncError],
   );
 
   const decideTimesheet = useCallback(
-    (
+    async (
       timesheetId: string,
       decision: 'approved' | 'rejected',
       approvedBy: string,
-    ): HrRuleResult<void> => {
+      reason = 'Rejected by manager',
+    ): Promise<HrRuleResult<void>> => {
       const target = timesheets.find((ts) => ts.id === timesheetId);
       const result = applyTimesheetDecision({
         timesheetId,
@@ -564,9 +806,25 @@ export function ErpStoreProvider({ children }: { children: ReactNode }) {
       });
       if (!result.ok) return result;
 
-      setTimesheets(result.data.timesheets);
+      if (liveMode) {
+        try {
+          if (decision === 'approved') {
+            await approveTimesheetApi(timesheetId);
+            invalidateDashboard();
+          } else {
+            await rejectTimesheetApi(timesheetId, { reason });
+          }
+          await invalidateResources('timesheets', 'projects');
+          return { ok: true, data: undefined };
+        } catch (err) {
+          reportSyncError(err);
+          return { ok: false, code: mapHrApiError(err) };
+        }
+      }
+
+      setDevTimesheets(result.data.timesheets);
       if (decision === 'approved' && target) {
-        setProjects((prev) =>
+        setDevProjects((prev) =>
           prev.map((p) =>
             p.id === target.projectId
               ? { ...p, loggedHours: Number((p.loggedHours + target.hours).toFixed(1)) }
@@ -574,26 +832,18 @@ export function ErpStoreProvider({ children }: { children: ReactNode }) {
           ),
         );
       }
-      if (liveMode) {
-        if (decision === 'approved') {
-          void approveTimesheetApi(timesheetId).then(invalidateDashboard).catch(reportSyncError);
-        } else {
-          void rejectTimesheetApi(timesheetId, { reason: 'Rejected by manager' }).catch(
-            reportSyncError,
-          );
-        }
-      }
       return { ok: true, data: undefined };
     },
-    [invalidateDashboard, liveMode, payrollPeriods, reportSyncError, timesheets],
+    [invalidateDashboard, invalidateResources, liveMode, payrollPeriods, reportSyncError, timesheets],
   );
 
   const decideLeaveRequest = useCallback(
-    (
+    async (
       leaveId: string,
       decision: 'approved' | 'rejected',
       approvedBy: string,
-    ): HrRuleResult<void> => {
+      reason = 'Rejected by HR',
+    ): Promise<HrRuleResult<void>> => {
       const result = applyLeaveDecision({
         leaveId,
         decision,
@@ -604,22 +854,39 @@ export function ErpStoreProvider({ children }: { children: ReactNode }) {
       });
       if (!result.ok) return result;
 
-      setProfiles(result.data.profiles);
-      setLeaveRequests(result.data.leaves);
       if (liveMode) {
-        if (decision === 'approved') {
-          void approveLeaveRequestApi(leaveId).then(invalidateDashboard).catch(reportSyncError);
-        } else {
-          void rejectLeaveRequestApi(leaveId, { reason: 'Rejected by HR' }).catch(reportSyncError);
+        try {
+          if (decision === 'approved') {
+            await approveLeaveRequestApi(leaveId);
+            invalidateDashboard();
+          } else {
+            await rejectLeaveRequestApi(leaveId, { reason });
+          }
+          await invalidateResources('leaveRequests', 'profiles');
+          return { ok: true, data: undefined };
+        } catch (err) {
+          reportSyncError(err);
+          return { ok: false, code: mapHrApiError(err) };
         }
       }
+
+      setDevProfiles(result.data.profiles);
+      setDevLeaveRequests(result.data.leaves);
       return { ok: true, data: undefined };
     },
-    [invalidateDashboard, leaveRequests, liveMode, payrollPeriods, profiles, reportSyncError],
+    [
+      invalidateDashboard,
+      invalidateResources,
+      leaveRequests,
+      liveMode,
+      payrollPeriods,
+      profiles,
+      reportSyncError,
+    ],
   );
 
   const lockPeriod = useCallback(
-    (periodId: string, lockedBy: string): HrRuleResult<void> => {
+    async (periodId: string, lockedBy: string): Promise<HrRuleResult<void>> => {
       const result = applyLockPeriod({
         periodId,
         periods: payrollPeriods,
@@ -630,15 +897,32 @@ export function ErpStoreProvider({ children }: { children: ReactNode }) {
       });
       if (!result.ok) return result;
 
-      setPayrollPeriods(result.data.periods);
-      setLeaveRequests(result.data.leaves);
-      setTimesheets(result.data.timesheets);
       if (liveMode) {
-        void lockPayrollPeriodApi(periodId).then(invalidateDashboard).catch(reportSyncError);
+        try {
+          await lockPayrollPeriodApi(periodId);
+          await invalidateResources('payrollPeriods', 'leaveRequests', 'timesheets');
+          invalidateDashboard();
+          return { ok: true, data: undefined };
+        } catch (err) {
+          reportSyncError(err);
+          return { ok: false, code: mapHrApiError(err) };
+        }
       }
+
+      setDevPayrollPeriods(result.data.periods);
+      setDevLeaveRequests(result.data.leaves);
+      setDevTimesheets(result.data.timesheets);
       return { ok: true, data: undefined };
     },
-    [invalidateDashboard, leaveRequests, liveMode, payrollPeriods, reportSyncError, timesheets],
+    [
+      invalidateDashboard,
+      invalidateResources,
+      leaveRequests,
+      liveMode,
+      payrollPeriods,
+      reportSyncError,
+      timesheets,
+    ],
   );
 
   const value = useMemo<ErpStoreValue>(
@@ -652,12 +936,16 @@ export function ErpStoreProvider({ children }: { children: ReactNode }) {
       payrollPeriods,
       journalEntries,
       invoices,
+      hasMore,
+      loadingMore,
+      loadMore,
       lastSyncError,
       clearSyncError,
       addDepartment,
       addAccount,
       addPayrollPeriod,
       addProfile,
+      updateUserProfile,
       addProject,
       addTimesheet,
       addLeaveRequest,
@@ -686,10 +974,13 @@ export function ErpStoreProvider({ children }: { children: ReactNode }) {
       decideLeaveRequest,
       decideTimesheet,
       departments,
+      hasMore,
       invoices,
       journalEntries,
       lastSyncError,
       leaveRequests,
+      loadMore,
+      loadingMore,
       lockPeriod,
       payrollPeriods,
       profiles,
@@ -697,6 +988,7 @@ export function ErpStoreProvider({ children }: { children: ReactNode }) {
       submitLeaveRequest,
       submitTimesheet,
       timesheets,
+      updateUserProfile,
     ],
   );
 

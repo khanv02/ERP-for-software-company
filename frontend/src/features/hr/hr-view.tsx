@@ -28,15 +28,23 @@ export function HrView() {
     profiles,
     leaveRequests: leaves,
     payrollPeriods: periods,
+    hasMore,
+    loadingMore,
+    loadMore,
     addPayrollPeriod,
     decideLeaveRequest,
     lockPeriod,
   } = useErpStore();
   const [tab, setTab] = useState<HrTab>('leaves');
+  const activeResource =
+    tab === 'leaves' ? 'leaveRequests' : tab === 'employees' ? 'profiles' : 'payrollPeriods';
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
 
   const [lockingPeriod, setLockingPeriod] = useState<PayrollPeriod | null>(null);
+  const [rejectingLeave, setRejectingLeave] = useState<LeaveRequest | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [periodModalOpen, setPeriodModalOpen] = useState(false);
   const [periodKey, setPeriodKey] = useState('');
@@ -83,22 +91,46 @@ export function HrView() {
   const paginatedLeaves = leaveSlice.items;
   const paginatedProfiles = profileSlice.items;
 
-  const handleLeaveDecision = (leave: LeaveRequest, decision: 'approved' | 'rejected') => {
+  const handleLeaveDecision = async (
+    leave: LeaveRequest,
+    decision: 'approved' | 'rejected',
+    reason?: string,
+  ) => {
     setErrorMsg(null);
-    const result = decideLeaveRequest(leave.id, decision, profile.profileId);
-    if (!result.ok) {
-      if (result.code === 'PERIOD_LOCKED') {
-        setErrorMsg(t.hrPage.periodLockedError);
-      } else if (result.code === 'INSUFFICIENT_LEAVE') {
-        setErrorMsg(t.hrPage.insufficientLeave);
+    setBusyId(leave.id);
+    try {
+      const result = await decideLeaveRequest(leave.id, decision, profile.profileId, reason);
+      if (!result.ok) {
+        if (result.code === 'PERIOD_LOCKED') {
+          setErrorMsg(t.hrPage.periodLockedError);
+        } else if (result.code === 'INSUFFICIENT_LEAVE') {
+          setErrorMsg(t.hrPage.insufficientLeave);
+        }
       }
+    } finally {
+      setBusyId(null);
     }
   };
 
-  const handleConfirmLock = () => {
+  const handleConfirmReject = async (e: FormEvent) => {
+    e.preventDefault();
+    const target = rejectingLeave;
+    const reason = rejectReason.trim();
+    if (!target || !reason) return;
+    setRejectingLeave(null);
+    setRejectReason('');
+    await handleLeaveDecision(target, 'rejected', reason);
+  };
+
+  const handleConfirmLock = async () => {
     if (!lockingPeriod || lockingPeriod.status === 'locked') return;
-    lockPeriod(lockingPeriod.id, profile.profileId);
-    setLockingPeriod(null);
+    setBusyId(lockingPeriod.id);
+    try {
+      await lockPeriod(lockingPeriod.id, profile.profileId);
+      setLockingPeriod(null);
+    } finally {
+      setBusyId(null);
+    }
   };
 
   const handleCreatePeriod = (e: FormEvent) => {
@@ -274,15 +306,20 @@ export function HrView() {
                           <div className={styles.actionGroup}>
                             <button
                               type="button"
+                              disabled={busyId === leave.id}
                               className={`${styles.actionBtn} ${styles.approveBtn}`}
-                              onClick={() => handleLeaveDecision(leave, 'approved')}
+                              onClick={() => void handleLeaveDecision(leave, 'approved')}
                             >
                               {t.hrPage.approve}
                             </button>
                             <button
                               type="button"
+                              disabled={busyId === leave.id}
                               className={`${styles.actionBtn} ${styles.rejectBtn}`}
-                              onClick={() => handleLeaveDecision(leave, 'rejected')}
+                              onClick={() => {
+                                setRejectReason('');
+                                setRejectingLeave(leave);
+                              }}
                             >
                               {t.hrPage.reject}
                             </button>
@@ -386,8 +423,15 @@ export function HrView() {
           )}
         </div>
 
-        {totalPages > 1 && (
-          <Pagination page={currentPage} totalPages={totalPages} onChange={setPage} />
+        {(totalPages > 1 || hasMore[activeResource]) && (
+          <Pagination
+            page={currentPage}
+            totalPages={totalPages}
+            onChange={setPage}
+            hasMore={hasMore[activeResource]}
+            loadingMore={loadingMore[activeResource]}
+            onLoadMore={() => void loadMore(activeResource)}
+          />
         )}
       </section>
 
@@ -410,7 +454,12 @@ export function HrView() {
               >
                 {t.dashboard.cancel}
               </button>
-              <button type="button" className={styles.lockBtn} onClick={handleConfirmLock}>
+              <button
+                type="button"
+                className={styles.lockBtn}
+                disabled={busyId === lockingPeriod.id}
+                onClick={() => void handleConfirmLock()}
+              >
                 <Lock size={13} aria-hidden />
                 {t.hrPage.confirmLock}
               </button>
@@ -483,6 +532,50 @@ export function HrView() {
             </button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(rejectingLeave)}
+        onClose={() => setRejectingLeave(null)}
+        ariaLabel={t.hrPage.reject}
+      >
+        {rejectingLeave && (
+          <form className={styles.modal} onSubmit={(e) => void handleConfirmReject(e)}>
+            <h3 className={styles.modalTitle}>
+              {t.hrPage.reject} — {rejectingLeave.employeeName}
+            </h3>
+            <label className={`${styles.formField} ${styles.formFieldFull}`}>
+              <span className={styles.formLabel}>
+                {locale === 'vi' ? 'Lý do từ chối' : 'Rejection Reason'}
+              </span>
+              <input
+                type="text"
+                className={styles.formInput}
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                placeholder={locale === 'vi' ? 'Nhập lý do...' : 'Enter reason...'}
+                maxLength={500}
+                required
+              />
+            </label>
+            <div className={styles.modalActions}>
+              <button
+                type="button"
+                className={styles.secondaryBtn}
+                onClick={() => setRejectingLeave(null)}
+              >
+                {t.dashboard.cancel}
+              </button>
+              <button
+                type="submit"
+                className={`${styles.actionBtn} ${styles.rejectBtn}`}
+                style={{ height: 36, padding: '0 14px', fontSize: 13 }}
+              >
+                {t.hrPage.reject}
+              </button>
+            </div>
+          </form>
+        )}
       </Modal>
     </div>
   );

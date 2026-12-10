@@ -22,6 +22,7 @@ import { formatCurrencyAmount } from '@/lib/currency';
 import { useErpStore } from '@/lib/erp-store';
 import { useLanguage } from '@/lib/i18n';
 import { paginate } from '@/lib/paginate';
+import { useRole } from '@/lib/role-context';
 import { corporateCard } from './mock-data';
 import { InvoiceModal, JournalEntryModal } from './transaction-modals';
 import styles from './transactions.module.css';
@@ -34,11 +35,15 @@ type ModalKind = 'journal' | 'invoice' | null;
 
 export function TransactionsView() {
   const { locale, t } = useLanguage();
+  const { isDevAuth } = useRole();
   const { settings } = useCompanySettings();
   const {
     accounts,
     journalEntries: entries,
     invoices,
+    hasMore,
+    loadingMore,
+    loadMore,
     addJournalEntry,
     addInvoice,
     approveInvoice,
@@ -49,6 +54,7 @@ export function TransactionsView() {
   const [journalPage, setJournalPage] = useState(1);
   const [invoicePage, setInvoicePage] = useState(1);
   const [modal, setModal] = useState<ModalKind>(null);
+  const [approvingId, setApprovingId] = useState<number | null>(null);
 
   const dateFormat = new Intl.DateTimeFormat(locale === 'vi' ? 'vi-VN' : 'en-GB', {
     day: '2-digit',
@@ -332,16 +338,22 @@ export function TransactionsView() {
           </table>
         </div>
 
-        {journalTotalPages > 1 && (
+        {(journalTotalPages > 1 || hasMore.journalEntries) && (
           <Pagination
             page={currentJournalPage}
             totalPages={journalTotalPages}
             onChange={setJournalPage}
+            hasMore={hasMore.journalEntries}
+            loadingMore={loadingMore.journalEntries}
+            onLoadMore={() => void loadMore('journalEntries')}
           />
         )}
       </section>
 
-      <div className={styles.bottomGrid}>
+      <div
+        className={styles.bottomGrid}
+        style={!isDevAuth ? { gridTemplateColumns: 'minmax(0, 1fr)' } : undefined}
+      >
         <section className={styles.card} aria-labelledby="invoice-title">
           <div className={styles.journalHeader}>
             <h2 id="invoice-title" className={styles.cardTitle}>
@@ -392,8 +404,12 @@ export function TransactionsView() {
                       {inv.status === 'submitted' ? (
                         <button
                           type="button"
+                          disabled={approvingId === inv.id}
                           className={`${dataStyles.actionBtn} ${dataStyles.approveBtn}`}
-                          onClick={() => approveInvoice(inv.id)}
+                          onClick={() => {
+                            setApprovingId(inv.id);
+                            void approveInvoice(inv.id).finally(() => setApprovingId(null));
+                          }}
                         >
                           <Check size={13} aria-hidden />{' '}
                           {locale === 'vi' ? 'Duyệt' : 'Approve'}
@@ -409,110 +425,117 @@ export function TransactionsView() {
               </tbody>
             </table>
           </div>
-          {invoiceTotalPages > 1 && (
+          {(invoiceTotalPages > 1 || hasMore.invoices) && (
             <Pagination
               page={currentInvoicePage}
               totalPages={invoiceTotalPages}
               onChange={setInvoicePage}
+              hasMore={hasMore.invoices}
+              loadingMore={loadingMore.invoices}
+              onLoadMore={() => void loadMore('invoices')}
             />
           )}
         </section>
 
-        <section ref={paymentRef} className={styles.card} aria-labelledby="payments-title">
-          <h2 id="payments-title" className={styles.cardTitle}>
-            {t.transactionsPage.paymentsExpenses}
-          </h2>
+        {isDevAuth && (
+          <section ref={paymentRef} className={styles.card} aria-labelledby="payments-title">
+            <h2 id="payments-title" className={styles.cardTitle}>
+              {t.transactionsPage.paymentsExpenses}
+            </h2>
 
-          <div className={styles.paymentBody}>
-            <div className={`corp-card ${styles.virtualCard}`}>
-              <div className={styles.cardTop}>
-                <span className={styles.cardBrand}>{settings.cardBrand}</span>
-                <span className={styles.cardTier}>{t.transactionsPage.premiumAccount}</span>
-              </div>
-              <p className={`${styles.cardNumber} ${styles.tabular}`}>
-                {corporateCard.maskedNumber}
-              </p>
-              <div className={styles.cardBottom}>
-                <div>
-                  <span className={styles.cardMetaLabel}>{t.transactionsPage.cardHolder}</span>
-                  <p className={styles.cardMetaValue}>{corporateCard.holder}</p>
+            <div className={styles.paymentBody}>
+              <div className={`corp-card ${styles.virtualCard}`}>
+                <div className={styles.cardTop}>
+                  <span className={styles.cardBrand}>{settings.cardBrand}</span>
+                  <span className={styles.cardTier}>{t.transactionsPage.premiumAccount}</span>
                 </div>
-                <div>
-                  <span className={styles.cardMetaLabel}>{t.transactionsPage.expireDate}</span>
-                  <p className={`${styles.cardMetaValue} ${styles.tabular}`}>
-                    {corporateCard.expiry}
+                <p className={`${styles.cardNumber} ${styles.tabular}`}>
+                  {corporateCard.maskedNumber}
+                </p>
+                <div className={styles.cardBottom}>
+                  <div>
+                    <span className={styles.cardMetaLabel}>{t.transactionsPage.cardHolder}</span>
+                    <p className={styles.cardMetaValue}>{corporateCard.holder}</p>
+                  </div>
+                  <div>
+                    <span className={styles.cardMetaLabel}>{t.transactionsPage.expireDate}</span>
+                    <p className={`${styles.cardMetaValue} ${styles.tabular}`}>
+                      {corporateCard.expiry}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className={styles.metrics}>
+                <div className={styles.metric}>
+                  <p className={`${styles.metricValue} ${styles.metricBlue} ${styles.tabular}`}>
+                    {formatCurrencyAmount(corporateCard.balanceUsd, 'USD', true, locale)}
                   </p>
+                  <p className={styles.metricLabel}>{t.transactionsPage.currentBalance}</p>
                 </div>
+
+                <div className={styles.metric}>
+                  <p className={`${styles.metricValue} ${styles.metricGreen} ${styles.tabular}`}>
+                    {formatCurrencyAmount(corporateCard.incomeUsd, 'USD', true, locale)}
+                  </p>
+                  <p className={styles.metricLabel}>{t.transactionsPage.income}</p>
+                </div>
+
+                <div className={styles.metric}>
+                  <p className={`${styles.metricValue} ${styles.metricRed} ${styles.tabular}`}>
+                    {formatCurrencyAmount(corporateCard.expensesUsd, 'USD', true, locale)}
+                  </p>
+                  <p className={styles.metricLabel}>{t.transactionsPage.outcome}</p>
+                </div>
+
+                <label
+                  className={styles.toggleRow}
+                  title={t.common.comingSoon}
+                  style={{ opacity: 0.55, cursor: 'not-allowed' }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={false}
+                    disabled
+                    className={styles.toggleInput}
+                  />
+                  <span className={styles.toggleTrack} aria-hidden />
+                  <span className={styles.toggleLabel}>
+                    {t.transactionsPage.deactivateCard} ({t.common.comingSoon})
+                  </span>
+                </label>
               </div>
             </div>
 
-            <div className={styles.metrics}>
-              <div className={styles.metric}>
-                <p className={`${styles.metricValue} ${styles.metricBlue} ${styles.tabular}`}>
-                  {formatCurrencyAmount(corporateCard.balanceUsd, 'USD', true, locale)}
-                </p>
-                <p className={styles.metricLabel}>{t.transactionsPage.currentBalance}</p>
-              </div>
-
-              <div className={styles.metric}>
-                <p className={`${styles.metricValue} ${styles.metricGreen} ${styles.tabular}`}>
-                  {formatCurrencyAmount(corporateCard.incomeUsd, 'USD', true, locale)}
-                </p>
-                <p className={styles.metricLabel}>{t.transactionsPage.income}</p>
-              </div>
-
-              <div className={styles.metric}>
-                <p className={`${styles.metricValue} ${styles.metricRed} ${styles.tabular}`}>
-                  {formatCurrencyAmount(corporateCard.expensesUsd, 'USD', true, locale)}
-                </p>
-                <p className={styles.metricLabel}>{t.transactionsPage.outcome}</p>
-              </div>
-
-              <label
-                className={styles.toggleRow}
-                title={t.common.comingSoon}
-                style={{ opacity: 0.55, cursor: 'not-allowed' }}
-              >
-                <input
-                  type="checkbox"
-                  checked={false}
-                  disabled
-                  className={styles.toggleInput}
+            <div className={styles.limitWrap}>
+              <div className={styles.limitTrack}>
+                <div
+                  className={`limit-bar-fill ${styles.limitFill}`}
+                  style={{ width: `${limitPercent}%` }}
                 />
-                <span className={styles.toggleTrack} aria-hidden />
-                <span className={styles.toggleLabel}>
-                  {t.transactionsPage.deactivateCard} ({t.common.comingSoon})
+              </div>
+              <div className={styles.limitMeta}>
+                <span>{t.transactionsPage.monthlyLimit}</span>
+                <span className={styles.tabular}>
+                  {formatCurrencyAmount(corporateCard.monthlyUsedUsd, 'USD', true, locale)} /{' '}
+                  {formatCurrencyAmount(corporateCard.monthlyLimitUsd, 'USD', true, locale)}
                 </span>
-              </label>
+              </div>
             </div>
-          </div>
-
-          <div className={styles.limitWrap}>
-            <div className={styles.limitTrack}>
-              <div
-                className={`limit-bar-fill ${styles.limitFill}`}
-                style={{ width: `${limitPercent}%` }}
-              />
-            </div>
-            <div className={styles.limitMeta}>
-              <span>{t.transactionsPage.monthlyLimit}</span>
-              <span className={styles.tabular}>
-                {formatCurrencyAmount(corporateCard.monthlyUsedUsd, 'USD', true, locale)} /{' '}
-                {formatCurrencyAmount(corporateCard.monthlyLimitUsd, 'USD', true, locale)}
-              </span>
-            </div>
-          </div>
-        </section>
+          </section>
+        )}
       </div>
 
       {modal === 'journal' && (
         <JournalEntryModal
           accounts={accounts}
           onClose={() => setModal(null)}
-          onCreated={(input) => {
-            const nextId = addJournalEntry(input);
-            setExpandedId(nextId);
-            setJournalPage(1);
+          onCreated={async (input) => {
+            const nextId = await addJournalEntry(input);
+            if (nextId !== null) {
+              setExpandedId(nextId);
+              setJournalPage(1);
+            }
           }}
         />
       )}
@@ -521,8 +544,8 @@ export function TransactionsView() {
         <InvoiceModal
           accounts={accounts}
           onClose={() => setModal(null)}
-          onCreated={(input) => {
-            addInvoice(input);
+          onCreated={async (input) => {
+            await addInvoice(input);
             setInvoicePage(1);
           }}
         />

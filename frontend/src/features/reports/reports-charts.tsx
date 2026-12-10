@@ -1,15 +1,15 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
+import type { ReportRow } from '@erp/shared';
 import { formatCurrencyAmount } from '@/lib/currency';
 import { useLanguage } from '@/lib/i18n';
 import styles from './reports-charts.module.css';
 
 gsap.registerPlugin(useGSAP);
 
-// Monthly Revenue vs Operating Cost (USD) inspired by docs/figma/Graph.png & EZ Business Dashboard Dark.png
 const MONTHLY_SERIES = [
   { month: 'Jul', revenue: 16200, cost: 9800 },
   { month: 'Aug', revenue: 18400, cost: 10600 },
@@ -26,6 +26,7 @@ const COST_BREAKDOWN = [
   { key: 'designQa', pct: 10, color: '#34d399' },
 ] as const;
 
+const PALETTE = ['#9896f1', '#67d5f0', '#f7a2e5', '#34d399'] as const;
 const PLOT_TOP = 16;
 const PLOT_BOTTOM = 164;
 const PLOT_HEIGHT = PLOT_BOTTOM - PLOT_TOP;
@@ -37,12 +38,65 @@ function computeNiceAxisMax(values: readonly number[], step = 5000): number {
   return Math.max(step * 2, Math.ceil((peak * 1.1) / step) * step);
 }
 
-export function ReportsCharts() {
+interface ReportsChartsProps {
+  rows?: readonly ReportRow[];
+  isLive?: boolean;
+}
+
+export function ReportsCharts({ rows = [], isLive = false }: ReportsChartsProps) {
   const { locale, t } = useLanguage();
   const rootRef = useRef<HTMLDivElement>(null);
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+
+  const monthlySeries = useMemo(() => {
+    if (!isLive) return MONTHLY_SERIES;
+    const byPeriod = new Map<string, { month: string; revenue: number; cost: number }>();
+    for (const r of rows) {
+      if (r.kind !== 'pnl') continue;
+      const entry = byPeriod.get(r.period) ?? { month: r.period, revenue: 0, cost: 0 };
+      if (r.accountType === 'revenue') entry.revenue += r.amountUsd;
+      else if (r.accountType === 'expense') entry.cost += r.amountUsd;
+      byPeriod.set(r.period, entry);
+    }
+    return [...byPeriod.values()]
+      .sort((a, b) => a.month.localeCompare(b.month))
+      .slice(-6);
+  }, [isLive, rows]);
+
+  const costSegments = useMemo(() => {
+    if (!isLive) {
+      return COST_BREAKDOWN.map((seg) => ({
+        label: t.reportsPage.costBuckets[seg.key],
+        pct: seg.pct,
+        color: seg.color,
+      }));
+    }
+    const byDept = new Map<string, number>();
+    for (const r of rows) {
+      if (r.kind !== 'department_cost' || r.amountUsd <= 0) continue;
+      byDept.set(r.label, (byDept.get(r.label) ?? 0) + r.amountUsd);
+    }
+    const total = [...byDept.values()].reduce((s, v) => s + v, 0);
+    if (total <= 0) return [];
+    return [...byDept.entries()].map(([label, val], idx) => ({
+      label,
+      pct: Math.round((val / total) * 100),
+      color: PALETTE[idx % PALETTE.length],
+    }));
+  }, [isLive, rows, t.reportsPage.costBuckets]);
+
+  const netMarginLabel = useMemo(() => {
+    if (!isLive) return '42.6%';
+    const totals = monthlySeries.reduce(
+      (acc, cur) => ({ revenue: acc.revenue + cur.revenue, cost: acc.cost + cur.cost }),
+      { revenue: 0, cost: 0 },
+    );
+    if (totals.revenue <= 0) return '—';
+    return `${(((totals.revenue - totals.cost) / totals.revenue) * 100).toFixed(1)}%`;
+  }, [isLive, monthlySeries]);
+
   const maxValue = computeNiceAxisMax(
-    MONTHLY_SERIES.flatMap((item) => [item.revenue, item.cost]),
+    monthlySeries.flatMap((item) => [item.revenue, item.cost]),
   );
   const yTicks = [0, maxValue / 2, maxValue];
 
@@ -94,89 +148,95 @@ export function ReportsCharts() {
           </div>
         </div>
 
-        <svg
-          className={styles.barSvg}
-          viewBox="0 0 460 192"
-          role="img"
-          aria-label={t.reportsPage.revenueVsCost}
-        >
-          {yTicks.map((tick) => {
-            const y = PLOT_BOTTOM - (tick / maxValue) * PLOT_HEIGHT;
-            return (
-              <g key={tick}>
-                <line x1={38} y1={y} x2={446} y2={y} className={styles.gridLine} />
-                <text x={32} y={y + 4} textAnchor="end" className={styles.axisText}>
-                  {tick === 0 ? '0' : `${tick / 1000}k`}
-                </text>
-              </g>
-            );
-          })}
+        {monthlySeries.length === 0 ? (
+          <p style={{ padding: '48px 0', textAlign: 'center', color: 'var(--text-muted)' }}>
+            {t.common.noResults}
+          </p>
+        ) : (
+          <svg
+            className={styles.barSvg}
+            viewBox="0 0 460 192"
+            role="img"
+            aria-label={t.reportsPage.revenueVsCost}
+          >
+            {yTicks.map((tick) => {
+              const y = PLOT_BOTTOM - (tick / maxValue) * PLOT_HEIGHT;
+              return (
+                <g key={tick}>
+                  <line x1={38} y1={y} x2={446} y2={y} className={styles.gridLine} />
+                  <text x={32} y={y + 4} textAnchor="end" className={styles.axisText}>
+                    {tick === 0 ? '0' : `${tick / 1000}k`}
+                  </text>
+                </g>
+              );
+            })}
 
-          {MONTHLY_SERIES.map((item, idx) => {
-            const groupX = 56 + idx * 66;
-            const revH = (item.revenue / maxValue) * PLOT_HEIGHT;
-            const costH = (item.cost / maxValue) * PLOT_HEIGHT;
-            const isHovered = hoveredIdx === idx;
+            {monthlySeries.map((item, idx) => {
+              const groupX = 56 + idx * 66;
+              const revH = (item.revenue / maxValue) * PLOT_HEIGHT;
+              const costH = (item.cost / maxValue) * PLOT_HEIGHT;
+              const isHovered = hoveredIdx === idx;
 
-            return (
-              <g
-                key={item.month}
-                onMouseEnter={() => setHoveredIdx(idx)}
-                onMouseLeave={() => setHoveredIdx(null)}
-              >
-                <rect
-                  className={`report-bar ${styles.barRect}`}
-                  x={groupX}
-                  y={PLOT_BOTTOM - revH}
-                  width={16}
-                  height={revH}
-                  rx={6}
-                  fill="#9896f1"
-                />
-                <rect
-                  className={`report-bar ${styles.barRect}`}
-                  x={groupX + 20}
-                  y={PLOT_BOTTOM - costH}
-                  width={16}
-                  height={costH}
-                  rx={6}
-                  fill="#67d5f0"
-                />
-                <text
-                  x={groupX + 18}
-                  y={184}
-                  textAnchor="middle"
-                  className={styles.axisText}
+              return (
+                <g
+                  key={item.month}
+                  onMouseEnter={() => setHoveredIdx(idx)}
+                  onMouseLeave={() => setHoveredIdx(null)}
                 >
-                  {item.month}
-                </text>
-                {isHovered && (
-                  <g>
-                    <rect
-                      x={Math.min(342, Math.max(40, groupX - 32))}
-                      y={4}
-                      width={112}
-                      height={22}
-                      rx={6}
-                      fill="#2d2c48"
-                    />
-                    <text
-                      x={Math.min(342, Math.max(40, groupX - 32)) + 56}
-                      y={18}
-                      textAnchor="middle"
-                      fill="#fff"
-                      fontSize="10"
-                      fontWeight="600"
-                    >
-                      {formatCurrencyAmount(item.revenue, 'USD', true, locale)} /{' '}
-                      {formatCurrencyAmount(item.cost, 'USD', true, locale)}
-                    </text>
-                  </g>
-                )}
-              </g>
-            );
-          })}
-        </svg>
+                  <rect
+                    className={`report-bar ${styles.barRect}`}
+                    x={groupX}
+                    y={PLOT_BOTTOM - revH}
+                    width={16}
+                    height={revH}
+                    rx={6}
+                    fill="#9896f1"
+                  />
+                  <rect
+                    className={`report-bar ${styles.barRect}`}
+                    x={groupX + 20}
+                    y={PLOT_BOTTOM - costH}
+                    width={16}
+                    height={costH}
+                    rx={6}
+                    fill="#67d5f0"
+                  />
+                  <text
+                    x={groupX + 18}
+                    y={184}
+                    textAnchor="middle"
+                    className={styles.axisText}
+                  >
+                    {item.month}
+                  </text>
+                  {isHovered && (
+                    <g>
+                      <rect
+                        x={Math.min(342, Math.max(40, groupX - 32))}
+                        y={4}
+                        width={112}
+                        height={22}
+                        rx={6}
+                        fill="#2d2c48"
+                      />
+                      <text
+                        x={Math.min(342, Math.max(40, groupX - 32)) + 56}
+                        y={18}
+                        textAnchor="middle"
+                        fill="#fff"
+                        fontSize="10"
+                        fontWeight="600"
+                      >
+                        {formatCurrencyAmount(item.revenue, 'USD', true, locale)} /{' '}
+                        {formatCurrencyAmount(item.cost, 'USD', true, locale)}
+                      </text>
+                    </g>
+                  )}
+                </g>
+              );
+            })}
+          </svg>
+        )}
       </section>
 
       <section className={styles.chartCard} aria-labelledby="cost-mix-title">
@@ -186,62 +246,68 @@ export function ReportsCharts() {
           </h3>
         </div>
 
-        <div className={styles.donutBody}>
-          <div className={styles.donutWrap}>
-            <svg
-              className={`donut-ring ${styles.donutSvg}`}
-              viewBox="0 0 160 160"
-              role="img"
-              aria-label={t.reportsPage.costBreakdown}
-            >
-              <circle
-                cx={80}
-                cy={80}
-                r={RADIUS}
-                fill="none"
-                stroke="rgba(255, 255, 255, 0.08)"
-                strokeWidth={18}
-              />
-              {COST_BREAKDOWN.map((seg) => {
-                const segLength = (seg.pct / 100) * CIRCUMFERENCE;
-                const dashOffset = -((cumulativePct / 100) * CIRCUMFERENCE);
-                cumulativePct += seg.pct;
+        {costSegments.length === 0 ? (
+          <p style={{ padding: '48px 0', textAlign: 'center', color: 'var(--text-muted)' }}>
+            {t.common.noResults}
+          </p>
+        ) : (
+          <div className={styles.donutBody}>
+            <div className={styles.donutWrap}>
+              <svg
+                className={`donut-ring ${styles.donutSvg}`}
+                viewBox="0 0 160 160"
+                role="img"
+                aria-label={t.reportsPage.costBreakdown}
+              >
+                <circle
+                  cx={80}
+                  cy={80}
+                  r={RADIUS}
+                  fill="none"
+                  stroke="rgba(255, 255, 255, 0.08)"
+                  strokeWidth={18}
+                />
+                {costSegments.map((seg) => {
+                  const segLength = (seg.pct / 100) * CIRCUMFERENCE;
+                  const dashOffset = -((cumulativePct / 100) * CIRCUMFERENCE);
+                  cumulativePct += seg.pct;
 
-                return (
-                  <circle
-                    key={seg.key}
-                    className="donut-seg"
-                    cx={80}
-                    cy={80}
-                    r={RADIUS}
-                    fill="none"
-                    stroke={seg.color}
-                    strokeWidth={18}
-                    strokeDasharray={`${Math.max(0, segLength - 3)} ${CIRCUMFERENCE}`}
-                    strokeDashoffset={dashOffset}
-                    strokeLinecap="butt"
-                  />
-                );
-              })}
-            </svg>
-            <div className={styles.donutCenter}>
-              <p className={styles.donutValue}>42.6%</p>
-              <p className={styles.donutLabel}>{t.reportsPage.netMargin}</p>
+                  return (
+                    <circle
+                      key={seg.label}
+                      className="donut-seg"
+                      cx={80}
+                      cy={80}
+                      r={RADIUS}
+                      fill="none"
+                      stroke={seg.color}
+                      strokeWidth={18}
+                      strokeDasharray={`${Math.max(0, segLength - 3)} ${CIRCUMFERENCE}`}
+                      strokeDashoffset={dashOffset}
+                      strokeLinecap="butt"
+                    />
+                  );
+                })}
+              </svg>
+              <div className={styles.donutCenter}>
+                <p className={styles.donutValue}>{netMarginLabel}</p>
+                <p className={styles.donutLabel}>{t.reportsPage.netMargin}</p>
+              </div>
             </div>
-          </div>
 
-          <ul className={styles.breakdownList}>
-            {COST_BREAKDOWN.map((seg) => (
-              <li key={seg.key} className={styles.breakdownItem}>
-                <span className={styles.breakdownName}>
-                  <span className={styles.dot} style={{ background: seg.color }} />
-                  {t.reportsPage.costBuckets[seg.key]}
-                </span>
-                <span className={styles.breakdownPct}>{seg.pct}%</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+            <ul className={styles.breakdownList}>
+              {costSegments.map((seg) => (
+                <li key={seg.label} className={styles.breakdownItem}>
+                  <span className={styles.breakdownName}>
+                    <span className={styles.dot} style={{ background: seg.color }} />
+                    {seg.label}
+                  </span>
+                  <span className={styles.breakdownPct}>{seg.pct}%</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </section>
     </div>
   );

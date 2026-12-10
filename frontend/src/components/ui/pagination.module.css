@@ -48,3 +48,27 @@
   color: var(--text-muted);
   font-size: 13px;
 }
+
+.loadMoreBtn {
+  height: 28px;
+  padding: 0 12px;
+  margin-left: 8px;
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  border-radius: 6px;
+  background: transparent;
+  color: #f59e0b;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.loadMoreBtn:hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.12);
+}
+
+.loadMoreBtn:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}

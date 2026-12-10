@@ -68,11 +68,12 @@ export function ReportsView() {
       scopeEn: string;
       scopeVi: string;
       totalUsd: number;
+      unit: 'usd' | 'hours';
       status: 'ready' | 'draft';
     }>
   >(() => {
-    if (liveReports?.data && liveReports.data.length > 0) {
-      return liveReports.data.map((r, idx) => ({
+    if (!isDevAuth) {
+      return (liveReports?.data ?? []).map((r, idx) => ({
         id: idx + 1,
         nameEn: r.label,
         nameVi: r.label,
@@ -80,11 +81,15 @@ export function ReportsView() {
         scopeEn: r.kind,
         scopeVi: r.kind,
         totalUsd: r.amountUsd,
+        unit: r.unit ?? (r.kind === 'project_hours' ? 'hours' : 'usd'),
         status: 'ready' as const,
       }));
     }
-    return REPORTS.filter((r) => r.roles.includes(role));
-  }, [liveReports, role]);
+    return REPORTS.filter((r) => r.roles.includes(role)).map((r) => ({
+      ...r,
+      unit: 'usd' as const,
+    }));
+  }, [isDevAuth, liveReports, role]);
 
   const { items: paginated, page: currentPage, totalPages } = paginate(
     visibleReports,
@@ -119,7 +124,7 @@ export function ReportsView() {
         </div>
       )}
 
-      <ReportsCharts />
+      <ReportsCharts rows={liveReports?.data ?? []} isLive={!isDevAuth} />
 
       <section className={styles.card} aria-labelledby="reports-title">
         <div className={styles.header}>
@@ -163,25 +168,35 @@ export function ReportsView() {
               </tr>
             </thead>
             <tbody>
-              {paginated.map((r) => (
-                <tr key={r.id}>
-                  <td className={styles.strong}>
-                    {locale === 'vi' ? r.nameVi : r.nameEn}
-                  </td>
-                  <td className={styles.tabular}>{r.period}</td>
-                  <td>{locale === 'vi' ? r.scopeVi : r.scopeEn}</td>
-                  <td className={`${styles.alignRight} ${styles.tabular}`}>
-                    {formatCurrencyAmount(r.totalUsd, 'USD', true, locale)}
-                  </td>
-                  <td>
-                    <span
-                      className={`${styles.badge} ${r.status === 'ready' ? styles.badgeGreen : styles.badgeMuted}`}
-                    >
-                      {r.status === 'ready' ? t.reportsPage.ready : t.reportsPage.draft}
-                    </span>
+              {paginated.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className={styles.empty}>
+                    {t.common.noResults}
                   </td>
                 </tr>
-              ))}
+              ) : (
+                paginated.map((r) => (
+                  <tr key={r.id}>
+                    <td className={styles.strong}>
+                      {locale === 'vi' ? r.nameVi : r.nameEn}
+                    </td>
+                    <td className={styles.tabular}>{r.period}</td>
+                    <td>{locale === 'vi' ? r.scopeVi : r.scopeEn}</td>
+                    <td className={`${styles.alignRight} ${styles.tabular}`}>
+                      {r.unit === 'hours'
+                        ? `${r.totalUsd} h`
+                        : formatCurrencyAmount(r.totalUsd, 'USD', true, locale)}
+                    </td>
+                    <td>
+                      <span
+                        className={`${styles.badge} ${r.status === 'ready' ? styles.badgeGreen : styles.badgeMuted}`}
+                      >
+                        {r.status === 'ready' ? t.reportsPage.ready : t.reportsPage.draft}
+                      </span>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

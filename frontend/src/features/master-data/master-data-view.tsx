@@ -23,7 +23,8 @@ const PAGE_SIZE = 5;
 export function MasterDataView() {
   const { locale, t } = useLanguage();
   const { role } = useRole();
-  const { accounts, departments, addAccount, addDepartment } = useErpStore();
+  const { accounts, departments, hasMore, loadingMore, loadMore, addAccount, addDepartment } =
+    useErpStore();
   const [tab, setTab] = useState<'accounts' | 'departments'>('accounts');
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
@@ -233,8 +234,15 @@ export function MasterDataView() {
           </table>
         </div>
 
-        {totalPages > 1 && (
-          <Pagination page={currentPage} totalPages={totalPages} onChange={setPage} />
+        {(totalPages > 1 || hasMore[tab]) && (
+          <Pagination
+            page={currentPage}
+            totalPages={totalPages}
+            onChange={setPage}
+            hasMore={hasMore[tab]}
+            loadingMore={loadingMore[tab]}
+            onLoadMore={() => void loadMore(tab)}
+          />
         )}
       </section>
 

@@ -10,6 +10,7 @@ import { useCompanySettings } from "@/lib/company-settings";
 import { useErpStore } from "@/lib/erp-store";
 import { useLanguage } from "@/lib/i18n";
 import { paginate } from "@/lib/paginate";
+import { useRole } from "@/lib/role-context";
 
 type AdminTab = "users" | "settings";
 
@@ -17,8 +18,11 @@ const PAGE_SIZE = 5;
 
 export function AdminView() {
   const { locale, t } = useLanguage();
+  const { profile: me } = useRole();
   const { settings, updateSettings, resetSettings } = useCompanySettings();
-  const { profiles, departments, addProfile } = useErpStore();
+  const { profiles, departments, hasMore, loadingMore, loadMore, addProfile, updateUserProfile } =
+    useErpStore();
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [tab, setTab] = useState<AdminTab>("users");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
@@ -26,9 +30,9 @@ export function AdminView() {
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
-  const [departmentId, setDepartmentId] = useState(
-    departments.find((d) => d.code === "ENG")?.id ?? departments[0]?.id ?? "",
-  );
+  const [departmentId, setDepartmentId] = useState("");
+  const effectiveDepartmentId =
+    departmentId || departments.find((d) => d.code === "ENG")?.id || departments[0]?.id || "";
   const [role, setRole] = useState<UserRole>("employee");
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -82,7 +86,7 @@ export function AdminView() {
       email,
       fullName,
       role,
-      departmentId: departmentId || null,
+      departmentId: effectiveDepartmentId || null,
       position: null,
       contractType: "full_time",
     });
@@ -189,49 +193,109 @@ export function AdminView() {
                 <th>{t.adminPage.department}</th>
                 <th>{t.adminPage.role}</th>
                 <th>{t.adminPage.status}</th>
+                <th className={styles.alignRight}>{t.common.actions}</th>
               </tr>
             </thead>
             <tbody>
               {paginated.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className={styles.empty}>
+                  <td colSpan={6} className={styles.empty}>
                     {t.common.noResults}
                   </td>
                 </tr>
               ) : (
-                paginated.map((user) => (
-                  <tr key={user.id}>
-                    <td className={styles.strong}>{user.fullName}</td>
-                    <td>{user.email}</td>
-                    <td>
-                      {(user.departmentId ? departmentMap.get(user.departmentId) : null) ?? "—"}
-                    </td>
-                    <td>
-                      <span className={`${styles.badge} ${styles.badgeBlue}`}>
-                        {user.role.toUpperCase()}
-                      </span>
-                    </td>
-                    <td>
-                      <span
-                        className={`${styles.badge} ${user.status === "active" ? styles.badgeGreen : styles.badgeAmber}`}
-                      >
-                        {user.status === "active"
-                          ? t.adminPage.active
-                          : t.adminPage.invited}
-                      </span>
-                    </td>
-                  </tr>
-                ))
+                paginated.map((user) => {
+                  const isSelf = user.id === me.profileId;
+                  const isInactive = user.status === "inactive";
+                  return (
+                    <tr key={user.id}>
+                      <td className={styles.strong}>{user.fullName}</td>
+                      <td>{user.email}</td>
+                      <td>
+                        {(user.departmentId ? departmentMap.get(user.departmentId) : null) ?? "—"}
+                      </td>
+                      <td>
+                        <select
+                          aria-label={`${t.adminPage.role}: ${user.fullName}`}
+                          className={styles.formInput}
+                          style={{ height: 28, padding: "0 8px", fontSize: 12 }}
+                          value={user.role}
+                          disabled={isSelf || updatingId === user.id}
+                          onChange={(e) => {
+                            const nextRole = e.target.value as UserRole;
+                            setUpdatingId(user.id);
+                            void updateUserProfile(user.id, { role: nextRole }).finally(() =>
+                              setUpdatingId(null),
+                            );
+                          }}
+                        >
+                          {ROLES.map((item) => (
+                            <option key={item} value={item}>
+                              {item.toUpperCase()}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td>
+                        <span
+                          className={`${styles.badge} ${
+                            user.status === "active"
+                              ? styles.badgeGreen
+                              : isInactive
+                                ? styles.badgeMuted
+                                : styles.badgeAmber
+                          }`}
+                        >
+                          {user.status === "active"
+                            ? t.adminPage.active
+                            : isInactive
+                              ? locale === "vi"
+                                ? "Đã khóa"
+                                : "Inactive"
+                              : t.adminPage.invited}
+                        </span>
+                      </td>
+                      <td className={styles.alignRight}>
+                        {isSelf ? (
+                          "—"
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={updatingId === user.id}
+                            className={`${styles.actionBtn} ${isInactive ? styles.approveBtn : styles.rejectBtn}`}
+                            onClick={() => {
+                              setUpdatingId(user.id);
+                              void updateUserProfile(user.id, {
+                                status: isInactive ? "active" : "inactive",
+                              }).finally(() => setUpdatingId(null));
+                            }}
+                          >
+                            {isInactive
+                              ? locale === "vi"
+                                ? "Mở lại"
+                                : "Activate"
+                              : locale === "vi"
+                                ? "Khóa"
+                                : "Deactivate"}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
 
-            {totalPages > 1 && (
+            {(totalPages > 1 || hasMore.profiles) && (
               <Pagination
                 page={currentPage}
                 totalPages={totalPages}
                 onChange={setPage}
+                hasMore={hasMore.profiles}
+                loadingMore={loadingMore.profiles}
+                onLoadMore={() => void loadMore("profiles")}
               />
             )}
           </>
@@ -354,7 +418,7 @@ export function AdminView() {
                 </span>
                 <select
                   className={styles.formInput}
-                  value={departmentId}
+                  value={effectiveDepartmentId}
                   onChange={(e) => setDepartmentId(e.target.value)}
                 >
                   {departments.map((dept) => (

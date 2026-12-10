@@ -37,7 +37,7 @@ async function checkBackendHealth(): Promise<HealthResult> {
 
 export function ServiceStatusBar() {
   const { locale } = useLanguage();
-  const { isDevAuth, setDevMode } = useRole();
+  const { isDevAuth, canToggleDevMode, setDevMode } = useRole();
   const { lastSyncError, clearSyncError } = useErpStore();
   const queryClient = useQueryClient();
   const supabaseReady = isSupabaseConfigured();
@@ -105,31 +105,33 @@ export function ServiceStatusBar() {
       </div>
 
       <div className={styles.right}>
-        <span
-          className={styles.switchLabel}
-          title={
-            !supabaseReady
-              ? locale === 'vi'
-                ? 'Cần cấu hình Supabase (.env) để bật Live API'
-                : 'Configure Supabase (.env) to enable Live API'
-              : undefined
-          }
-        >
-          <span>
-            {isDevAuth ? 'Dev Mode (Mock)' : 'Live API'}
-          </span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={isDevAuth}
-            aria-label="Toggle Dev Mode"
-            disabled={!supabaseReady && isDevAuth}
-            className={`${styles.switchBtn} ${isDevAuth ? styles.switchBtnActive : ''}`}
-            onClick={handleToggleMode}
+        {canToggleDevMode && (
+          <span
+            className={styles.switchLabel}
+            title={
+              !supabaseReady
+                ? locale === 'vi'
+                  ? 'Cần cấu hình Supabase (.env) để bật Live API'
+                  : 'Configure Supabase (.env) to enable Live API'
+                : undefined
+            }
           >
-            <span className={styles.switchThumb} />
-          </button>
-        </span>
+            <span>
+              {isDevAuth ? 'Dev Mode (Mock)' : 'Live API'}
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={isDevAuth}
+              aria-label="Toggle Dev Mode"
+              disabled={!supabaseReady && isDevAuth}
+              className={`${styles.switchBtn} ${isDevAuth ? styles.switchBtnActive : ''}`}
+              onClick={handleToggleMode}
+            >
+              <span className={styles.switchThumb} />
+            </button>
+          </span>
+        )}
 
         <button
           type="button"

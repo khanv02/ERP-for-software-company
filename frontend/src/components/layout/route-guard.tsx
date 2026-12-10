@@ -7,17 +7,17 @@ import { useRole } from '@/lib/role-context';
 export function RouteGuard({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { canAccess, defaultRoute } = useRole();
+  const { authLoading, canAccess, defaultRoute } = useRole();
 
   const allowed = canAccess(pathname);
 
   useEffect(() => {
-    if (!allowed) {
+    if (!authLoading && !allowed) {
       router.replace(defaultRoute);
     }
-  }, [allowed, defaultRoute, router]);
+  }, [allowed, authLoading, defaultRoute, router]);
 
-  if (!allowed) {
+  if (authLoading || !allowed) {
     return null;
   }
 

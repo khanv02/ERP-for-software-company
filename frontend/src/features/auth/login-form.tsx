@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { ROLES, getDefaultRoute, loginSchema, type UserRole } from '@erp/shared';
+import { fetchMe } from '@/features/admin/api';
 import { useCompanySettings } from '@/lib/company-settings';
 import { useLanguage } from '@/lib/i18n';
 import { ROLE_PROFILES, useRole } from '@/lib/role-context';
@@ -42,14 +43,24 @@ export function LoginForm() {
 
     setSubmitting(true);
     const { error: authError } = await supabase.auth.signInWithPassword(parsed.data);
-    setSubmitting(false);
 
     if (authError) {
+      setSubmitting(false);
       setError(authError.message);
       return;
     }
 
-    router.push('/dashboard');
+    let nextRoute: string = '/dashboard';
+    try {
+      const { data } = await fetchMe();
+      nextRoute = getDefaultRoute(data.role);
+    } catch {
+      nextRoute = '/dashboard';
+    } finally {
+      setSubmitting(false);
+    }
+
+    router.push(nextRoute);
     router.refresh();
   };
 

@@ -4,8 +4,6 @@ import type {
   CreateDepartmentInput,
   Department,
   Paginated,
-  UpdateAccountInput,
-  UpdateDepartmentInput,
 } from '@erp/shared';
 import { apiFetch } from '@/lib/api-client';
 
@@ -22,13 +20,6 @@ export function createDepartment(input: CreateDepartmentInput) {
   });
 }
 
-export function updateDepartment(id: string, input: UpdateDepartmentInput) {
-  return apiFetch<{ data: Department }>(`/api/v1/departments/${id}`, {
-    method: 'PATCH',
-    body: JSON.stringify(input),
-  });
-}
-
 export function fetchAccounts(cursor?: string, limit = 50) {
   const qs = new URLSearchParams({ limit: String(limit) });
   if (cursor) qs.set('cursor', cursor);
@@ -38,13 +29,6 @@ export function fetchAccounts(cursor?: string, limit = 50) {
 export function createAccount(input: CreateAccountInput) {
   return apiFetch<{ data: Account }>('/api/v1/accounts', {
     method: 'POST',
-    body: JSON.stringify(input),
-  });
-}
-
-export function updateAccount(id: string, input: UpdateAccountInput) {
-  return apiFetch<{ data: Account }>(`/api/v1/accounts/${id}`, {
-    method: 'PATCH',
     body: JSON.stringify(input),
   });
 }

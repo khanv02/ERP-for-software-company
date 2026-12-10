@@ -20,7 +20,6 @@ import { useRole } from '@/lib/role-context';
 type ProjectsTab = 'projects' | 'timesheets';
 
 const PAGE_SIZE = 5;
-const DEFAULT_PM_ID = '11111111-1111-4111-8111-111111111104';
 
 const projectTone: Record<Project['status'], string> = {
   active: styles.badgeGreen,
@@ -36,6 +35,9 @@ export function ProjectsView() {
     projects,
     timesheets,
     payrollPeriods,
+    hasMore,
+    loadingMore,
+    loadMore,
     addProject,
     decideTimesheet,
   } = useErpStore();
@@ -52,14 +54,19 @@ export function ProjectsView() {
   const [budgetUsd, setBudgetUsd] = useState('25000');
   const [formError, setFormError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [rejectingTsId, setRejectingTsId] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
 
   const pmCandidates = useMemo(
     () => profiles.filter((p) => p.role === 'pm' || p.role === 'admin'),
     [profiles],
   );
-  const [selectedPmId, setSelectedPmId] = useState(
-    role === 'pm' ? profile.profileId : (pmCandidates[0]?.id ?? DEFAULT_PM_ID),
-  );
+  const [selectedPmId, setSelectedPmId] = useState('');
+  const effectivePmId =
+    role === 'pm'
+      ? profile.profileId
+      : (selectedPmId || pmCandidates[0]?.id || profile.profileId);
 
   const activeProjectsCount = projects.filter((p) => p.status === 'active').length;
   const activePeriod = payrollPeriods[0];
@@ -107,7 +114,7 @@ export function ProjectsView() {
     e.preventDefault();
     setFormError(null);
 
-    const pmId = role === 'pm' ? profile.profileId : selectedPmId || DEFAULT_PM_ID;
+    const pmId = effectivePmId;
     const pmOwner = profiles.find((p) => p.id === pmId);
     const parsed = createProjectSchema.safeParse({
       code: code.trim().toUpperCase(),
@@ -137,12 +144,31 @@ export function ProjectsView() {
     setModalOpen(false);
   };
 
-  const handleTimesheetDecision = (id: string, decision: 'approved' | 'rejected') => {
+  const handleTimesheetDecision = async (
+    id: string,
+    decision: 'approved' | 'rejected',
+    reason?: string,
+  ) => {
     setActionError(null);
-    const result = decideTimesheet(id, decision, profile.profileId);
-    if (!result.ok && result.code === 'PERIOD_LOCKED') {
-      setActionError(t.projectsPage.periodLockedError);
+    setBusyId(id);
+    try {
+      const result = await decideTimesheet(id, decision, profile.profileId, reason);
+      if (!result.ok && result.code === 'PERIOD_LOCKED') {
+        setActionError(t.projectsPage.periodLockedError);
+      }
+    } finally {
+      setBusyId(null);
     }
+  };
+
+  const handleConfirmReject = async (e: FormEvent) => {
+    e.preventDefault();
+    const targetId = rejectingTsId;
+    const reason = rejectReason.trim();
+    if (!targetId || !reason) return;
+    setRejectingTsId(null);
+    setRejectReason('');
+    await handleTimesheetDecision(targetId, 'rejected', reason);
   };
 
   return (
@@ -311,15 +337,20 @@ export function ProjectsView() {
                           <div className={styles.actionGroup}>
                             <button
                               type="button"
+                              disabled={busyId === ts.id}
                               className={`${styles.actionBtn} ${styles.approveBtn}`}
-                              onClick={() => handleTimesheetDecision(ts.id, 'approved')}
+                              onClick={() => void handleTimesheetDecision(ts.id, 'approved')}
                             >
                               {t.hrPage.approve}
                             </button>
                             <button
                               type="button"
+                              disabled={busyId === ts.id}
                               className={`${styles.actionBtn} ${styles.rejectBtn}`}
-                              onClick={() => handleTimesheetDecision(ts.id, 'rejected')}
+                              onClick={() => {
+                                setRejectReason('');
+                                setRejectingTsId(ts.id);
+                              }}
                             >
                               {t.hrPage.reject}
                             </button>
@@ -336,8 +367,15 @@ export function ProjectsView() {
           )}
         </div>
 
-        {totalPages > 1 && (
-          <Pagination page={currentPage} totalPages={totalPages} onChange={setPage} />
+        {(totalPages > 1 || hasMore[tab]) && (
+          <Pagination
+            page={currentPage}
+            totalPages={totalPages}
+            onChange={setPage}
+            hasMore={hasMore[tab]}
+            loadingMore={loadingMore[tab]}
+            onLoadMore={() => void loadMore(tab)}
+          />
         )}
       </section>
 
@@ -384,7 +422,7 @@ export function ProjectsView() {
                   <span className={styles.formLabel}>PM</span>
                   <select
                     className={styles.formInput}
-                    value={selectedPmId}
+                    value={effectivePmId}
                     onChange={(e) => setSelectedPmId(e.target.value)}
                   >
                     {pmCandidates.map((pm) => (
@@ -437,6 +475,46 @@ export function ProjectsView() {
               </button>
             </div>
           </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(rejectingTsId)}
+        onClose={() => setRejectingTsId(null)}
+        ariaLabel={t.hrPage.reject}
+      >
+        <form className={styles.modal} onSubmit={(e) => void handleConfirmReject(e)}>
+          <h3 className={styles.modalTitle}>{t.hrPage.reject} Timesheet</h3>
+          <label className={`${styles.formField} ${styles.formFieldFull}`}>
+            <span className={styles.formLabel}>
+              {locale === 'vi' ? 'Lý do từ chối' : 'Rejection Reason'}
+            </span>
+            <input
+              type="text"
+              className={styles.formInput}
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder={locale === 'vi' ? 'Nhập lý do...' : 'Enter reason...'}
+              maxLength={500}
+              required
+            />
+          </label>
+          <div className={styles.modalActions}>
+            <button
+              type="button"
+              className={styles.secondaryBtn}
+              onClick={() => setRejectingTsId(null)}
+            >
+              {t.dashboard.cancel}
+            </button>
+            <button
+              type="submit"
+              className={`${styles.actionBtn} ${styles.rejectBtn}`}
+              style={{ height: 36, padding: '0 14px', fontSize: 13 }}
+            >
+              {t.hrPage.reject}
+            </button>
+          </div>
+        </form>
       </Modal>
     </div>
   );

@@ -16,7 +16,7 @@ import { useLanguage } from '@/lib/i18n';
 interface JournalEntryModalProps {
   accounts: readonly AccountRecord[];
   onClose: () => void;
-  onCreated: (input: CreateJournalEntryInput) => void;
+  onCreated: (input: CreateJournalEntryInput) => void | Promise<void>;
 }
 
 export function JournalEntryModal({ accounts, onClose, onCreated }: JournalEntryModalProps) {
@@ -30,7 +30,7 @@ export function JournalEntryModal({ accounts, onClose, onCreated }: JournalEntry
   const [amount, setAmount] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setFormError(null);
 
@@ -58,7 +58,7 @@ export function JournalEntryModal({ accounts, onClose, onCreated }: JournalEntry
       return;
     }
 
-    onCreated(parsed.data);
+    await onCreated(parsed.data);
     onClose();
   };
 
@@ -161,7 +161,7 @@ export function JournalEntryModal({ accounts, onClose, onCreated }: JournalEntry
 interface InvoiceModalProps {
   accounts: readonly AccountRecord[];
   onClose: () => void;
-  onCreated: (input: CreateInvoiceInput) => void;
+  onCreated: (input: CreateInvoiceInput) => void | Promise<void>;
 }
 
 export function InvoiceModal({ accounts, onClose, onCreated }: InvoiceModalProps) {
@@ -177,7 +177,7 @@ export function InvoiceModal({ accounts, onClose, onCreated }: InvoiceModalProps
   const [totalUsd, setTotalUsd] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setFormError(null);
 
@@ -197,7 +197,7 @@ export function InvoiceModal({ accounts, onClose, onCreated }: InvoiceModalProps
       return;
     }
 
-    onCreated(parsed.data);
+    await onCreated(parsed.data);
     onClose();
   };
 
