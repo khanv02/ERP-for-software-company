@@ -15,6 +15,7 @@ export const leaveRequestSchema = z.object({
   endDate: isoDateSchema,
   days: z.number().positive().multipleOf(0.5),
   reason: z.string().nullable(),
+  rejectionReason: z.string().nullable().optional(),
   status: approvalStatusSchema,
   approvedBy: idSchema.nullable(),
   payrollPeriodId: idSchema.nullable(),

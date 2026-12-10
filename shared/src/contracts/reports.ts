@@ -37,6 +37,8 @@ export const reportRowSchema = z.object({
   label: z.string(),
   period: z.string(),
   amountUsd: z.number().finite(),
+  unit: z.enum(['usd', 'hours']).optional(),
+  accountType: z.enum(['revenue', 'expense']).optional(),
 });
 export type ReportRow = z.infer<typeof reportRowSchema>;
 

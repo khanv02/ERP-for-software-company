@@ -43,6 +43,7 @@ export const timesheetSchema = z.object({
   weekStart: weekStartSchema,
   hours: z.number().positive().max(80),
   note: z.string().nullable(),
+  rejectionReason: z.string().nullable().optional(),
   status: approvalStatusSchema,
   approvedBy: idSchema.nullable(),
   payrollPeriodId: idSchema.nullable(),
