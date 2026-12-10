@@ -8,13 +8,16 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import {
+  companySettingsSchema,
   cursorQuerySchema,
   idSchema,
   inviteUserSchema,
   updateUserSchema,
+  type CompanySettings,
   type CursorQuery,
   type InviteUserInput,
   type UpdateUserInput,
@@ -50,7 +53,7 @@ export class UsersController {
   @Post()
   @HttpCode(HttpStatus.CREATED)
   @Roles('admin')
-  async invite(
+  async create(
     @Body(new ZodValidationPipe(inviteUserSchema)) body: InviteUserInput,
   ) {
     return { data: await this.adminService.inviteUser(body) };
@@ -64,5 +67,24 @@ export class UsersController {
     @Body(new ZodValidationPipe(updateUserSchema)) body: UpdateUserInput,
   ) {
     return { data: await this.adminService.updateUser(user, id, body) };
+  }
+}
+
+@Controller('company-settings')
+export class CompanySettingsController {
+  constructor(@Inject(AdminService) private readonly adminService: AdminService) {}
+
+  @Get()
+  async get(@CurrentUser() user: AuthUser) {
+    return { data: await this.adminService.getCompanySettings(user) };
+  }
+
+  @Put()
+  @Roles('admin')
+  async replace(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(companySettingsSchema)) body: CompanySettings,
+  ) {
+    return { data: await this.adminService.replaceCompanySettings(user, body) };
   }
 }

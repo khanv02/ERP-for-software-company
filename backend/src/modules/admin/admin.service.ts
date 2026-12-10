@@ -1,5 +1,6 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type {
+  CompanySettings,
   CursorQuery,
   InviteUserInput,
   Paginated,
@@ -23,6 +24,26 @@ interface ProfileRow {
   hourly_rate_usd: number;
   status: Profile['status'];
   created_at: string;
+}
+
+interface CompanySettingsRow {
+  company_name: string;
+  email_domain: string;
+  card_brand: string;
+}
+
+const DEFAULT_SETTINGS: CompanySettings = {
+  companyName: '',
+  emailDomain: 'software.com',
+  cardBrand: 'Software Corp',
+};
+
+function toCompanySettings(row: CompanySettingsRow): CompanySettings {
+  return {
+    companyName: row.company_name,
+    emailDomain: row.email_domain,
+    cardBrand: row.card_brand,
+  };
 }
 
 const PROFILE_COLUMNS =
@@ -129,5 +150,43 @@ export class AdminService {
 
     throwIfSupabaseError(error);
     return toProfile(data as ProfileRow);
+  }
+
+  async getCompanySettings(user: AuthUser): Promise<CompanySettings> {
+    const client = this.supabase.createUserClient(user.accessToken);
+    const { data, error } = await client
+      .from('company_settings')
+      .select('company_name, email_domain, card_brand')
+      .eq('id', true)
+      .maybeSingle();
+
+    throwIfSupabaseError(error);
+    return data ? toCompanySettings(data as CompanySettingsRow) : DEFAULT_SETTINGS;
+  }
+
+  async replaceCompanySettings(
+    user: AuthUser,
+    input: CompanySettings,
+  ): Promise<CompanySettings> {
+    const normalizedDomain = input.emailDomain.trim().replace(/^@+/, '').toLowerCase();
+    const client = this.supabase.createUserClient(user.accessToken);
+    const { data, error } = await client
+      .from('company_settings')
+      .upsert(
+        {
+          id: true,
+          company_name: input.companyName.trim(),
+          email_domain: normalizedDomain || DEFAULT_SETTINGS.emailDomain,
+          card_brand: input.cardBrand.trim() || DEFAULT_SETTINGS.cardBrand,
+          updated_at: new Date().toISOString(),
+          updated_by: user.id,
+        },
+        { onConflict: 'id' },
+      )
+      .select('company_name, email_domain, card_brand')
+      .single();
+
+    throwIfSupabaseError(error);
+    return toCompanySettings(data as CompanySettingsRow);
   }
 }
