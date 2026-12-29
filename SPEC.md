@@ -28,6 +28,7 @@ Build self-hosted Connected Modular Monolith ERP unifying Admin, Master Data, HR
 - `0003_audit_payments_and_resubmission.sql`: immutable `audit_logs`, invoice `paid`/`reversed` lifecycle (`rpc_pay_invoice`, `rpc_reverse_invoice`), rejected resubmission support.
 - `0004_search_indexes.sql`: `pg_trgm` + `unaccent` extensions, `immutable_unaccent(text)`, GIN trigram indexes ∀ searchable ERP tables.
 - `0005_project_tasks.sql`: `project_tasks` Kanban table, `erp_app` RLS policies (admin/pm/employee), board & `pg_trgm` indexes.
+- `0006_fix_pm_task_update_rls.sql`: allow `pm` assigned to task on other project → update `status|position` under RLS.
 
 ### §I.api (`backend/` NestJS BFF `/api/v1/*`)
 - Envelope: `200/201 { data, meta?: { nextCursor: string | null, limit: number } }` | `4xx/5xx { error: { code: string, message: string, details?: unknown } }`
@@ -57,8 +58,8 @@ Build self-hosted Connected Modular Monolith ERP unifying Admin, Master Data, HR
   - `hr`: `/dashboard`, `/calendar`, `/master-data`, `/hr`, `/reports`, `/my-workspace`
   - `finance`: `/dashboard`, `/calendar`, `/master-data`, `/transactions`, `/reports`, `/my-workspace`
   - `pm`: `/dashboard`, `/calendar`, `/projects`, `/reports`, `/my-workspace`
-  - `employee`: `/my-workspace`, `/calendar` (`/` → `/my-workspace`; other roles `/` → `/dashboard`)
-- Grouped domain Sidebar, Vuexy-style Dashboard (Statistics strip + diverging Revenue Report), Admin Roles & Permissions matrix, Company Calendar (`/calendar`), Project Kanban Board (`/projects`), Global Topbar search (`Ctrl+K` / `⌘K`), CSV & Print/PDF exports.
+  - `employee`: `/my-workspace` (My Tasks), `/my-workspace/{timesheets,leaves,payslips,profile}`, `/calendar` (`/` → `/my-workspace`; other roles `/` → `/dashboard`)
+- Grouped domain Sidebar (6 standalone Employee pages), minimalist monochrome `</>` `BrandLogo` + `icon.svg`, Vuexy-style Dashboard (Statistics strip + diverging Revenue Report), Admin Roles & Permissions matrix, Company Calendar (`/calendar`), Project Kanban Board (`/projects`), PM Budget Burn & Team Workload, HR Utilization & Burnout, Finance AR/AP Aging, Global Topbar search (`Ctrl+K` / `⌘K`), CSV & Print/PDF exports.
 
 ## §V Invariants
 - `V1`: `∀` `/api/v1/*` req (non-public) → verify HS256 JWT + Redis revocation (`revoked:user:<id>`) before handler; missing/invalid/revoked → `401`.
@@ -85,6 +86,7 @@ T24|x|Migrate from Supabase to standalone PostgreSQL 16 (`erp_app` `NOBYPASSRLS`
 T25|x|Implement Redis Tier 1 & Tier 2: `RedisThrottlerStorage`, L1-first FX stampede lock, cache-aside (`auth:profile`, `company_settings`, versioned `dashboard`/`reports`), per-email login lockout, `IdempotencyInterceptor` + unit tests|V1,V7,V15
 T26|x|Add Global Search (`0004_search_indexes.sql`, `GET /api/v1/search`, Topbar `Ctrl+K`, server-side `?q=` across list pages), Resend/Slack `NotificationService`, and Print/PDF + Payslip CSV exports|V3,V9,V11,V15
 T27|x|Add Vuexy-inspired grouped Sidebar & Dashboard (Statistics + diverging P&L Revenue Report), Admin Roles & Permissions Matrix, Company Calendar (`/calendar`), and Project Kanban Board (`0005_project_tasks.sql`, `/api/v1/tasks`)|V2,V3,V9,V10,V11
+T28|x|Phase A role upgrades & audit hardening: Employee 6-page Sidebar split (`/my-workspace/{timesheets,leaves,payslips,profile}`), PM Budget Burn & Team Workload, HR Utilization & Burnout (`computeTeamUtilization`), Finance AR/AP Aging (`computeAgingBuckets`), `0006_fix_pm_task_update_rls.sql`, tightened UI copy, minimalist monochrome `</>` logo|V2,V3,V5,V9,V10,V11
 
 ## §B Bugs
 id|date|cause|fix
