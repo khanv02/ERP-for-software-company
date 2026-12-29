@@ -1,0 +1,21 @@
+sequenceDiagram
+  participant U as Finance User
+  participant FE as Frontend UI
+  participant GUARD as JWT + Roles Guard
+  participant RD as Redis 7
+  participant SVC as TransactionsService
+  participant PG as Postgres 16 RPC
+  participant AUD as AuditService
+
+  U->>FE: Click Mark Paid
+  FE->>GUARD: POST /api/v1/invoices/:id/pay (Cookie)
+  GUARD->>RD: GET revoked:user:id
+  RD-->>GUARD: null (valid iatMs)
+  GUARD->>PG: Load active profile
+  GUARD->>SVC: payInvoice(id, user)
+  SVC->>PG: rpc_pay_invoice(id, user.id)
+  Note over SVC,PG: FOR UPDATE -> Dr Cash / Cr AR -> status=paid
+  PG-->>SVC: Updated Invoice
+  SVC->>AUD: INSERT immutable audit_logs
+  SVC-->>FE: 200 Invoice (paid)
+  FE-->>U: Refresh Paid badge & Cash balance

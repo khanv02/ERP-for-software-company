@@ -1,13 +1,13 @@
 # AGENTS.md
 
 ## 1. Project Context & Tech Stack
-**ERP for a software company** built as a **Connected Modular Monolith**, unifying HR, PM, Finance, and Admin on a single source of truth (**Supabase PostgreSQL**).
+**ERP for a software company** built as a **Connected Modular Monolith**, unifying HR, PM, Finance, Audit, and Admin on a single source of truth (**PostgreSQL 16 + Redis 7**).
 
-- **Runtime & Package Manager:** Node.js `>=20.0.0` (dev: `v24.13.0`), `pnpm` workspaces (`>=9.0.0`).
-- **Frontend (`frontend/`):** Next.js `^15.2.0` (App Router), React `^19.0.0`, TypeScript `^5.8.2`, `@tanstack/react-query`, `@supabase/ssr` `^0.5.2`, `@supabase/supabase-js` `^2.49.1`, `lucide-react` `^1.88.0`.
-- **Backend (`backend/`):** NestJS `^12.6.3` (`@nestjs/platform-express`), TypeScript `^5.8.2`, `tsx` `^4.19.3`, `@supabase/supabase-js` `^2.49.1`, Zod `^3.24.2`.
+- **Runtime & Package Manager:** Node.js `>=20.0.0`, `pnpm` workspaces (`>=9.0.0`).
+- **Frontend (`frontend/`):** Next.js `^15.2.0` (App Router), React `^19.0.0`, TypeScript `^5.8.2`, `@tanstack/react-query`, `gsap`, `lucide-react` `^1.88.0`.
+- **Backend (`backend/`):** NestJS `^12.6.3` (`@nestjs/platform-express`), TypeScript `^5.8.2`, `pg` (node-postgres), `ioredis`, `jsonwebtoken`, `cookie-parser`, `helmet`, `@nestjs/throttler`, `@nestjs/swagger`, Zod `^3.24.2`.
 - **Shared (`shared/`):** `@erp/shared` package containing Zod `^3.24.2`, shared TypeScript types/DTOs, and constants.
-- **Database & Auth (`supabase/`):** Supabase (PostgreSQL + RLS + Auth JWT + Storage + Migrations).
+- **Database & Cache (`db/`, `docker/`):** Standalone PostgreSQL 16 (RLS via `erp_app` `NOBYPASSRLS` + `SET LOCAL app.current_user_id`, triggers, views, atomic PL/pgSQL RPCs) + Redis 7 (FX caching & instant JWT session revocation).
 
 ---
 
@@ -27,8 +27,8 @@ docker compose -f docker/docker-compose.yml up --build   # Run frontend + backen
 ---
 
 ## 3. Architecture & Directory Map
-Dependency flow: `frontend` → `@erp/shared` ← `backend` → `supabase`.
-Frontend must **not** contain heavy business logic or secret keys; all business operations go through the Backend API (with Supabase JWT in `Authorization: Bearer <token>`).
+Dependency flow: `frontend` → `@erp/shared` ← `backend` → `PostgreSQL 16 + Redis 7`.
+Frontend must **not** contain heavy business logic or secret keys; all business operations go through the Backend API (with HttpOnly `erp_session` JWT cookie).
 
 ```text
 erp/
@@ -73,9 +73,9 @@ erp/
 ---
 
 ## 5. Boundaries (Do's & Don'ts)
-- **DO NOT** edit SQL files in `supabase/migrations/` that have already been applied; always create a new migration file for schema changes.
+- **DO NOT** edit SQL files in `db/migrations/` that have already been applied; always create a new migration file for schema changes.
 - **DO NOT** manually edit `pnpm-lock.yaml`, commit `.env` / `.env.local`, or hardcode API keys/JWT secrets.
-- **DO NOT** bypass Supabase JWT verification, backend role guards, or disable RLS in `supabase/` for convenience.
+- **DO NOT** bypass JWT verification, backend role guards, or PostgreSQL RLS (`erp_app`) for convenience.
 - **DO NOT** allow editing/deleting records in `locked` status (locked timesheets/leaves for payroll or invoicing).
 - **DO NOT** automatically run the test suite after code edits; only run tests when explicitly requested by the user (prefer `pnpm typecheck` for quick checks).
 - **KEEP IT MINIMAL:** Avoid premature infrastructure (Redis, queues, microservices) until scale-out is explicitly required.

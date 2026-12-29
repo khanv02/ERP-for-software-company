@@ -1,0 +1,163 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 972.896 1145.9" width="972.896" height="1145.9" style="--bg:#1a1b26;--fg:#a9b1d6;--line:#3d59a1;--accent:#7aa2f7;--muted:#565f89;background:var(--bg)">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap');
+  text { font-family: 'Inter', system-ui, sans-serif; }
+  svg {
+    /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
+    --_text:          var(--fg);
+    --_text-sec:      var(--muted, color-mix(in srgb, var(--fg) 60%, var(--bg)));
+    --_text-muted:    var(--muted, color-mix(in srgb, var(--fg) 40%, var(--bg)));
+    --_text-faint:    color-mix(in srgb, var(--fg) 25%, var(--bg));
+    --_line:          var(--line, color-mix(in srgb, var(--fg) 50%, var(--bg)));
+    --_arrow:         var(--accent, color-mix(in srgb, var(--fg) 85%, var(--bg)));
+    --_node-fill:     var(--surface, color-mix(in srgb, var(--fg) 3%, var(--bg)));
+    --_node-stroke:   var(--border, color-mix(in srgb, var(--fg) 20%, var(--bg)));
+    --_group-fill:    var(--bg);
+    --_group-hdr:     color-mix(in srgb, var(--fg) 5%, var(--bg));
+    --_inner-stroke:  color-mix(in srgb, var(--fg) 12%, var(--bg));
+    --_key-badge:     color-mix(in srgb, var(--fg) 10%, var(--bg));
+  }
+</style>
+<defs>
+  <marker id="arrowhead" markerWidth="8" markerHeight="5" refX="7" refY="2.5" orient="auto">
+    <polygon points="0 0, 8 2.5, 0 5" fill="var(--_arrow)" stroke="var(--_arrow)" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+  <marker id="arrowhead-start" markerWidth="8" markerHeight="5" refX="1" refY="2.5" orient="auto-start-reverse">
+    <polygon points="8 0, 0 2.5, 8 5" fill="var(--_arrow)" stroke="var(--_arrow)" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+</defs>
+<g class="subgraph" data-id="FE" data-label="Frontend — Next.js 15 (:3000)">
+  <rect x="525.9306666666666" y="40" width="314.776" height="301.40000000000003" rx="0" ry="0" fill="var(--_group-fill)" stroke="var(--_node-stroke)" stroke-width="1" />
+  <rect x="525.9306666666666" y="40" width="314.776" height="28" rx="0" ry="0" fill="var(--_group-hdr)" stroke="var(--_node-stroke)" stroke-width="1" />
+  <text x="537.9306666666666" y="54" font-size="12" font-weight="600" fill="var(--_text-sec)" dy="4.199999999999999">Frontend — Next.js 15 (:3000)</text>
+</g>
+<g class="subgraph" data-id="SH" data-label="@erp/shared (Single Source of Truth)">
+  <rect x="40" y="956.1" width="453.344" height="113.80000000000001" rx="0" ry="0" fill="var(--_group-fill)" stroke="var(--_node-stroke)" stroke-width="1" />
+  <rect x="40" y="956.1" width="453.344" height="28" rx="0" ry="0" fill="var(--_group-hdr)" stroke="var(--_node-stroke)" stroke-width="1" />
+  <text x="52" y="970.1" font-size="12" font-weight="600" fill="var(--_text-sec)" dy="4.199999999999999">@erp/shared (Single Source of Truth)</text>
+</g>
+<g class="subgraph" data-id="BE" data-label="Backend — NestJS 12 (:4000)">
+  <rect x="544.0956666666667" y="453.70000000000005" width="206.58899999999997" height="412.1" rx="0" ry="0" fill="var(--_group-fill)" stroke="var(--_node-stroke)" stroke-width="1" />
+  <rect x="544.0956666666667" y="453.70000000000005" width="206.58899999999997" height="28" rx="0" ry="0" fill="var(--_group-hdr)" stroke="var(--_node-stroke)" stroke-width="1" />
+  <text x="556.0956666666667" y="467.70000000000005" font-size="12" font-weight="600" fill="var(--_text-sec)" dy="4.199999999999999">Backend — NestJS 12 (:4000)</text>
+</g>
+<g class="subgraph" data-id="DATA" data-label="Docker Services">
+  <rect x="517.344" y="978.1" width="415.5519999999999" height="127.80000000000001" rx="0" ry="0" fill="var(--_group-fill)" stroke="var(--_node-stroke)" stroke-width="1" />
+  <rect x="517.344" y="978.1" width="415.5519999999999" height="28" rx="0" ry="0" fill="var(--_group-hdr)" stroke="var(--_node-stroke)" stroke-width="1" />
+  <text x="529.344" y="992.1" font-size="12" font-weight="600" fill="var(--_text-sec)" dy="4.199999999999999">Docker Services</text>
+</g>
+<polyline class="edge" data-from="FE" data-to="SH" data-style="dotted" data-arrow-start="false" data-arrow-end="true" data-label="imports" points="599.9591666666666,341.40000000000003 599.9591666666666,375.40000000000003 191.11466666666666,375.40000000000003 191.11466666666666,956.1" fill="none" stroke="var(--_line)" stroke-width="1" stroke-dasharray="4 4" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="BE" data-to="SH" data-style="dotted" data-arrow-start="false" data-arrow-end="true" data-label="imports" points="612.8615,865.8000000000001 612.8615,883.8000000000001 342.22933333333333,883.8000000000001 342.22933333333333,956.1" fill="none" stroke="var(--_line)" stroke-width="1" stroke-dasharray="4 4" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="MW" data-to="SETUP" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="/me check" points="759.6421666666666,325.40000000000003 759.6421666666666,375.40000000000003 684.8211666666666,375.40000000000003 684.8211666666666,435.70000000000005 671.6718333333333,435.70000000000005 671.6718333333333,497.70000000000005" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="APIC" data-to="SETUP" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="Cookie JWT" points="609.9591666666666,325.40000000000003 609.9591666666666,435.70000000000005 623.1085,435.70000000000005 623.1085,497.70000000000005" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="INFRA" data-to="PG" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="erp_app / erp_admin" points="671.9188333333333,849.8000000000001 671.9188333333333,899.8000000000001 826.6374999999999,899.8000000000001 826.6374999999999,1011.1" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="INFRA" data-to="RD" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="ioredis" points="622.8615,849.8000000000001 622.8615,1011.1" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="UI" data-to="STORE" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="609.9591666666666,137.8 609.9591666666666,177.8" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="STORE" data-to="APIC" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="609.9591666666666,231.60000000000002 609.9591666666666,271.6" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="SETUP" data-to="GUARDS" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="647.3901666666667,551.5 647.3901666666667,591.5" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="GUARDS" data-to="MODS" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="647.3901666666667,645.3000000000001 647.3901666666667,685.3000000000001" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="MODS" data-to="INFRA" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="647.3901666666667,756 647.3901666666667,796" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<g class="edge-label" data-from="FE" data-to="SH" data-label="imports">
+  <rect x="164.61466666666666" y="890.8000000000001" width="52.102000000000004" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="190.66566666666665" y="905.95" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">imports</text>
+</g>
+<g class="edge-label" data-from="BE" data-to="SH" data-label="imports">
+  <rect x="315.72933333333333" y="890.8000000000001" width="52.102000000000004" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="341.7803333333333" y="905.95" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">imports</text>
+</g>
+<g class="edge-label" data-from="MW" data-to="SETUP" data-label="/me check">
+  <rect x="651.8211666666666" y="382.40000000000003" width="65.17" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="684.4061666666666" y="397.55" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">/me check</text>
+</g>
+<g class="edge-label" data-from="APIC" data-to="SETUP" data-label="Cookie JWT">
+  <rect x="571.9591666666666" y="382.40000000000003" width="75.86200000000001" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="609.8901666666667" y="397.55" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">Cookie JWT</text>
+</g>
+<g class="edge-label" data-from="INFRA" data-to="PG" data-label="erp_app / erp_admin">
+  <rect x="769.1374999999999" y="906.8000000000001" width="114.472" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="826.3734999999999" y="921.95" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">erp_app / erp_admin</text>
+</g>
+<g class="edge-label" data-from="INFRA" data-to="RD" data-label="ioredis">
+  <rect x="597.3615" y="906.8000000000001" width="50.91400000000001" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="622.8185" y="921.95" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">ioredis</text>
+</g>
+<g class="node" data-id="MW" data-label="middleware.ts
+SSR RBAC" data-shape="rectangle">
+  <rect x="698.6531666666666" y="271.6" width="121.978" height="53.800000000000004" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="759.6421666666666" y="298.5" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)"><tspan x="759.6421666666666" dy="-3.9000000000000012">middleware.ts</tspan><tspan x="759.6421666666666" dy="16.900000000000002">SSR RBAC</tspan></text>
+</g>
+<g class="node" data-id="UI" data-label="features/*-view
+Pages &amp; Modals" data-shape="rectangle">
+  <rect x="541.9306666666666" y="84" width="136.05700000000002" height="53.800000000000004" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="609.9591666666666" y="110.9" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)"><tspan x="609.9591666666666" dy="-3.9000000000000012">features/*-view</tspan><tspan x="609.9591666666666" dy="16.900000000000002">Pages &amp; Modals</tspan></text>
+</g>
+<g class="node" data-id="STORE" data-label="erp-store.tsx
+React Query" data-shape="rectangle">
+  <rect x="550.8226666666667" y="177.8" width="118.273" height="53.800000000000004" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="609.9591666666666" y="204.70000000000002" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)"><tspan x="609.9591666666666" dy="-3.9000000000000012">erp-store.tsx</tspan><tspan x="609.9591666666666" dy="16.900000000000002">React Query</tspan></text>
+</g>
+<g class="node" data-id="APIC" data-label="api-client.ts
+Fetch + Cookie" data-shape="rectangle">
+  <rect x="545.2651666666667" y="271.6" width="129.38799999999998" height="53.800000000000004" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="609.9591666666666" y="298.5" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)"><tspan x="609.9591666666666" dy="-3.9000000000000012">api-client.ts</tspan><tspan x="609.9591666666666" dy="16.900000000000002">Fetch + Cookie</tspan></text>
+</g>
+<g class="node" data-id="THEME" data-label="theme-context
+Light / Dark" data-shape="rectangle">
+  <rect x="701.9876666666667" y="84" width="122.71900000000001" height="53.800000000000004" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="763.3471666666667" y="110.9" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)"><tspan x="763.3471666666667" dy="-3.9000000000000012">theme-context</tspan><tspan x="763.3471666666667" dy="16.900000000000002">Light / Dark</tspan></text>
+</g>
+<g class="node" data-id="CONST" data-label="constants.ts
+Roles &amp; Routes" data-shape="rectangle">
+  <rect x="201.23700000000002" y="1011.1" width="129.38799999999998" height="53.800000000000004" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="265.93100000000004" y="1038" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)"><tspan x="265.93100000000004" dy="-3.9000000000000012">constants.ts</tspan><tspan x="265.93100000000004" dy="16.900000000000002">Roles &amp; Routes</tspan></text>
+</g>
+<g class="node" data-id="ZOD" data-label="contracts/*.ts
+Zod DTOs" data-shape="rectangle">
+  <rect x="354.625" y="1011.1" width="122.71900000000001" height="53.800000000000004" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="415.9845" y="1038" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)"><tspan x="415.9845" dy="-3.9000000000000012">contracts/*.ts</tspan><tspan x="415.9845" dy="16.900000000000002">Zod DTOs</tspan></text>
+</g>
+<g class="node" data-id="RULES" data-label="hr-rules.ts
+Domain Rules" data-shape="rectangle">
+  <rect x="56" y="1011.1" width="121.23700000000001" height="53.800000000000004" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="116.61850000000001" y="1038" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)"><tspan x="116.61850000000001" dy="-3.9000000000000012">hr-rules.ts</tspan><tspan x="116.61850000000001" dy="16.900000000000002">Domain Rules</tspan></text>
+</g>
+<g class="node" data-id="SETUP" data-label="app.setup.ts
+Helmet · Swagger" data-shape="rectangle">
+  <rect x="574.5451666666667" y="497.70000000000005" width="145.69" height="53.800000000000004" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="647.3901666666667" y="524.6" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)"><tspan x="647.3901666666667" dy="-3.9000000000000012">app.setup.ts</tspan><tspan x="647.3901666666667" dy="16.900000000000002">Helmet · Swagger</tspan></text>
+</g>
+<g class="node" data-id="GUARDS" data-label="common/ Guards
+JWT · Roles · Throttle" data-shape="rectangle">
+  <rect x="560.0956666666667" y="591.5" width="174.58899999999997" height="53.800000000000004" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="647.3901666666667" y="618.4" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)"><tspan x="647.3901666666667" dy="-3.9000000000000012">common/ Guards</tspan><tspan x="647.3901666666667" dy="16.900000000000002">JWT · Roles · Throttle</tspan></text>
+</g>
+<g class="node" data-id="MODS" data-label="7 Domain Modules
+auth · admin · hr
+projects · tx · reports" data-shape="rectangle">
+  <rect x="562.6891666666667" y="685.3000000000001" width="169.402" height="70.7" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="647.3901666666667" y="720.6500000000001" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)"><tspan x="647.3901666666667" dy="-12.350000000000001">7 Domain Modules</tspan><tspan x="647.3901666666667" dy="16.900000000000002">auth · admin · hr</tspan><tspan x="647.3901666666667" dy="16.900000000000002">projects · tx · reports</tspan></text>
+</g>
+<g class="node" data-id="INFRA" data-label="Infra Services
+DB · Redis · Audit" data-shape="rectangle">
+  <rect x="573.8041666666667" y="796" width="147.17200000000003" height="53.800000000000004" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="647.3901666666667" y="822.9" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)"><tspan x="647.3901666666667" dy="-3.9000000000000012">Infra Services</tspan><tspan x="647.3901666666667" dy="16.900000000000002">DB · Redis · Audit</tspan></text>
+</g>
+<g class="node" data-id="PG" data-label="PostgreSQL 16 (:5432)
+13 Tables · RLS · RPCs" data-shape="cylinder">
+  <rect x="736.379" y="1018.1" width="180.51699999999997" height="53.80000000000001" fill="var(--_node-fill)" stroke="none" />
+  <line x1="736.379" y1="1018.1" x2="736.379" y2="1071.9" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <line x1="916.896" y1="1018.1" x2="916.896" y2="1071.9" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <ellipse cx="826.6375" cy="1071.9" rx="90.25849999999998" ry="7" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <ellipse cx="826.6375" cy="1018.1" rx="90.25849999999998" ry="7" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="826.6375" y="1045" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)"><tspan x="826.6375" dy="-3.9000000000000012">PostgreSQL 16 (:5432)</tspan><tspan x="826.6375" dy="16.900000000000002">13 Tables · RLS · RPCs</tspan></text>
+</g>
+<g class="node" data-id="RD" data-label="Redis 7 (:6379)
+FX Cache · Revocation" data-shape="cylinder">
+  <rect x="533.344" y="1018.1" width="179.03499999999994" height="53.80000000000001" fill="var(--_node-fill)" stroke="none" />
+  <line x1="533.344" y1="1018.1" x2="533.344" y2="1071.9" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <line x1="712.379" y1="1018.1" x2="712.379" y2="1071.9" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <ellipse cx="622.8615" cy="1071.9" rx="89.51749999999997" ry="7" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <ellipse cx="622.8615" cy="1018.1" rx="89.51749999999997" ry="7" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="622.8615" y="1045" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)"><tspan x="622.8615" dy="-3.9000000000000012">Redis 7 (:6379)</tspan><tspan x="622.8615" dy="16.900000000000002">FX Cache · Revocation</tspan></text>
+</g>
+</svg>
