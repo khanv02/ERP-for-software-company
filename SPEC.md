@@ -27,6 +27,7 @@ Build self-hosted Connected Modular Monolith ERP unifying Admin, Master Data, HR
 - `0002_rls_triggers_functions.sql`: RLS policies ∀ table (`erp_app`), `locked` triggers, deferred journal balance trigger, atomic PL/pgSQL RPCs (`rpc_approve_leave`, `rpc_approve_invoice`, `rpc_lock_payroll_period`, `rpc_create_journal_entry`).
 - `0003_audit_payments_and_resubmission.sql`: immutable `audit_logs`, invoice `paid`/`reversed` lifecycle (`rpc_pay_invoice`, `rpc_reverse_invoice`), rejected resubmission support.
 - `0004_search_indexes.sql`: `pg_trgm` + `unaccent` extensions, `immutable_unaccent(text)`, GIN trigram indexes ∀ searchable ERP tables.
+- `0005_project_tasks.sql`: `project_tasks` Kanban table, `erp_app` RLS policies (admin/pm/employee), board & `pg_trgm` indexes.
 
 ### §I.api (`backend/` NestJS BFF `/api/v1/*`)
 - Envelope: `200/201 { data, meta?: { nextCursor: string | null, limit: number } }` | `4xx/5xx { error: { code: string, message: string, details?: unknown } }`
@@ -41,6 +42,7 @@ Build self-hosted Connected Modular Monolith ERP unifying Admin, Master Data, HR
 - `GET|POST|PATCH /api/v1/departments` → read `admin|hr|finance|pm`; write `admin|hr` (`?q=` supported)
 - `GET|POST|PATCH /api/v1/accounts` → read `admin|finance|hr`; write `admin|finance` (`?q=` supported)
 - `GET|POST|PATCH /api/v1/projects` → read all roles (employee directory-only, PM own-only); write `admin|pm` (`?q=` supported)
+- `GET|POST|PATCH|DELETE /api/v1/tasks` → Kanban tasks; `admin|pm` manage (PM own projects only); `employee` reads/moves `status|position` on assigned tasks only (`?q=&projectId=&status=`)
 - `GET|POST|PATCH|DELETE /api/v1/timesheets` & `POST /:id/{submit|approve|reject}` → owner writes `draft|rejected`; assigned `pm|admin` decides (`?q=` supported)
 - `GET|POST|PATCH|DELETE /api/v1/leave-requests` & `POST /:id/{submit|approve|reject}` → owner writes `draft|rejected`; `hr|admin` decides (`?q=` supported)
 - `GET|POST /api/v1/payroll-periods` & `POST /:id/lock` → `hr|admin` (idempotent via `Idempotency-Key`, Slack alert on lock)
@@ -51,12 +53,12 @@ Build self-hosted Connected Modular Monolith ERP unifying Admin, Master Data, HR
 ### §I.ui (`frontend/src/app/`)
 - `/login` → email/password sign-in + optional demo 1-click login; `/auth/set-password` for invited users.
 - App routes per `ROLE_ROUTES` (`shared/src/constants.ts`):
-  - `admin`: `/dashboard`, `/admin`, `/master-data`, `/hr`, `/projects`, `/transactions`, `/reports`, `/my-workspace`
-  - `hr`: `/dashboard`, `/master-data`, `/hr`, `/reports`, `/my-workspace`
-  - `finance`: `/dashboard`, `/master-data`, `/transactions`, `/reports`, `/my-workspace`
-  - `pm`: `/dashboard`, `/projects`, `/reports`, `/my-workspace`
-  - `employee`: `/my-workspace` (`/` → `/my-workspace`; other roles `/` → `/dashboard`)
-- Global Topbar search (`Ctrl+K` / `⌘K`), server-backed per-page `?q=` search, CSV & Print/PDF exports (Reports, Transactions, Payslip).
+  - `admin`: `/dashboard`, `/calendar`, `/admin`, `/master-data`, `/hr`, `/projects`, `/transactions`, `/reports`, `/my-workspace`
+  - `hr`: `/dashboard`, `/calendar`, `/master-data`, `/hr`, `/reports`, `/my-workspace`
+  - `finance`: `/dashboard`, `/calendar`, `/master-data`, `/transactions`, `/reports`, `/my-workspace`
+  - `pm`: `/dashboard`, `/calendar`, `/projects`, `/reports`, `/my-workspace`
+  - `employee`: `/my-workspace`, `/calendar` (`/` → `/my-workspace`; other roles `/` → `/dashboard`)
+- Grouped domain Sidebar, Vuexy-style Dashboard (Statistics strip + diverging Revenue Report), Admin Roles & Permissions matrix, Company Calendar (`/calendar`), Project Kanban Board (`/projects`), Global Topbar search (`Ctrl+K` / `⌘K`), CSV & Print/PDF exports.
 
 ## §V Invariants
 - `V1`: `∀` `/api/v1/*` req (non-public) → verify HS256 JWT + Redis revocation (`revoked:user:<id>`) before handler; missing/invalid/revoked → `401`.
@@ -82,8 +84,10 @@ T1-T23|x|MVP ERP (shared Zod contracts, Next.js 8-page RBAC UI, double-entry led
 T24|x|Migrate from Supabase to standalone PostgreSQL 16 (`erp_app` `NOBYPASSRLS` + `erp_admin`), self-hosted `scrypt`/HttpOnly JWT, `audit_logs`, invoice pay/credit-note, Dual-Theme UI & CI|V1-V14,I.db
 T25|x|Implement Redis Tier 1 & Tier 2: `RedisThrottlerStorage`, L1-first FX stampede lock, cache-aside (`auth:profile`, `company_settings`, versioned `dashboard`/`reports`), per-email login lockout, `IdempotencyInterceptor` + unit tests|V1,V7,V15
 T26|x|Add Global Search (`0004_search_indexes.sql`, `GET /api/v1/search`, Topbar `Ctrl+K`, server-side `?q=` across list pages), Resend/Slack `NotificationService`, and Print/PDF + Payslip CSV exports|V3,V9,V11,V15
+T27|x|Add Vuexy-inspired grouped Sidebar & Dashboard (Statistics + diverging P&L Revenue Report), Admin Roles & Permissions Matrix, Company Calendar (`/calendar`), and Project Kanban Board (`0005_project_tasks.sql`, `/api/v1/tasks`)|V2,V3,V9,V10,V11
 
 ## §B Bugs
 id|date|cause|fix
 ---|---|---|---
 B1|2026-12-27|`changePassword` activating `invited` user skipped `bumpReportsVersion()`|bump reports version when `wasInvited`
+B2|2026-12-29|`AppThrottlerGuard` inherited `ThrottlerGuard` `Reflector` metadata from peer-resolved `@nestjs/core` copy, crashing `tsx watch` (`pnpm dev:be`) with `UnknownDependenciesException`|explicit constructor `@Inject(Reflector)` + `@InjectThrottlerOptions()` + `@InjectThrottlerStorage()` in `AppThrottlerGuard`
