@@ -29,7 +29,7 @@ export class SearchService {
     if (user.role === 'employee') {
       // Employee only accesses /my-workspace; return own timesheets/leaves via RLS + project directory codes.
       await this.db.withUserTransaction(user.id, async (client) => {
-        const [tsRes, leaveRes] = await Promise.all([
+        const [tsRes, leaveRes, taskRes] = await Promise.all([
           client.query<{ id: string; week_start: string; hours: string | number; note: string | null; status: string }>(
             `SELECT id, week_start::text AS week_start, hours, note, status
              FROM public.timesheets
@@ -45,6 +45,15 @@ export class SearchService {
              ORDER BY created_at DESC, id DESC
              LIMIT $2`,
             [pattern, limit],
+          ),
+          client.query<{ id: string; title: string; status: string; priority: string; due_date: string | null }>(
+            `SELECT id, title, status, priority, due_date::text AS due_date
+             FROM public.project_tasks
+             WHERE assignee_id = $3
+               AND ${unaccentLike("title || ' ' || coalesce(description, '') || ' ' || status || ' ' || priority", 1)}
+             ORDER BY created_at DESC, id DESC
+             LIMIT $2`,
+            [pattern, limit, user.id],
           ),
         ]);
 
@@ -66,6 +75,16 @@ export class SearchService {
             subtitle: r.reason || 'Leave request',
             badge: r.status,
             href: `/my-workspace?q=${encodeURIComponent(query.q)}`,
+          });
+        }
+        for (const r of taskRes.rows) {
+          hits.push({
+            entityType: 'task',
+            id: r.id,
+            title: r.title,
+            subtitle: r.due_date ? `${r.priority} · due ${r.due_date}` : r.priority,
+            badge: r.status,
+            href: '/my-workspace',
           });
         }
       });
@@ -133,6 +152,65 @@ export class SearchService {
             subtitle: r.client_name,
             badge: r.status,
             href: `${projectHref}?q=${encodeURIComponent(r.code)}`,
+          });
+        }
+      }
+
+      // Project Tasks (admin, pm, finance, hr) — PM scoped strictly to owned projects or self-assigned
+      if (user.role === 'pm') {
+        const taskRes = await client.query<{
+          id: string;
+          title: string;
+          status: string;
+          priority: string;
+          project_code: string | null;
+        }>(
+          `SELECT t.id, t.title, t.status, t.priority, p.code AS project_code
+           FROM public.project_tasks t
+           LEFT JOIN public.projects p ON p.id = t.project_id
+           WHERE (t.assignee_id = $3 OR p.pm_id = $3)
+             AND ${unaccentLike("t.title || ' ' || coalesce(t.description, '') || ' ' || t.status || ' ' || t.priority", 1)}
+           ORDER BY t.created_at DESC, t.id DESC
+           LIMIT $2`,
+          [pattern, limit, user.id],
+        );
+        for (const r of taskRes.rows) {
+          hits.push({
+            entityType: 'task',
+            id: r.id,
+            title: r.title,
+            subtitle: r.project_code ? `${r.project_code} · ${r.priority}` : r.priority,
+            badge: r.status,
+            href: `/projects?tab=kanban&q=${encodeURIComponent(r.title)}`,
+          });
+        }
+      } else {
+        const taskRes = await client.query<{
+          id: string;
+          title: string;
+          status: string;
+          priority: string;
+          project_code: string | null;
+        }>(
+          `SELECT t.id, t.title, t.status, t.priority, p.code AS project_code
+           FROM public.project_tasks t
+           LEFT JOIN public.projects p ON p.id = t.project_id
+           WHERE ${unaccentLike("t.title || ' ' || coalesce(t.description, '') || ' ' || t.status || ' ' || t.priority", 1)}
+           ORDER BY t.created_at DESC, t.id DESC
+           LIMIT $2`,
+          [pattern, limit],
+        );
+        for (const r of taskRes.rows) {
+          hits.push({
+            entityType: 'task',
+            id: r.id,
+            title: r.title,
+            subtitle: r.project_code ? `${r.project_code} · ${r.priority}` : r.priority,
+            badge: r.status,
+            href:
+              user.role === 'admin'
+                ? `/projects?tab=kanban&q=${encodeURIComponent(r.title)}`
+                : `/reports?q=${encodeURIComponent(r.project_code || r.title)}`,
           });
         }
       }

@@ -616,4 +616,77 @@ describe('ERP Backend Phase 2 Integration Suite (PostgreSQL 16 + Redis 7)', () =
       await client.end();
     }
   });
+
+  it('enforces RLS & RBAC on Project Kanban tasks (/api/v1/tasks) and task global search', async () => {
+    const admin = await loginAs('admin@acme.dev');
+    const pm = await loginAs('pm@acme.dev');
+    const emp = await loginAs('employee@acme.dev');
+
+    const adminProjects = await api('/api/v1/projects?limit=50', { headers: authHeaders(admin.cookie) });
+    const coreProject = adminProjects.json.data.find((p) => p.code === 'PRJ-CORE');
+    const aiProject = adminProjects.json.data.find((p) => p.code === 'PRJ-AI');
+    assert.ok(coreProject && aiProject);
+
+    // PM cannot create task on another PM's project (PRJ-AI owned by Admin)
+    const pmForbidden = await api('/api/v1/tasks', {
+      method: 'POST',
+      headers: authHeaders(pm.cookie),
+      body: JSON.stringify({
+        projectId: aiProject.id,
+        title: 'Unauthorized task',
+      }),
+    });
+    assert.equal(pmForbidden.status, 403);
+
+    // PM creates task on own project (PRJ-CORE) assigned to employee
+    const created = await api('/api/v1/tasks', {
+      method: 'POST',
+      headers: authHeaders(pm.cookie),
+      body: JSON.stringify({
+        projectId: coreProject.id,
+        title: 'Integration Kanban Card',
+        priority: 'high',
+        assigneeId: emp.user.id,
+        dueDate: '2026-12-30',
+      }),
+    });
+    assert.equal(created.status, 201, created.text);
+    const taskId = created.json.data.id;
+
+    // Employee sees own assigned task, can move status, but cannot edit title
+    const empTasks = await api('/api/v1/tasks?limit=50', { headers: authHeaders(emp.cookie) });
+    assert.equal(empTasks.status, 200);
+    assert.ok(empTasks.json.data.some((t) => t.id === taskId));
+    assert.ok(empTasks.json.data.every((t) => t.assigneeId === emp.user.id));
+
+    const empEditTitle = await api(`/api/v1/tasks/${taskId}`, {
+      method: 'PATCH',
+      headers: authHeaders(emp.cookie),
+      body: JSON.stringify({ title: 'Hacked title' }),
+    });
+    assert.equal(empEditTitle.status, 403);
+
+    const empMove = await api(`/api/v1/tasks/${taskId}`, {
+      method: 'PATCH',
+      headers: authHeaders(emp.cookie),
+      body: JSON.stringify({ status: 'in_progress' }),
+    });
+    assert.equal(empMove.status, 200, empMove.text);
+    assert.equal(empMove.json.data.status, 'in_progress');
+
+    // Global search returns task hit for PM
+    const pmTaskSearch = await api('/api/v1/search?q=Integration%20Kanban', {
+      headers: authHeaders(pm.cookie),
+    });
+    assert.equal(pmTaskSearch.status, 200, pmTaskSearch.text);
+    assert.ok(pmTaskSearch.json.data.some((h) => h.entityType === 'task' && h.id === taskId));
+
+    // PM deletes the test task
+    const deleted = await api(`/api/v1/tasks/${taskId}`, {
+      method: 'DELETE',
+      headers: authHeaders(pm.cookie),
+    });
+    assert.equal(deleted.status, 200, deleted.text);
+    assert.deepEqual(deleted.json.data, { id: taskId, deleted: true });
+  });
 });
