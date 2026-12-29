@@ -355,7 +355,7 @@ test('SearchService indexes project_tasks for both employee and PM with proper s
 
   assert.equal(empHits.length, 1);
   assert.equal(empHits[0].entityType, 'task');
-  assert.equal(empHits[0].href, '/my-workspace?tab=tasks&q=Fix%20OAuth%20bug');
+  assert.equal(empHits[0].href, '/my-workspace?q=Fix%20OAuth%20bug');
   const empTaskSql = empQueries.find((q) => q.sql.includes('FROM public.project_tasks'));
   assert.ok(empTaskSql);
   assert.match(empTaskSql.sql, /WHERE assignee_id = \$3/);

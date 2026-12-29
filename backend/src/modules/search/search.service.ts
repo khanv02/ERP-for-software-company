@@ -64,7 +64,7 @@ export class SearchService {
             title: `${r.week_start} · ${Number(r.hours)}h`,
             subtitle: r.note || 'Timesheet',
             badge: r.status,
-            href: `/my-workspace?q=${encodeURIComponent(query.q)}`,
+            href: `/my-workspace/timesheets?q=${encodeURIComponent(query.q)}`,
           });
         }
         for (const r of leaveRes.rows) {
@@ -74,7 +74,7 @@ export class SearchService {
             title: `${r.leave_type} · ${r.start_date}`,
             subtitle: r.reason || 'Leave request',
             badge: r.status,
-            href: `/my-workspace?q=${encodeURIComponent(query.q)}`,
+            href: `/my-workspace/leaves?q=${encodeURIComponent(query.q)}`,
           });
         }
         for (const r of taskRes.rows) {
@@ -84,7 +84,7 @@ export class SearchService {
             title: r.title,
             subtitle: r.due_date ? `${r.priority} · due ${r.due_date}` : r.priority,
             badge: r.status,
-            href: `/my-workspace?tab=tasks&q=${encodeURIComponent(r.title)}`,
+            href: `/my-workspace?q=${encodeURIComponent(r.title)}`,
           });
         }
       });
