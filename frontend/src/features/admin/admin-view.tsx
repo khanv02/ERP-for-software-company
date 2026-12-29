@@ -8,6 +8,7 @@ import { Modal } from "@/components/ui/modal";
 import { Pagination } from "@/components/ui/pagination";
 import styles from "@/components/ui/data-page.module.css";
 import { fetchUsers, listAuditLogsApi } from "@/features/admin/api";
+import { RolesPermissionsPanel } from "@/features/admin/roles-permissions-panel";
 import { useCompanySettings } from "@/lib/company-settings";
 import { useErpStore } from "@/lib/erp-store";
 import { useLanguage } from "@/lib/i18n";
@@ -15,7 +16,7 @@ import { paginate } from "@/lib/paginate";
 import { useRole } from "@/lib/role-context";
 import { useServerSearch } from "@/lib/use-query-search";
 
-type AdminTab = "users" | "settings" | "audit";
+type AdminTab = "users" | "roles" | "settings" | "audit";
 
 const PAGE_SIZE = 5;
 
@@ -50,9 +51,10 @@ export function AdminView() {
     useErpStore();
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [tab, setTab] = useState<AdminTab>("users");
+  const [roleSearchMode, setRoleSearchMode] = useState(false);
   const { query, setQuery, serverData: searchedUsers } = useServerSearch({
     queryKey: "admin-users",
-    enabled: !isDevAuth && tab === "users",
+    enabled: !isDevAuth && tab === "users" && !roleSearchMode,
     fetcher: (q) => fetchUsers(undefined, 50, q),
   });
   const [page, setPage] = useState(1);
@@ -129,9 +131,21 @@ export function AdminView() {
     [departments, locale],
   );
 
+  const isExactRoleQuery = useMemo(
+    () => (ROLES as readonly string[]).includes(query.trim().toLowerCase()),
+    [query],
+  );
+
+  useEffect(() => {
+    setRoleSearchMode(isExactRoleQuery);
+  }, [isExactRoleQuery]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return profiles;
+    if (isExactRoleQuery) {
+      return profiles.filter((u) => u.role.toLowerCase() === q);
+    }
     if (!isDevAuth && searchedUsers) return searchedUsers.data;
     return profiles.filter((u) => {
       const deptName = (u.departmentId ? departmentMap.get(u.departmentId) : "") ?? "";
@@ -142,7 +156,7 @@ export function AdminView() {
         u.role.toLowerCase().includes(q)
       );
     });
-  }, [departmentMap, isDevAuth, profiles, query, searchedUsers]);
+  }, [departmentMap, isDevAuth, isExactRoleQuery, profiles, query, searchedUsers]);
 
   const {
     items: paginated,
@@ -287,7 +301,7 @@ export function AdminView() {
         </div>
 
         <div className={styles.tabs} role="tablist">
-          {(["users", "settings", "audit"] as const).map((key) => (
+          {(["users", "roles", "settings", "audit"] as const).map((key) => (
             <button
               key={key}
               type="button"
@@ -301,9 +315,11 @@ export function AdminView() {
             >
               {key === "users"
                 ? t.adminPage.tabUsers
-                : key === "settings"
-                  ? t.adminPage.tabSettings
-                  : t.adminPage.tabAuditLogs}
+                : key === "roles"
+                  ? t.adminPage.tabRoles
+                  : key === "settings"
+                    ? t.adminPage.tabSettings
+                    : t.adminPage.tabAuditLogs}
             </button>
           ))}
         </div>
@@ -425,6 +441,16 @@ export function AdminView() {
               />
             )}
           </>
+        ) : tab === "roles" ? (
+          <RolesPermissionsPanel
+            profiles={profiles}
+            onFilterRole={(selectedRole) => {
+              setRoleSearchMode(true);
+              setQuery(selectedRole);
+              setPage(1);
+              setTab("users");
+            }}
+          />
         ) : tab === "settings" ? (
           <form onSubmit={(e) => void handleSaveSettings(e)} style={{ maxWidth: 640 }}>
             <div className={styles.formGrid}>

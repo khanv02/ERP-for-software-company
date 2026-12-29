@@ -308,6 +308,10 @@
     transform 0.14s ease;
 }
 
+.demoPill:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
 .demoPill:hover:not(:disabled) {
   border-color: var(--accent-border);
   background: var(--surface-hover);

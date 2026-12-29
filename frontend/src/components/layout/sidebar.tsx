@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef } from 'react';
+import { useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import gsap from 'gsap';
@@ -8,6 +8,7 @@ import { useGSAP } from '@gsap/react';
 import {
   Banknote,
   BarChart3,
+  CalendarDays,
   Database,
   FolderKanban,
   LayoutGrid,
@@ -24,34 +25,114 @@ import styles from './app-shell.module.css';
 
 gsap.registerPlugin(useGSAP);
 
+type NavGroupKey = 'overview' | 'workspace' | 'operations' | 'finance' | 'administration';
+
+interface NavItemDef {
+  href: AppRoute;
+  label: string;
+  icon: typeof LayoutGrid;
+}
+
+interface NavGroupDef {
+  key: NavGroupKey;
+  items: NavItemDef[];
+}
+
+function SidebarBrandLogo() {
+  return (
+    <svg
+      className={`logo-svg ${styles.brandSvg}`}
+      viewBox="0 0 56 56"
+      fill="none"
+      aria-hidden
+    >
+      <defs>
+        <linearGradient id="erpLogoGrad" x1="6" y1="6" x2="50" y2="50" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" style={{ stopColor: 'var(--logo-stop-1)' }} />
+          <stop offset="50%" style={{ stopColor: 'var(--logo-stop-2)' }} />
+          <stop offset="100%" style={{ stopColor: 'var(--logo-stop-3)' }} />
+        </linearGradient>
+      </defs>
+      <polygon
+        className="logo-ring"
+        points="28,4 49,16 49,40 28,52 7,40 7,16"
+        stroke="url(#erpLogoGrad)"
+        strokeWidth="2.6"
+        style={{ fill: 'var(--logo-fill)' }}
+        strokeLinejoin="round"
+      />
+      <path
+        d="M28 16L39 22.5V35.5L28 42L17 35.5V22.5L28 16Z"
+        stroke="#ffffff"
+        strokeOpacity="0.88"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M28 16V29M28 29L39 22.5M28 29L17 22.5M28 29V42"
+        stroke="url(#erpLogoGrad)"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+      <circle className="logo-core" cx="28" cy="29" r="3.6" style={{ fill: 'var(--logo-core)' }} />
+      <circle className="logo-node" cx="28" cy="16" r="2.5" fill="#ffffff" />
+      <circle className="logo-node" cx="39" cy="22.5" r="2.5" style={{ fill: 'var(--logo-stop-2)' }} />
+      <circle className="logo-node" cx="17" cy="22.5" r="2.5" style={{ fill: 'var(--logo-stop-3)' }} />
+    </svg>
+  );
+}
+
 export function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
-  const { t } = useLanguage();
-  const { allowedRoutes, defaultRoute, role, isDevAuth, setDevMode, logout } = useRole();
+  const { locale, t } = useLanguage();
+  const { allowedRoutes, defaultRoute, profile, isDevAuth, setDevMode, logout } = useRole();
   const { startNavigation } = useRouteLoading();
   const sidebarRef = useRef<HTMLElement>(null);
-  const indicatorRef = useRef<HTMLDivElement>(null);
-  const itemRefs = useRef<(HTMLLIElement | null)[]>([]);
-  const prevIndexRef = useRef<number | null>(null);
 
-  const allNavItems: { href: AppRoute; label: string; icon: typeof LayoutGrid }[] = [
-    { href: '/dashboard', label: t.nav.dashboard, icon: LayoutGrid },
-    { href: '/admin', label: t.nav.admin, icon: ShieldCheck },
-    { href: '/master-data', label: t.nav.masterData, icon: Database },
-    { href: '/hr', label: t.nav.hr, icon: Users },
-    { href: '/projects', label: t.nav.projects, icon: FolderKanban },
-    { href: '/transactions', label: t.nav.transactions, icon: Banknote },
-    { href: '/reports', label: t.nav.reports, icon: BarChart3 },
-    { href: '/my-workspace', label: t.nav.myWorkspace, icon: UserCircle },
-  ];
+  const visibleGroups = useMemo<NavGroupDef[]>(() => {
+    const groups: NavGroupDef[] = [
+      {
+        key: 'overview',
+        items: [{ href: '/dashboard', label: t.nav.dashboard, icon: LayoutGrid }],
+      },
+      {
+        key: 'workspace',
+        items: [
+          { href: '/my-workspace', label: t.nav.myWorkspace, icon: UserCircle },
+          { href: '/calendar', label: t.nav.calendar, icon: CalendarDays },
+        ],
+      },
+      {
+        key: 'operations',
+        items: [
+          { href: '/projects', label: t.nav.projects, icon: FolderKanban },
+          { href: '/hr', label: t.nav.hr, icon: Users },
+        ],
+      },
+      {
+        key: 'finance',
+        items: [
+          { href: '/transactions', label: t.nav.transactions, icon: Banknote },
+          { href: '/reports', label: t.nav.reports, icon: BarChart3 },
+        ],
+      },
+      {
+        key: 'administration',
+        items: [
+          { href: '/master-data', label: t.nav.masterData, icon: Database },
+          { href: '/admin', label: t.nav.admin, icon: ShieldCheck },
+        ],
+      },
+    ];
 
-  const navItems = allNavItems.filter((item) => allowedRoutes.includes(item.href));
-  itemRefs.current.length = navItems.length;
-
-  const activeIndex = navItems.findIndex(
-    ({ href }) => pathname === href || pathname.startsWith(`${href}/`),
-  );
+    return groups
+      .map((group) => ({
+        ...group,
+        items: group.items.filter((item) => allowedRoutes.includes(item.href)),
+      }))
+      .filter((group) => group.items.length > 0);
+  }, [allowedRoutes, t.nav]);
 
   // Mount entrance for SVG logo
   const { contextSafe } = useGSAP(
@@ -81,78 +162,6 @@ export function Sidebar() {
       });
     },
     { scope: sidebarRef },
-  );
-
-  // Smooth gliding animation for the curved active pill indicator
-  useGSAP(
-    () => {
-      const indicator = indicatorRef.current;
-      if (!indicator) return;
-
-      const prevIndex = prevIndexRef.current;
-      prevIndexRef.current = activeIndex;
-
-      const mm = gsap.matchMedia();
-
-      mm.add('(prefers-reduced-motion: reduce)', () => {
-        if (activeIndex < 0) {
-          gsap.set(indicator, { autoAlpha: 0, x: 20 });
-          return;
-        }
-        const targetItem = itemRefs.current[activeIndex];
-        if (!targetItem) return;
-        gsap.set(indicator, { y: targetItem.offsetTop, x: 0, autoAlpha: 1 });
-      });
-
-      mm.add('(prefers-reduced-motion: no-preference)', () => {
-        if (activeIndex < 0) {
-          if (prevIndex === null) {
-            gsap.set(indicator, { autoAlpha: 0, x: 20 });
-          } else {
-            gsap.to(indicator, {
-              autoAlpha: 0,
-              x: 24,
-              duration: 0.2,
-              ease: 'power2.in',
-              willChange: 'transform, opacity',
-              clearProps: 'willChange',
-            });
-          }
-          return;
-        }
-
-        const targetItem = itemRefs.current[activeIndex];
-        if (!targetItem) return;
-
-        const targetY = targetItem.offsetTop;
-
-        // First render or coming from Home (/): place at targetY then slide in from right
-        if (prevIndex === null || prevIndex < 0) {
-          gsap.set(indicator, { y: targetY, x: 20, autoAlpha: 0 });
-          gsap.to(indicator, {
-            x: 0,
-            autoAlpha: 1,
-            duration: 0.28,
-            ease: 'power3.out',
-            willChange: 'transform, opacity',
-            clearProps: 'willChange',
-          });
-        } else {
-          // Switching between two sidebar pages: glide smoothly along Y axis
-          gsap.to(indicator, {
-            y: targetY,
-            x: 0,
-            autoAlpha: 1,
-            duration: 0.32,
-            ease: 'power3.out',
-            overwrite: 'auto',
-            willChange: 'transform, opacity',
-            clearProps: 'willChange',
-          });
-        }
-      });
-    },
-    { scope: sidebarRef, dependencies: [activeIndex, role] },
   );
 
   const handleLogoEnter = contextSafe(() => {
@@ -225,96 +234,76 @@ export function Sidebar() {
           startNavigation(defaultRoute);
         }}
       >
-        <svg
-          className={`logo-svg ${styles.brandSvg}`}
-          viewBox="0 0 56 56"
-          fill="none"
-          aria-hidden
-        >
-          <defs>
-            <linearGradient id="erpLogoGrad" x1="6" y1="6" x2="50" y2="50" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" style={{ stopColor: 'var(--logo-stop-1)' }} />
-              <stop offset="50%" style={{ stopColor: 'var(--logo-stop-2)' }} />
-              <stop offset="100%" style={{ stopColor: 'var(--logo-stop-3)' }} />
-            </linearGradient>
-          </defs>
-          <polygon
-            className="logo-ring"
-            points="28,4 49,16 49,40 28,52 7,40 7,16"
-            stroke="url(#erpLogoGrad)"
-            strokeWidth="2.6"
-            style={{ fill: 'var(--logo-fill)' }}
-            strokeLinejoin="round"
-          />
-          <path
-            d="M28 16L39 22.5V35.5L28 42L17 35.5V22.5L28 16Z"
-            stroke="#ffffff"
-            strokeOpacity="0.88"
-            strokeWidth="1.8"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M28 16V29M28 29L39 22.5M28 29L17 22.5M28 29V42"
-            stroke="url(#erpLogoGrad)"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-          />
-          <circle className="logo-core" cx="28" cy="29" r="3.6" style={{ fill: 'var(--logo-core)' }} />
-          <circle className="logo-node" cx="28" cy="16" r="2.5" fill="#ffffff" />
-          <circle className="logo-node" cx="39" cy="22.5" r="2.5" style={{ fill: 'var(--logo-stop-2)' }} />
-          <circle className="logo-node" cx="17" cy="22.5" r="2.5" style={{ fill: 'var(--logo-stop-3)' }} />
-        </svg>
+        <SidebarBrandLogo />
       </Link>
 
       <nav aria-label="Main" className={styles.navWrap}>
-        <div ref={indicatorRef} className={styles.navIndicator} aria-hidden />
-        <ul className={styles.nav}>
-          {navItems.map(({ href, label, icon: Icon }, index) => {
-            const active = index === activeIndex;
-            return (
-              <li
-                key={href}
-                ref={(el) => {
-                  itemRefs.current[index] = el;
-                }}
-                className={styles.navItem}
-              >
-                <Link
-                  href={href}
-                  className={`${styles.navLink} ${active ? styles.navLinkActive : ''}`}
-                  aria-current={active ? 'page' : undefined}
-                  onClick={(e) => {
-                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
-                      return;
-                    }
-                    startNavigation(href);
-                  }}
-                >
-                  <Icon size={19} strokeWidth={1.8} aria-hidden />
-                  <span>{label}</span>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
+        <div className={styles.navGroups}>
+          {visibleGroups.map((group) => (
+            <div key={group.key} className={styles.navGroup}>
+              <p className={styles.navGroupLabel} aria-hidden="true">
+                {t.nav.groups[group.key]}
+              </p>
+              <ul className={styles.nav} aria-label={t.nav.groups[group.key]}>
+                {group.items.map(({ href, label, icon: Icon }) => {
+                  const active = pathname === href || pathname.startsWith(`${href}/`);
+                  return (
+                    <li key={href} className={styles.navItem}>
+                      <Link
+                        href={href}
+                        className={`${styles.navLink} ${active ? styles.navLinkActive : ''}`}
+                        aria-current={active ? 'page' : undefined}
+                        onClick={(e) => {
+                          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+                            return;
+                          }
+                          startNavigation(href);
+                        }}
+                      >
+                        <Icon size={18} strokeWidth={1.85} aria-hidden />
+                        <span>{label}</span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </div>
       </nav>
 
       <div className={styles.sidebarFooter}>
-        <button
-          type="button"
-          className={styles.logout}
-          onClick={async () => {
-            if (isDevAuth) {
-              setDevMode(false);
-              router.push('/dev-mode');
-              return;
-            }
-            await logout();
-          }}
-        >
-          <LogOut size={17} aria-hidden />
-          {t.nav.logout}
-        </button>
+        <div className={styles.sidebarAccountCard}>
+          <span
+            className={styles.sidebarAccountAvatar}
+            style={{ background: profile.accent }}
+            aria-hidden
+          >
+            {profile.initial}
+          </span>
+          <div className={styles.sidebarAccountMeta}>
+            <p className={styles.sidebarAccountName}>{profile.name}</p>
+            <p className={styles.sidebarAccountRole}>
+              {locale === 'vi' ? profile.labelVi : profile.labelEn}
+            </p>
+          </div>
+          <button
+            type="button"
+            className={styles.sidebarLogoutBtn}
+            aria-label={t.nav.logout}
+            title={t.nav.logout}
+            onClick={async () => {
+              if (isDevAuth) {
+                setDevMode(false);
+                router.push('/dev-mode');
+                return;
+              }
+              await logout();
+            }}
+          >
+            <LogOut size={16} aria-hidden />
+          </button>
+        </div>
       </div>
     </aside>
   );

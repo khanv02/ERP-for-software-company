@@ -18,8 +18,9 @@ import { paginate } from '@/lib/paginate';
 import { useRole } from '@/lib/role-context';
 import { useServerSearch } from '@/lib/use-query-search';
 import { fetchProjects, fetchTimesheets } from './api';
+import { KanbanBoard } from './kanban-board';
 
-type ProjectsTab = 'projects' | 'timesheets';
+type ProjectsTab = 'projects' | 'timesheets' | 'kanban';
 
 const PAGE_SIZE = 5;
 
@@ -45,9 +46,16 @@ export function ProjectsView() {
     decideTimesheet,
   } = useErpStore();
   const [tab, setTab] = useState<ProjectsTab>('projects');
-  const { query, setQuery, serverData: searchedData } = useServerSearch({
+  const { query, setQuery, debouncedQuery, serverData: searchedData } = useServerSearch({
     queryKey: `projects-${tab}`,
-    enabled: !isDevAuth,
+    enabled: !isDevAuth && tab !== 'kanban',
+    onTabParam: (nextTab) => {
+      if (nextTab === 'projects' || nextTab === 'timesheets' || nextTab === 'kanban') {
+        setTab(nextTab);
+        setPage(1);
+        setActionError(null);
+      }
+    },
     fetcher: async (q) => {
       if (tab === 'projects') {
         const res = await fetchProjects(undefined, 50, q);
@@ -133,6 +141,22 @@ export function ProjectsView() {
   const currentPage = activeSlice.page;
   const paginatedProjects = projectSlice.items;
   const paginatedTimesheets = timesheetSlice.items;
+
+  const handleTabChange = (nextTab: ProjectsTab) => {
+    setTab(nextTab);
+    setPage(1);
+    setActionError(null);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (nextTab === 'projects') {
+        url.searchParams.delete('tab');
+      } else {
+        url.searchParams.set('tab', nextTab);
+      }
+      const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+      window.history.replaceState(null, '', nextUrl);
+    }
+  };
 
   const handleCreateProject = async (e: FormEvent) => {
     e.preventDefault();
@@ -264,25 +288,29 @@ export function ProjectsView() {
           </div>
         </div>
 
-        <div className={styles.tabs} role="tablist">
-          {(['projects', 'timesheets'] as const).map((key) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={tab === key}
-              className={`${styles.tab} ${tab === key ? styles.tabActive : ''}`}
-              onClick={() => {
-                setTab(key);
-                setPage(1);
-                setActionError(null);
-              }}
-            >
-              {key === 'projects'
-                ? t.projectsPage.tabProjects
-                : t.projectsPage.tabTimesheets}
-            </button>
-          ))}
+        <div className={styles.tabs} role="tablist" aria-label={t.projectsPage.title}>
+          {(['projects', 'timesheets', 'kanban'] as const).map((key) => {
+            const isActive = tab === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                data-active={isActive ? 'true' : undefined}
+                className={isActive ? `${styles.tab} ${styles.tabActive}` : styles.tab}
+                onClick={() => handleTabChange(key)}
+              >
+                {key === 'projects'
+                  ? t.projectsPage.tabProjects
+                  : key === 'timesheets'
+                    ? t.projectsPage.tabTimesheets
+                    : locale === 'vi'
+                      ? 'Bảng Kanban'
+                      : 'Kanban Board'}
+              </button>
+            );
+          })}
         </div>
 
         {actionError && (
@@ -291,7 +319,10 @@ export function ProjectsView() {
           </p>
         )}
 
-        <div className={styles.tableWrap}>
+        {tab === 'kanban' ? (
+          <KanbanBoard query={query} serverQuery={debouncedQuery} />
+        ) : (
+          <div className={styles.tableWrap}>
           {tab === 'projects' ? (
             <table className={styles.table}>
               <thead>
@@ -405,9 +436,10 @@ export function ProjectsView() {
               </tbody>
             </table>
           )}
-        </div>
+          </div>
+        )}
 
-        {(totalPages > 1 || hasMore[tab]) && (
+        {tab !== 'kanban' && (totalPages > 1 || hasMore[tab]) && (
           <Pagination
             page={currentPage}
             totalPages={totalPages}

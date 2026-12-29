@@ -14,6 +14,7 @@ import styles from './app-shell.module.css';
 
 const ENTITY_LABELS: Record<SearchEntityType, { en: string; vi: string }> = {
   project: { en: 'Projects', vi: 'Dự án' },
+  task: { en: 'Tasks', vi: 'Công việc' },
   invoice: { en: 'Invoices', vi: 'Hóa đơn' },
   journal_entry: { en: 'Journal Entries', vi: 'Bút toán' },
   department: { en: 'Departments', vi: 'Phòng ban' },

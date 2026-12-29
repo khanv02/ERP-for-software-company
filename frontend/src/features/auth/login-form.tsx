@@ -4,7 +4,6 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { getDefaultRoute, loginSchema, type UserRole } from '@erp/shared';
 import { ApiClientError, loginApi } from '@/lib/api-client';
-import { useCompanySettings } from '@/lib/company-settings';
 import { useLanguage } from '@/lib/i18n';
 import { ROLE_PROFILES, useRole } from '@/lib/role-context';
 import styles from './login.module.css';
@@ -28,7 +27,6 @@ const DEMO_LOGIN_ENABLED = process.env.NEXT_PUBLIC_DEMO_LOGIN_ENABLED !== 'false
 export function LoginForm() {
   const router = useRouter();
   const { locale, t } = useLanguage();
-  const { settings } = useCompanySettings();
   const { isDevAuth, setDevMode, refreshSession } = useRole();
 
   const [email, setEmail] = useState('');
@@ -123,7 +121,7 @@ export function LoginForm() {
               className={styles.input}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder={`name@${settings.emailDomain}`}
+              placeholder="name@acme.dev"
               autoComplete="email"
               required
             />
