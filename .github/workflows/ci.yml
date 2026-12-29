@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - "refactor/**"
+  pull_request:
+    branches:
+      - main
+      - "refactor/**"
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: erp
+          POSTGRES_USER: erp_admin
+          POSTGRES_PASSWORD: erp_admin_dev_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U erp_admin -d erp"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      POSTGRES_DB: erp
+      POSTGRES_USER: erp_admin
+      POSTGRES_PASSWORD: erp_admin_dev_password
+      ERP_APP_USER: erp_app
+      ERP_APP_PASSWORD: erp_app_dev_password
+      DATABASE_URL: postgresql://erp_app:erp_app_dev_password@localhost:5432/erp
+      DATABASE_ADMIN_URL: postgresql://erp_admin:erp_admin_dev_password@localhost:5432/erp
+      REDIS_URL: redis://localhost:6379
+      JWT_SECRET: ci-test-jwt-secret-0123456789abcdef0123456789abcdef
+      DEMO_LOGIN_ENABLED: "true"
+      PORT: "4000"
+      FRONTEND_URL: http://localhost:3000
+      NEXT_PUBLIC_API_URL: http://localhost:4000
+      NEXT_PUBLIC_DEMO_LOGIN_ENABLED: "true"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run database migrations and seed
+        run: node db/migrate.mjs --seed
+
+      - name: Build and test @erp/shared
+        run: pnpm --filter @erp/shared build && pnpm --filter @erp/shared test
+
+      - name: Typecheck monorepo
+        run: pnpm typecheck
+
+      - name: Build monorepo
+        run: pnpm build
+
+      - name: Run backend unit tests
+        run: pnpm --filter backend test
+
+      - name: Run frontend unit tests
+        run: pnpm --filter frontend test
+
+      - name: Run backend integration tests
+        run: pnpm --filter backend test:integration

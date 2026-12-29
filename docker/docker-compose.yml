@@ -1,4 +1,38 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-erp}
+      POSTGRES_USER: ${POSTGRES_USER:-erp_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-erp_admin_dev_password}
+      ERP_APP_USER: ${ERP_APP_USER:-erp_app}
+      ERP_APP_PASSWORD: ${ERP_APP_PASSWORD:-erp_app_dev_password}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - erp_pgdata:/var/lib/postgresql/data
+      - ../db/init:/docker-entrypoint-initdb.d:ro
+      - ../db/migrations:/erp-db/migrations:ro
+      - ../db/seed.sql:/erp-db/seed.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-erp_admin} -d ${POSTGRES_DB:-erp}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
   backend:
     build:
       context: ..
@@ -10,7 +44,17 @@ services:
         required: false
     environment:
       PORT: 4000
-      FRONTEND_URL: http://localhost:3000
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      DATABASE_URL: postgresql://${ERP_APP_USER:-erp_app}:${ERP_APP_PASSWORD:-erp_app_dev_password}@postgres:5432/${POSTGRES_DB:-erp}
+      DATABASE_ADMIN_URL: postgresql://${POSTGRES_USER:-erp_admin}:${POSTGRES_PASSWORD:-erp_admin_dev_password}@postgres:5432/${POSTGRES_DB:-erp}
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:-dev-erp-jwt-secret-change-me-in-production}
+      DEMO_LOGIN_ENABLED: ${DEMO_LOGIN_ENABLED:-true}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     restart: unless-stopped
 
   frontend:
@@ -18,11 +62,15 @@ services:
       context: ..
       dockerfile: docker/frontend.Dockerfile
       args:
-        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-}
-        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:-}
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000}
+        NEXT_PUBLIC_DEMO_LOGIN_ENABLED: ${NEXT_PUBLIC_DEMO_LOGIN_ENABLED:-true}
     ports:
       - "3000:3000"
+    environment:
+      INTERNAL_API_URL: http://backend:4000
     depends_on:
       - backend
     restart: unless-stopped
+
+volumes:
+  erp_pgdata:
