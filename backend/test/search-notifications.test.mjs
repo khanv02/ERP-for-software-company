@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import jwt from 'jsonwebtoken';
-import { buildIlikePattern } from '../dist/common/cursor.js';
-import { NotificationService } from '../dist/common/notification.service.js';
+import { buildIlikePattern } from '../dist/common/http/cursor.js';
+import { NotificationService } from '../dist/common/infra/notification.service.js';
 import { AuthService } from '../dist/modules/auth/auth.service.js';
 import { SearchService } from '../dist/modules/search/search.service.js';
 

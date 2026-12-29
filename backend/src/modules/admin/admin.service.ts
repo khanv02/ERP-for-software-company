@@ -10,14 +10,14 @@ import type {
   Profile,
   UpdateUserInput,
 } from '@erp/shared';
-import type { AuthUser } from '../../common/auth.types.js';
-import { AuditService } from '../../common/audit.service.js';
-import { buildIlikePattern, paginateQuery } from '../../common/cursor.js';
-import { DatabaseService } from '../../common/database.service.js';
-import { AppException, assertNonEmptyPatch } from '../../common/errors.js';
-import { NotificationService } from '../../common/notification.service.js';
-import { hashPassword } from '../../common/password.js';
-import { COMPANY_SETTINGS_KEY, RedisService } from '../../common/redis.service.js';
+import type { AuthUser } from '../../common/security/auth.types.js';
+import { AuditService } from '../../common/infra/audit.service.js';
+import { buildIlikePattern, paginateQuery, unaccentLike } from '../../common/http/cursor.js';
+import { DatabaseService } from '../../common/infra/database.service.js';
+import { AppException, assertNonEmptyPatch } from '../../common/http/errors.js';
+import { NotificationService } from '../../common/infra/notification.service.js';
+import { hashPassword } from '../../common/security/password.js';
+import { COMPANY_SETTINGS_KEY, RedisService } from '../../common/infra/redis.service.js';
 
 interface ProfileRow {
   id: string;
@@ -163,7 +163,7 @@ export class AdminService {
     if (query.q) {
       params.push(buildIlikePattern(query.q));
       where.push(
-        `public.immutable_unaccent(lower(full_name || ' ' || email || ' ' || coalesce(position, ''))) LIKE public.immutable_unaccent(lower($${params.length})) ESCAPE '\\'`,
+        unaccentLike("full_name || ' ' || email || ' ' || coalesce(position, '')", params.length),
       );
     }
 

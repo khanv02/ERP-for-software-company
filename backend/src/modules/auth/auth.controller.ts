@@ -16,9 +16,9 @@ import {
   type ChangePasswordInput,
   type LoginInput,
 } from '@erp/shared';
-import type { AuthUser } from '../../common/auth.types.js';
-import { AllowInvited, CurrentUser, Public } from '../../common/decorators.js';
-import { ZodValidationPipe } from '../../common/zod-validation.pipe.js';
+import type { AuthUser } from '../../common/security/auth.types.js';
+import { AllowInvited, CurrentUser, Public } from '../../common/security/decorators.js';
+import { ZodValidationPipe } from '../../common/http/zod-validation.pipe.js';
 import {
   AuthService,
   getClearSessionCookieOptions,

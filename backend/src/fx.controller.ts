@@ -1,7 +1,7 @@
 import { Controller, Get, Inject } from '@nestjs/common';
 import { DEFAULT_FX_RATES, type FxRates } from '@erp/shared';
-import { Public } from './common/decorators.js';
-import { RedisService } from './common/redis.service.js';
+import { Public } from './common/security/decorators.js';
+import { RedisService } from './common/infra/redis.service.js';
 
 const REDIS_FX_KEY = 'fx:rates:usd';
 const REDIS_FX_TTL_SEC = 600;

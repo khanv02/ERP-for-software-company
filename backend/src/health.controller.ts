@@ -1,8 +1,8 @@
 import { Controller, Get, Inject } from '@nestjs/common';
 import { SkipThrottle } from '@nestjs/throttler';
-import { DatabaseService } from './common/database.service.js';
-import { Public } from './common/decorators.js';
-import { RedisService } from './common/redis.service.js';
+import { DatabaseService } from './common/infra/database.service.js';
+import { Public } from './common/security/decorators.js';
+import { RedisService } from './common/infra/redis.service.js';
 
 @SkipThrottle()
 @Controller()

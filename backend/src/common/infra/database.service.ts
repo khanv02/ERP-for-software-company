@@ -1,6 +1,6 @@
 import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import pg, { type Pool as PgPool, type PoolClient, type QueryResult, type QueryResultRow } from 'pg';
-import { handlePgError } from './errors.js';
+import { handlePgError } from '../http/errors.js';
 
 const { Pool, types } = pg;
 

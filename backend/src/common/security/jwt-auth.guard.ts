@@ -9,10 +9,10 @@ import { Reflector } from '@nestjs/core';
 import jwt, { type JwtPayload } from 'jsonwebtoken';
 import { isUserRole, type Profile } from '@erp/shared';
 import type { AuthenticatedRequest } from './auth.types.js';
-import { DatabaseService } from './database.service.js';
+import { DatabaseService } from '../infra/database.service.js';
 import { ALLOW_INVITED_KEY, IS_PUBLIC_KEY } from './decorators.js';
-import { AppException } from './errors.js';
-import { AUTH_PROFILE_KEY, RedisService } from './redis.service.js';
+import { AppException } from '../http/errors.js';
+import { AUTH_PROFILE_KEY, RedisService } from '../infra/redis.service.js';
 
 export const SESSION_COOKIE_NAME = 'erp_session';
 

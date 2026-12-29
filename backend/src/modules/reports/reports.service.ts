@@ -1,9 +1,9 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type { DashboardSummary, ReportRow } from '@erp/shared';
-import type { AuthUser } from '../../common/auth.types.js';
-import { DatabaseService } from '../../common/database.service.js';
-import { AppException } from '../../common/errors.js';
-import { RedisService } from '../../common/redis.service.js';
+import type { AuthUser } from '../../common/security/auth.types.js';
+import { DatabaseService } from '../../common/infra/database.service.js';
+import { AppException } from '../../common/http/errors.js';
+import { RedisService } from '../../common/infra/redis.service.js';
 
 const REPORTS_CACHE_TTL_SEC = 60;
 

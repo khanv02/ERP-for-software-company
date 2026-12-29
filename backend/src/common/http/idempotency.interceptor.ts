@@ -9,9 +9,9 @@ import {
 import type { Response } from 'express';
 import { from, type Observable, of, throwError } from 'rxjs';
 import { catchError, mergeMap } from 'rxjs/operators';
-import type { AuthenticatedRequest } from './auth.types.js';
+import type { AuthenticatedRequest } from '../security/auth.types.js';
 import { AppException } from './errors.js';
-import { IDEM_KEY, RedisService } from './redis.service.js';
+import { IDEM_KEY, RedisService } from '../infra/redis.service.js';
 
 const IN_PROGRESS_TTL_SEC = 30;
 const REPLAY_TTL_SEC = 86_400; // 24h

@@ -5,11 +5,11 @@ import {
   buildPage,
   decodeCursor,
   encodeCursor,
-} from '../dist/common/cursor.js';
-import { normalizePgTimestamptz } from '../dist/common/database.service.js';
-import { AppException, handlePgError } from '../dist/common/errors.js';
-import { hashPassword, verifyPassword } from '../dist/common/password.js';
-import { RolesGuard } from '../dist/common/roles.guard.js';
+} from '../dist/common/http/cursor.js';
+import { normalizePgTimestamptz } from '../dist/common/infra/database.service.js';
+import { AppException, handlePgError } from '../dist/common/http/errors.js';
+import { hashPassword, verifyPassword } from '../dist/common/security/password.js';
+import { RolesGuard } from '../dist/common/security/roles.guard.js';
 
 const SAMPLE_ID = '11111111-1111-4111-8111-111111111101';
 

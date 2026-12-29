@@ -7,13 +7,13 @@ import {
   type LoginInput,
   type Profile,
 } from '@erp/shared';
-import type { AuthUser } from '../../common/auth.types.js';
-import { AuditService } from '../../common/audit.service.js';
-import { DatabaseService } from '../../common/database.service.js';
-import { AppException } from '../../common/errors.js';
-import { getJwtSecret, SESSION_COOKIE_NAME } from '../../common/jwt-auth.guard.js';
-import { hashPassword, verifyPassword } from '../../common/password.js';
-import { AUTH_FAIL_KEY, RedisService } from '../../common/redis.service.js';
+import type { AuthUser } from '../../common/security/auth.types.js';
+import { AuditService } from '../../common/infra/audit.service.js';
+import { DatabaseService } from '../../common/infra/database.service.js';
+import { AppException } from '../../common/http/errors.js';
+import { getJwtSecret, SESSION_COOKIE_NAME } from '../../common/security/jwt-auth.guard.js';
+import { hashPassword, verifyPassword } from '../../common/security/password.js';
+import { AUTH_FAIL_KEY, RedisService } from '../../common/infra/redis.service.js';
 
 export const SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const LOGIN_MAX_ATTEMPTS = 5;

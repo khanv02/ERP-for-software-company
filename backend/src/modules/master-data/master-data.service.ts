@@ -9,12 +9,12 @@ import type {
   UpdateAccountInput,
   UpdateDepartmentInput,
 } from '@erp/shared';
-import type { AuthUser } from '../../common/auth.types.js';
-import { AuditService } from '../../common/audit.service.js';
-import { buildIlikePattern, paginateQuery } from '../../common/cursor.js';
-import { DatabaseService } from '../../common/database.service.js';
-import { AppException, assertNonEmptyPatch } from '../../common/errors.js';
-import { RedisService } from '../../common/redis.service.js';
+import type { AuthUser } from '../../common/security/auth.types.js';
+import { AuditService } from '../../common/infra/audit.service.js';
+import { buildIlikePattern, paginateQuery, unaccentLike } from '../../common/http/cursor.js';
+import { DatabaseService } from '../../common/infra/database.service.js';
+import { AppException, assertNonEmptyPatch } from '../../common/http/errors.js';
+import { RedisService } from '../../common/infra/redis.service.js';
 
 interface DepartmentRow {
   id: string;
@@ -75,9 +75,7 @@ export class MasterDataService {
       const params: unknown[] = [];
       if (query.q) {
         params.push(buildIlikePattern(query.q));
-        where.push(
-          `public.immutable_unaccent(lower(code || ' ' || name)) LIKE public.immutable_unaccent(lower($${params.length})) ESCAPE '\\'`,
-        );
+        where.push(unaccentLike("code || ' ' || name", params.length));
       }
       const { items, meta } = await paginateQuery<DepartmentRow>(client, {
         baseSql: `SELECT ${DEPARTMENT_COLUMNS} FROM public.departments`,
@@ -143,9 +141,7 @@ export class MasterDataService {
       const params: unknown[] = [];
       if (query.q) {
         params.push(buildIlikePattern(query.q));
-        where.push(
-          `public.immutable_unaccent(lower(code || ' ' || name || ' ' || type)) LIKE public.immutable_unaccent(lower($${params.length})) ESCAPE '\\'`,
-        );
+        where.push(unaccentLike("code || ' ' || name || ' ' || type", params.length));
       }
       const { items, meta } = await paginateQuery<AccountRow>(client, {
         baseSql: `SELECT ${ACCOUNT_COLUMNS} FROM public.accounts`,

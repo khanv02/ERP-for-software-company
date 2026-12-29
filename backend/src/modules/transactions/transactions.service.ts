@@ -13,17 +13,17 @@ import {
   type Paginated,
   type UpdateInvoiceInput,
 } from '@erp/shared';
-import type { AuthUser } from '../../common/auth.types.js';
-import { AuditService } from '../../common/audit.service.js';
-import { buildIlikePattern, paginateQuery } from '../../common/cursor.js';
-import { DatabaseService } from '../../common/database.service.js';
+import type { AuthUser } from '../../common/security/auth.types.js';
+import { AuditService } from '../../common/infra/audit.service.js';
+import { buildIlikePattern, paginateQuery, unaccentLike } from '../../common/http/cursor.js';
+import { DatabaseService } from '../../common/infra/database.service.js';
 import {
   AppException,
   assertNonEmptyPatch,
   throwStatusTransitionError,
-} from '../../common/errors.js';
-import { NotificationService } from '../../common/notification.service.js';
-import { RedisService } from '../../common/redis.service.js';
+} from '../../common/http/errors.js';
+import { NotificationService } from '../../common/infra/notification.service.js';
+import { RedisService } from '../../common/infra/redis.service.js';
 
 interface InvoiceRow {
   id: string;
@@ -196,9 +196,7 @@ export class TransactionsService {
       const params: unknown[] = [];
       if (query.q) {
         params.push(buildIlikePattern(query.q));
-        where.push(
-          `public.immutable_unaccent(lower(invoice_no || ' ' || counterparty || ' ' || status)) LIKE public.immutable_unaccent(lower($${params.length})) ESCAPE '\\'`,
-        );
+        where.push(unaccentLike("invoice_no || ' ' || counterparty || ' ' || status", params.length));
       }
       const { items, meta } = await paginateQuery<InvoiceRow>(client, {
         baseSql: `SELECT ${INVOICE_COLUMNS} FROM public.invoices`,
@@ -445,9 +443,7 @@ export class TransactionsService {
       const params: unknown[] = [];
       if (query.q) {
         params.push(buildIlikePattern(query.q));
-        where.push(
-          `public.immutable_unaccent(lower(reference_no || ' ' || description || ' ' || status)) LIKE public.immutable_unaccent(lower($${params.length})) ESCAPE '\\'`,
-        );
+        where.push(unaccentLike("reference_no || ' ' || description || ' ' || status", params.length));
       }
       const { items, meta } = await paginateQuery<JournalEntryRow>(client, {
         baseSql: `SELECT ${JOURNAL_COLUMNS} FROM public.journal_entries`,

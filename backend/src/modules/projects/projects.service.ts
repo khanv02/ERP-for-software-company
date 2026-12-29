@@ -11,16 +11,16 @@ import type {
   UpdateProjectInput,
   UpdateTimesheetInput,
 } from '@erp/shared';
-import type { AuthUser } from '../../common/auth.types.js';
-import { AuditService } from '../../common/audit.service.js';
-import { buildIlikePattern, paginateQuery } from '../../common/cursor.js';
-import { DatabaseService } from '../../common/database.service.js';
+import type { AuthUser } from '../../common/security/auth.types.js';
+import { AuditService } from '../../common/infra/audit.service.js';
+import { buildIlikePattern, paginateQuery, unaccentLike } from '../../common/http/cursor.js';
+import { DatabaseService } from '../../common/infra/database.service.js';
 import {
   AppException,
   assertNonEmptyPatch,
   throwStatusTransitionError,
-} from '../../common/errors.js';
-import { RedisService } from '../../common/redis.service.js';
+} from '../../common/http/errors.js';
+import { RedisService } from '../../common/infra/redis.service.js';
 
 interface ProjectRow {
   id: string;
@@ -233,9 +233,7 @@ export class ProjectsService {
         const params: unknown[] = [];
         if (query.q) {
           params.push(buildIlikePattern(query.q));
-          where.push(
-            `public.immutable_unaccent(lower(code || ' ' || name)) LIKE public.immutable_unaccent(lower($${params.length})) ESCAPE '\\'`,
-          );
+          where.push(unaccentLike("code || ' ' || name", params.length));
         }
         const { items, meta } = await paginateQuery<ProjectDirectoryRow>(client, {
           baseSql: `SELECT ${PROJECT_DIRECTORY_COLUMNS} FROM public.projects`,
@@ -271,9 +269,7 @@ export class ProjectsService {
       }
       if (query.q) {
         params.push(buildIlikePattern(query.q));
-        where.push(
-          `public.immutable_unaccent(lower(code || ' ' || name || ' ' || client_name)) LIKE public.immutable_unaccent(lower($${params.length})) ESCAPE '\\'`,
-        );
+        where.push(unaccentLike("code || ' ' || name || ' ' || client_name", params.length));
       }
 
       return paginateQuery<ProjectRow>(client, {
@@ -397,13 +393,11 @@ export class ProjectsService {
       const pattern = buildIlikePattern(query.q);
       const [projMatches, empMatches] = await Promise.all([
         this.db.adminQuery<{ id: string }>(
-          `SELECT id FROM public.projects
-           WHERE public.immutable_unaccent(lower(code || ' ' || name)) LIKE public.immutable_unaccent(lower($1)) ESCAPE '\\'`,
+          `SELECT id FROM public.projects WHERE ${unaccentLike("code || ' ' || name", 1)}`,
           [pattern],
         ),
         this.db.adminQuery<{ id: string }>(
-          `SELECT id FROM public.profiles
-           WHERE public.immutable_unaccent(lower(full_name || ' ' || email)) LIKE public.immutable_unaccent(lower($1)) ESCAPE '\\'`,
+          `SELECT id FROM public.profiles WHERE ${unaccentLike("full_name || ' ' || email", 1)}`,
           [pattern],
         ),
       ]);
@@ -427,9 +421,7 @@ export class ProjectsService {
       }
       if (query.q) {
         params.push(buildIlikePattern(query.q));
-        const likeClauses = [
-          `public.immutable_unaccent(lower(coalesce(t.note, '') || ' ' || t.status)) LIKE public.immutable_unaccent(lower($${params.length})) ESCAPE '\\'`,
-        ];
+        const likeClauses = [unaccentLike("coalesce(t.note, '') || ' ' || t.status", params.length)];
         if (matchedProjectIds.length > 0) {
           params.push(matchedProjectIds);
           likeClauses.push(`t.project_id = ANY($${params.length}::uuid[])`);

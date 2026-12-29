@@ -23,9 +23,9 @@ import {
   type UpdateAccountInput,
   type UpdateDepartmentInput,
 } from '@erp/shared';
-import type { AuthUser } from '../../common/auth.types.js';
-import { CurrentUser, Roles } from '../../common/decorators.js';
-import { ZodValidationPipe } from '../../common/zod-validation.pipe.js';
+import type { AuthUser } from '../../common/security/auth.types.js';
+import { CurrentUser, Roles } from '../../common/security/decorators.js';
+import { ZodValidationPipe } from '../../common/http/zod-validation.pipe.js';
 import { MasterDataService } from './master-data.service.js';
 
 @Controller('departments')

@@ -2,16 +2,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import jwt from 'jsonwebtoken';
 import { lastValueFrom, of, throwError } from 'rxjs';
-import { AppException } from '../dist/common/errors.js';
-import { IdempotencyInterceptor } from '../dist/common/idempotency.interceptor.js';
-import { JwtAuthGuard } from '../dist/common/jwt-auth.guard.js';
-import { hashPassword } from '../dist/common/password.js';
+import { AppException } from '../dist/common/http/errors.js';
+import { IdempotencyInterceptor } from '../dist/common/http/idempotency.interceptor.js';
+import { JwtAuthGuard } from '../dist/common/security/jwt-auth.guard.js';
+import { hashPassword } from '../dist/common/security/password.js';
 import {
   AUTH_FAIL_KEY,
   AUTH_PROFILE_KEY,
   IDEM_KEY,
-} from '../dist/common/redis.service.js';
-import { RedisThrottlerStorage } from '../dist/common/redis-throttler.storage.js';
+} from '../dist/common/infra/redis.service.js';
+import { RedisThrottlerStorage } from '../dist/common/infra/redis-throttler.storage.js';
 import { AuthService } from '../dist/modules/auth/auth.service.js';
 import { ReportsService } from '../dist/modules/reports/reports.service.js';
 

@@ -11,17 +11,17 @@ import {
   type RejectInput,
   type UpdateLeaveRequestInput,
 } from '@erp/shared';
-import type { AuthUser } from '../../common/auth.types.js';
-import { AuditService } from '../../common/audit.service.js';
-import { buildIlikePattern, paginateQuery } from '../../common/cursor.js';
-import { DatabaseService } from '../../common/database.service.js';
+import type { AuthUser } from '../../common/security/auth.types.js';
+import { AuditService } from '../../common/infra/audit.service.js';
+import { buildIlikePattern, paginateQuery, unaccentLike } from '../../common/http/cursor.js';
+import { DatabaseService } from '../../common/infra/database.service.js';
 import {
   AppException,
   assertNonEmptyPatch,
   throwStatusTransitionError,
-} from '../../common/errors.js';
-import { NotificationService } from '../../common/notification.service.js';
-import { RedisService } from '../../common/redis.service.js';
+} from '../../common/http/errors.js';
+import { NotificationService } from '../../common/infra/notification.service.js';
+import { RedisService } from '../../common/infra/redis.service.js';
 
 interface LeaveRequestRow {
   id: string;
@@ -166,7 +166,10 @@ export class HrService {
       if (query.q) {
         params.push(buildIlikePattern(query.q));
         where.push(
-          `public.immutable_unaccent(lower(coalesce(p.full_name, '') || ' ' || coalesce(p.email, '') || ' ' || lr.leave_type || ' ' || coalesce(lr.reason, '') || ' ' || lr.status)) LIKE public.immutable_unaccent(lower($${params.length})) ESCAPE '\\'`,
+          unaccentLike(
+            "coalesce(p.full_name, '') || ' ' || coalesce(p.email, '') || ' ' || lr.leave_type || ' ' || coalesce(lr.reason, '') || ' ' || lr.status",
+            params.length,
+          ),
         );
       }
 

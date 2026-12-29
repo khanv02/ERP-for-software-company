@@ -24,10 +24,10 @@ import {
   type CursorQuery,
   type UpdateInvoiceInput,
 } from '@erp/shared';
-import type { AuthUser } from '../../common/auth.types.js';
-import { CurrentUser, Roles } from '../../common/decorators.js';
-import { IdempotencyInterceptor } from '../../common/idempotency.interceptor.js';
-import { ZodValidationPipe } from '../../common/zod-validation.pipe.js';
+import type { AuthUser } from '../../common/security/auth.types.js';
+import { CurrentUser, Roles } from '../../common/security/decorators.js';
+import { IdempotencyInterceptor } from '../../common/http/idempotency.interceptor.js';
+import { ZodValidationPipe } from '../../common/http/zod-validation.pipe.js';
 import { TransactionsService } from './transactions.service.js';
 
 @Controller('invoices')

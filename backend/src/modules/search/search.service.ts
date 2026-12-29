@@ -1,9 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { GlobalSearchQuery, SearchHit } from '@erp/shared';
-import type { AuthUser } from '../../common/auth.types.js';
-import { buildIlikePattern } from '../../common/cursor.js';
-import { DatabaseService } from '../../common/database.service.js';
-import { RedisService } from '../../common/redis.service.js';
+import type { AuthUser } from '../../common/security/auth.types.js';
+import { buildIlikePattern, unaccentLike } from '../../common/http/cursor.js';
+import { DatabaseService } from '../../common/infra/database.service.js';
+import { RedisService } from '../../common/infra/redis.service.js';
 
 const SEARCH_CACHE_TTL_SEC = 30;
 
@@ -33,7 +33,7 @@ export class SearchService {
           client.query<{ id: string; week_start: string; hours: string | number; note: string | null; status: string }>(
             `SELECT id, week_start::text AS week_start, hours, note, status
              FROM public.timesheets
-             WHERE public.immutable_unaccent(lower(coalesce(note, '') || ' ' || status)) LIKE public.immutable_unaccent(lower($1)) ESCAPE '\\'
+             WHERE ${unaccentLike("coalesce(note, '') || ' ' || status", 1)}
              ORDER BY created_at DESC, id DESC
              LIMIT $2`,
             [pattern, limit],
@@ -41,7 +41,7 @@ export class SearchService {
           client.query<{ id: string; leave_type: string; start_date: string; reason: string | null; status: string }>(
             `SELECT id, leave_type, start_date::text AS start_date, reason, status
              FROM public.leave_requests
-             WHERE public.immutable_unaccent(lower(leave_type || ' ' || coalesce(reason, '') || ' ' || status)) LIKE public.immutable_unaccent(lower($1)) ESCAPE '\\'
+             WHERE ${unaccentLike("leave_type || ' ' || coalesce(reason, '') || ' ' || status", 1)}
              ORDER BY created_at DESC, id DESC
              LIMIT $2`,
             [pattern, limit],
@@ -73,7 +73,7 @@ export class SearchService {
       const projRes = await this.db.adminQuery<{ id: string; code: string; name: string; status: string }>(
         `SELECT id, code, name, status
          FROM public.projects
-         WHERE public.immutable_unaccent(lower(code || ' ' || name)) LIKE public.immutable_unaccent(lower($1)) ESCAPE '\\'
+         WHERE ${unaccentLike("code || ' ' || name", 1)}
          ORDER BY created_at DESC, id DESC
          LIMIT $2`,
         [pattern, limit],
@@ -100,7 +100,7 @@ export class SearchService {
           `SELECT id, code, name, client_name, status
            FROM public.projects
            WHERE pm_id = $3
-             AND public.immutable_unaccent(lower(code || ' ' || name || ' ' || client_name)) LIKE public.immutable_unaccent(lower($1)) ESCAPE '\\'
+             AND ${unaccentLike("code || ' ' || name || ' ' || client_name", 1)}
            ORDER BY created_at DESC, id DESC
            LIMIT $2`,
           [pattern, limit, user.id],
@@ -119,7 +119,7 @@ export class SearchService {
         const res = await client.query<{ id: string; code: string; name: string; client_name: string; status: string }>(
           `SELECT id, code, name, client_name, status
            FROM public.projects
-           WHERE public.immutable_unaccent(lower(code || ' ' || name || ' ' || client_name)) LIKE public.immutable_unaccent(lower($1)) ESCAPE '\\'
+           WHERE ${unaccentLike("code || ' ' || name || ' ' || client_name", 1)}
            ORDER BY created_at DESC, id DESC
            LIMIT $2`,
           [pattern, limit],
@@ -143,7 +143,7 @@ export class SearchService {
           client.query<{ id: string; invoice_no: string; counterparty: string; direction: string; status: string }>(
             `SELECT id, invoice_no, counterparty, direction, status
              FROM public.invoices
-             WHERE public.immutable_unaccent(lower(invoice_no || ' ' || counterparty || ' ' || status)) LIKE public.immutable_unaccent(lower($1)) ESCAPE '\\'
+             WHERE ${unaccentLike("invoice_no || ' ' || counterparty || ' ' || status", 1)}
              ORDER BY created_at DESC, id DESC
              LIMIT $2`,
             [pattern, limit],
@@ -151,7 +151,7 @@ export class SearchService {
           client.query<{ id: string; reference_no: string; description: string; status: string }>(
             `SELECT id, reference_no, description, status
              FROM public.journal_entries
-             WHERE public.immutable_unaccent(lower(reference_no || ' ' || description || ' ' || status)) LIKE public.immutable_unaccent(lower($1)) ESCAPE '\\'
+             WHERE ${unaccentLike("reference_no || ' ' || description || ' ' || status", 1)}
              ORDER BY created_at DESC, id DESC
              LIMIT $2`,
             [pattern, limit],
@@ -185,7 +185,7 @@ export class SearchService {
         const deptRes = await client.query<{ id: string; code: string; name: string; is_active: boolean }>(
           `SELECT id, code, name, is_active
            FROM public.departments
-           WHERE public.immutable_unaccent(lower(code || ' ' || name)) LIKE public.immutable_unaccent(lower($1)) ESCAPE '\\'
+           WHERE ${unaccentLike("code || ' ' || name", 1)}
            ORDER BY created_at DESC, id DESC
            LIMIT $2`,
           [pattern, limit],
@@ -207,7 +207,7 @@ export class SearchService {
         const accRes = await client.query<{ id: string; code: string; name: string; type: string }>(
           `SELECT id, code, name, type
            FROM public.accounts
-           WHERE public.immutable_unaccent(lower(code || ' ' || name || ' ' || type)) LIKE public.immutable_unaccent(lower($1)) ESCAPE '\\'
+           WHERE ${unaccentLike("code || ' ' || name || ' ' || type", 1)}
            ORDER BY created_at DESC, id DESC
            LIMIT $2`,
           [pattern, limit],
@@ -228,7 +228,7 @@ export class SearchService {
         const userRes = await client.query<{ id: string; full_name: string; email: string; role: string; status: string }>(
           `SELECT id, full_name, email, role, status
            FROM public.profiles
-           WHERE public.immutable_unaccent(lower(full_name || ' ' || email || ' ' || coalesce(position, ''))) LIKE public.immutable_unaccent(lower($1)) ESCAPE '\\'
+           WHERE ${unaccentLike("full_name || ' ' || email || ' ' || coalesce(position, '')", 1)}
            ORDER BY created_at DESC, id DESC
            LIMIT $2`,
           [pattern, limit],

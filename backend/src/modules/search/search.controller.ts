@@ -1,8 +1,8 @@
 import { Controller, Get, Inject, Query } from '@nestjs/common';
 import { globalSearchQuerySchema, type GlobalSearchQuery } from '@erp/shared';
-import type { AuthUser } from '../../common/auth.types.js';
-import { CurrentUser } from '../../common/decorators.js';
-import { ZodValidationPipe } from '../../common/zod-validation.pipe.js';
+import type { AuthUser } from '../../common/security/auth.types.js';
+import { CurrentUser } from '../../common/security/decorators.js';
+import { ZodValidationPipe } from '../../common/http/zod-validation.pipe.js';
 import { SearchService } from './search.service.js';
 
 @Controller('search')

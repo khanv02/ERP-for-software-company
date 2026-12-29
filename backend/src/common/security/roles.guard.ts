@@ -9,7 +9,7 @@ import { Reflector } from '@nestjs/core';
 import type { UserRole } from '@erp/shared';
 import type { AuthenticatedRequest } from './auth.types.js';
 import { IS_PUBLIC_KEY, ROLES_KEY } from './decorators.js';
-import { AppException } from './errors.js';
+import { AppException } from '../http/errors.js';
 
 @Injectable()
 export class RolesGuard implements CanActivate {
