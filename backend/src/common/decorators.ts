@@ -4,9 +4,13 @@ import type { AuthenticatedRequest, AuthUser } from './auth.types.js';
 
 export const IS_PUBLIC_KEY = 'isPublic';
 export const ROLES_KEY = 'roles';
+export const ALLOW_INVITED_KEY = 'allowInvited';
 
-/** Bypass JwtAuthGuard for public endpoints such as GET /health. */
+/** Bypass JwtAuthGuard for public endpoints such as GET /health and POST /api/v1/auth/login. */
 export const Public = () => SetMetadata(IS_PUBLIC_KEY, true);
+
+/** Allow `status = 'invited'` users to access activation / password-change endpoints. */
+export const AllowInvited = () => SetMetadata(ALLOW_INVITED_KEY, true);
 
 /** Restrict route to specific roles enforced by RolesGuard (V2). */
 export const Roles = (...roles: UserRole[]) => SetMetadata(ROLES_KEY, roles);

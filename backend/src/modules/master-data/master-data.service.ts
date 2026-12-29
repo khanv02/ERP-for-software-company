@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type {
   Account,
   CreateAccountInput,
@@ -10,9 +10,11 @@ import type {
   UpdateDepartmentInput,
 } from '@erp/shared';
 import type { AuthUser } from '../../common/auth.types.js';
-import { paginateTable } from '../../common/cursor.js';
-import { assertNonEmptyPatch, throwIfSupabaseError } from '../../common/errors.js';
-import { SupabaseService } from '../../common/supabase.service.js';
+import { AuditService } from '../../common/audit.service.js';
+import { buildIlikePattern, paginateQuery } from '../../common/cursor.js';
+import { DatabaseService } from '../../common/database.service.js';
+import { AppException, assertNonEmptyPatch } from '../../common/errors.js';
+import { RedisService } from '../../common/redis.service.js';
 
 interface DepartmentRow {
   id: string;
@@ -29,10 +31,13 @@ interface AccountRow {
   name: string;
   type: Account['type'];
   system_code: Account['systemCode'];
-  balance_usd: number;
+  balance_usd: string | number;
   is_active: boolean;
   created_at: string;
 }
+
+const DEPARTMENT_COLUMNS = 'id, code, name, manager_id, is_active, created_at';
+const ACCOUNT_COLUMNS = 'id, code, name, type, system_code, balance_usd, is_active, created_at';
 
 function toDepartment(row: DepartmentRow): Department {
   return {
@@ -58,34 +63,45 @@ function toAccount(row: AccountRow): Account {
 
 @Injectable()
 export class MasterDataService {
-  constructor(@Inject(SupabaseService) private readonly supabase: SupabaseService) {}
+  constructor(
+    @Inject(DatabaseService) private readonly db: DatabaseService,
+    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(RedisService) private readonly redis: RedisService,
+  ) {}
 
   async listDepartments(user: AuthUser, query: CursorQuery): Promise<Paginated<Department>> {
-    const client = this.supabase.createUserClient(user.accessToken);
-    const { items, meta } = await paginateTable<DepartmentRow>(
-      client,
-      'departments',
-      'id, code, name, manager_id, is_active, created_at',
-      query,
-    );
-    return { data: items.map(toDepartment), meta };
+    return this.db.withUserTransaction(user.id, async (client) => {
+      const where: string[] = [];
+      const params: unknown[] = [];
+      if (query.q) {
+        params.push(buildIlikePattern(query.q));
+        where.push(
+          `public.immutable_unaccent(lower(code || ' ' || name)) LIKE public.immutable_unaccent(lower($${params.length})) ESCAPE '\\'`,
+        );
+      }
+      const { items, meta } = await paginateQuery<DepartmentRow>(client, {
+        baseSql: `SELECT ${DEPARTMENT_COLUMNS} FROM public.departments`,
+        where,
+        params,
+        query,
+      });
+      return { data: items.map(toDepartment), meta };
+    });
   }
 
   async createDepartment(user: AuthUser, input: CreateDepartmentInput): Promise<Department> {
-    const client = this.supabase.createUserClient(user.accessToken);
-    const { data, error } = await client
-      .from('departments')
-      .insert({
-        code: input.code,
-        name: input.name,
-        manager_id: input.managerId,
-        is_active: input.isActive,
-      })
-      .select('id, code, name, manager_id, is_active, created_at')
-      .single();
+    const created = await this.db.withUserTransaction(user.id, async (client) => {
+      const res = await client.query<DepartmentRow>(
+        `INSERT INTO public.departments (code, name, manager_id, is_active)
+         VALUES ($1, $2, $3, $4)
+         RETURNING ${DEPARTMENT_COLUMNS}`,
+        [input.code, input.name, input.managerId, input.isActive],
+      );
+      return toDepartment(res.rows[0]);
+    });
 
-    throwIfSupabaseError(error);
-    return toDepartment(data as DepartmentRow);
+    await this.redis.bumpReportsVersion();
+    return created;
   }
 
   async updateDepartment(
@@ -100,46 +116,78 @@ export class MasterDataService {
     if (input.isActive !== undefined) patch.is_active = input.isActive;
     assertNonEmptyPatch(patch);
 
-    const client = this.supabase.createUserClient(user.accessToken);
-    const { data, error } = await client
-      .from('departments')
-      .update(patch)
-      .eq('id', id)
-      .select('id, code, name, manager_id, is_active, created_at')
-      .single();
+    const updated = await this.db.withUserTransaction(user.id, async (client) => {
+      const keys = Object.keys(patch);
+      const setSql = keys.map((col, idx) => `${col} = $${idx + 1}`).join(', ');
+      const values = keys.map((col) => patch[col]);
+      values.push(id);
 
-    throwIfSupabaseError(error);
-    return toDepartment(data as DepartmentRow);
+      const res = await client.query<DepartmentRow>(
+        `UPDATE public.departments SET ${setSql} WHERE id = $${values.length} RETURNING ${DEPARTMENT_COLUMNS}`,
+        values,
+      );
+      const row = res.rows[0];
+      if (!row) {
+        throw new AppException(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'Department not found');
+      }
+      return toDepartment(row);
+    });
+
+    await this.redis.bumpReportsVersion();
+    return updated;
   }
 
   async listAccounts(user: AuthUser, query: CursorQuery): Promise<Paginated<Account>> {
-    const client = this.supabase.createUserClient(user.accessToken);
-    const { items, meta } = await paginateTable<AccountRow>(
-      client,
-      'accounts',
-      'id, code, name, type, system_code, balance_usd, is_active, created_at',
-      query,
-    );
-    return { data: items.map(toAccount), meta };
+    return this.db.withUserTransaction(user.id, async (client) => {
+      const where: string[] = [];
+      const params: unknown[] = [];
+      if (query.q) {
+        params.push(buildIlikePattern(query.q));
+        where.push(
+          `public.immutable_unaccent(lower(code || ' ' || name || ' ' || type)) LIKE public.immutable_unaccent(lower($${params.length})) ESCAPE '\\'`,
+        );
+      }
+      const { items, meta } = await paginateQuery<AccountRow>(client, {
+        baseSql: `SELECT ${ACCOUNT_COLUMNS} FROM public.accounts`,
+        where,
+        params,
+        query,
+      });
+      return { data: items.map(toAccount), meta };
+    });
   }
 
   async createAccount(user: AuthUser, input: CreateAccountInput): Promise<Account> {
-    const client = this.supabase.createUserClient(user.accessToken);
-    const { data, error } = await client
-      .from('accounts')
-      .insert({
-        code: input.code,
-        name: input.name,
-        type: input.type,
-        system_code: input.systemCode,
-        balance_usd: input.openingBalanceUsd,
-        is_active: input.isActive,
-      })
-      .select('id, code, name, type, system_code, balance_usd, is_active, created_at')
-      .single();
+    // Reject unbalanced opening balances; opening balances must go through balanced journal entries (Audit #6)
+    if (input.openingBalanceUsd > 0) {
+      throw new AppException(
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        'UNBALANCED_OPENING_BALANCE',
+        'Opening balance must be 0; record opening balances via a balanced journal entry',
+      );
+    }
 
-    throwIfSupabaseError(error);
-    return toAccount(data as AccountRow);
+    const created = await this.db.withUserTransaction(user.id, async (client) => {
+      const res = await client.query<AccountRow>(
+        `INSERT INTO public.accounts (code, name, type, system_code, balance_usd, is_active)
+         VALUES ($1, $2, $3, $4, 0, $5)
+         RETURNING ${ACCOUNT_COLUMNS}`,
+        [input.code, input.name, input.type, input.systemCode, input.isActive],
+      );
+      return toAccount(res.rows[0]);
+    });
+
+    await this.redis.bumpReportsVersion();
+
+    await this.audit.record({
+      actor: user,
+      action: 'account.create',
+      entityType: 'account',
+      entityId: created.id,
+      afterData: created as unknown as Record<string, unknown>,
+    });
+
+    return created;
   }
 
   async updateAccount(
@@ -155,15 +203,59 @@ export class MasterDataService {
     if (input.isActive !== undefined) patch.is_active = input.isActive;
     assertNonEmptyPatch(patch);
 
-    const client = this.supabase.createUserClient(user.accessToken);
-    const { data, error } = await client
-      .from('accounts')
-      .update(patch)
-      .eq('id', id)
-      .select('id, code, name, type, system_code, balance_usd, is_active, created_at')
-      .single();
+    const { before, after } = await this.db.withUserTransaction(user.id, async (client) => {
+      const existingRes = await client.query<AccountRow>(
+        `SELECT ${ACCOUNT_COLUMNS} FROM public.accounts WHERE id = $1 FOR UPDATE`,
+        [id],
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new AppException(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'Account not found');
+      }
 
-    throwIfSupabaseError(error);
-    return toAccount(data as AccountRow);
+      // Forbid changing account type or system_code once posted or non-zero balance (Audit #6)
+      const typeChanged = input.type !== undefined && input.type !== existing.type;
+      const systemCodeChanged =
+        input.systemCode !== undefined && input.systemCode !== existing.system_code;
+
+      if (typeChanged || systemCodeChanged) {
+        const hasBalance = Math.abs(Number(existing.balance_usd)) > 0;
+        const linesRes = await client.query<{ exists: boolean }>(
+          'SELECT EXISTS (SELECT 1 FROM public.journal_lines WHERE account_id = $1) AS exists',
+          [id],
+        );
+        if (hasBalance || linesRes.rows[0]?.exists) {
+          throw new AppException(
+            HttpStatus.CONFLICT,
+            'ACCOUNT_HAS_POSTINGS',
+            'Cannot change account type or system code once journal postings exist or balance is non-zero',
+          );
+        }
+      }
+
+      const keys = Object.keys(patch);
+      const setSql = keys.map((col, idx) => `${col} = $${idx + 1}`).join(', ');
+      const values = keys.map((col) => patch[col]);
+      values.push(id);
+
+      const updatedRes = await client.query<AccountRow>(
+        `UPDATE public.accounts SET ${setSql} WHERE id = $${values.length} RETURNING ${ACCOUNT_COLUMNS}`,
+        values,
+      );
+      return { before: toAccount(existing), after: toAccount(updatedRes.rows[0]) };
+    });
+
+    await this.redis.bumpReportsVersion();
+
+    await this.audit.record({
+      actor: user,
+      action: 'account.update',
+      entityType: 'account',
+      entityId: id,
+      beforeData: before as unknown as Record<string, unknown>,
+      afterData: after as unknown as Record<string, unknown>,
+    });
+
+    return after;
   }
 }

@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -9,6 +10,7 @@ import {
   Patch,
   Post,
   Query,
+  UseInterceptors,
 } from '@nestjs/common';
 import {
   createLeaveRequestSchema,
@@ -25,6 +27,7 @@ import {
 } from '@erp/shared';
 import type { AuthUser } from '../../common/auth.types.js';
 import { CurrentUser, Roles } from '../../common/decorators.js';
+import { IdempotencyInterceptor } from '../../common/idempotency.interceptor.js';
 import { ZodValidationPipe } from '../../common/zod-validation.pipe.js';
 import { HrService } from './hr.service.js';
 
@@ -56,6 +59,15 @@ export class LeaveRequestsController {
     @Body(new ZodValidationPipe(updateLeaveRequestSchema)) body: UpdateLeaveRequestInput,
   ) {
     return { data: await this.hrService.updateLeaveRequest(user, id, body) };
+  }
+
+  @Delete(':id')
+  @HttpCode(HttpStatus.OK)
+  async remove(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ZodValidationPipe(idSchema)) id: string,
+  ) {
+    return { data: await this.hrService.deleteLeaveRequest(user, id) };
   }
 
   @Post(':id/submit')
@@ -115,6 +127,7 @@ export class PayrollPeriodsController {
   @Post(':id/lock')
   @HttpCode(HttpStatus.OK)
   @Roles('admin', 'hr')
+  @UseInterceptors(IdempotencyInterceptor)
   async lock(
     @CurrentUser() user: AuthUser,
     @Param('id', new ZodValidationPipe(idSchema)) id: string,

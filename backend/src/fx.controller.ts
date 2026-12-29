@@ -1,9 +1,11 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, Inject } from '@nestjs/common';
 import { DEFAULT_FX_RATES, type FxRates } from '@erp/shared';
 import { Public } from './common/decorators.js';
+import { RedisService } from './common/redis.service.js';
 
-const LIVE_TTL_MS = 15 * 60 * 1000;
-const FALLBACK_TTL_MS = 60 * 1000;
+const REDIS_FX_KEY = 'fx:rates:usd';
+const REDIS_FX_TTL_SEC = 600;
+const L1_TTL_MS = 60 * 1000;
 
 interface CacheEntry {
   data: FxRates;
@@ -65,6 +67,17 @@ async function fetchFxRatesApi(): Promise<FxRates | null> {
 @Controller('fx-rates')
 export class FxController {
   private cache: CacheEntry | null = null;
+  private inFlight: Promise<FxRates | null> | null = null;
+
+  constructor(@Inject(RedisService) private readonly redis: RedisService) {}
+
+  private async fetchLiveRates(): Promise<FxRates | null> {
+    const live = (await fetchCoinbaseRates()) ?? (await fetchFxRatesApi());
+    if (!live) return null;
+    this.cache = { data: live, expiresAt: Date.now() + L1_TTL_MS };
+    await this.redis.setJson(REDIS_FX_KEY, live, REDIS_FX_TTL_SEC);
+    return live;
+  }
 
   @Public()
   @Get()
@@ -74,14 +87,25 @@ export class FxController {
       return { data: this.cache.data };
     }
 
-    const live = (await fetchCoinbaseRates()) ?? (await fetchFxRatesApi());
+    const fromRedis = await this.redis.getJson<FxRates>(REDIS_FX_KEY);
+    if (fromRedis) {
+      this.cache = { data: fromRedis, expiresAt: Date.now() + L1_TTL_MS };
+      return { data: fromRedis };
+    }
+
+    if (!this.inFlight) {
+      this.inFlight = this.fetchLiveRates().finally(() => {
+        this.inFlight = null;
+      });
+    }
+
+    const live = await this.inFlight;
     if (live) {
-      this.cache = { data: live, expiresAt: now + LIVE_TTL_MS };
       return { data: live };
     }
 
     const fallback: FxRates = this.cache?.data ?? DEFAULT_FX_RATES;
-    this.cache = { data: fallback, expiresAt: now + FALLBACK_TTL_MS };
+    this.cache = { data: fallback, expiresAt: Date.now() + L1_TTL_MS };
     return { data: fallback };
   }
 }

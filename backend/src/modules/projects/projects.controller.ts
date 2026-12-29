@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -92,6 +93,15 @@ export class TimesheetsController {
     @Body(new ZodValidationPipe(updateTimesheetSchema)) body: UpdateTimesheetInput,
   ) {
     return { data: await this.projectsService.updateTimesheet(user, id, body) };
+  }
+
+  @Delete(':id')
+  @HttpCode(HttpStatus.OK)
+  async remove(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ZodValidationPipe(idSchema)) id: string,
+  ) {
+    return { data: await this.projectsService.deleteTimesheet(user, id) };
   }
 
   @Post(':id/submit')

@@ -1,11 +1,16 @@
 import { HttpStatus } from '@nestjs/common';
 import type { CursorQuery, PageMeta } from '@erp/shared';
-import type { SupabaseClient } from '@supabase/supabase-js';
-import { AppException, throwIfSupabaseError } from './errors.js';
+import type { PoolClient, QueryResultRow } from 'pg';
+import { AppException } from './errors.js';
 
 export interface DecodedCursor {
   createdAt: string;
   id: string;
+}
+
+/** Escape SQL ILIKE wildcards so user search terms match literally. */
+export function buildIlikePattern(query: string): string {
+  return `%${query.trim().replace(/[\\%_]/g, '\\$&')}%`;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -19,7 +24,9 @@ export function encodeCursor(createdAt: string, id: string): string {
 export function decodeCursor(cursor?: string): DecodedCursor | null {
   if (!cursor) return null;
   try {
-    const parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as Partial<DecodedCursor>;
+    const parsed = JSON.parse(
+      Buffer.from(cursor, 'base64url').toString('utf8'),
+    ) as Partial<DecodedCursor>;
     if (
       typeof parsed.createdAt !== 'string' ||
       !ISO_TIMESTAMP_RE.test(parsed.createdAt) ||
@@ -35,9 +42,23 @@ export function decodeCursor(cursor?: string): DecodedCursor | null {
   }
 }
 
-/** Build PostgREST `or(...)` filter for keyset `(created_at DESC, id DESC)` (V9). */
-export function buildKeysetFilter(cursor: DecodedCursor): string {
-  return `created_at.lt.${cursor.createdAt},and(created_at.eq.${cursor.createdAt},id.lt.${cursor.id})`;
+/**
+ * Build a parameterized PostgreSQL tuple comparison clause for keyset pagination
+ * ordered by `(created_at DESC, id DESC)` with full microsecond precision.
+ */
+export function buildKeysetClause(
+  cursor: DecodedCursor | null,
+  startParamIndex: number,
+  tableAlias?: string,
+): { sql: string | null; params: unknown[] } {
+  if (!cursor) {
+    return { sql: null, params: [] };
+  }
+  const prefix = tableAlias ? `${tableAlias}.` : '';
+  return {
+    sql: `(${prefix}created_at, ${prefix}id) < ($${startParamIndex}::timestamptz, $${startParamIndex + 1}::uuid)`,
+    params: [cursor.createdAt, cursor.id],
+  };
 }
 
 /** Slice `limit + 1` fetched rows into `{ items, meta }`. */
@@ -57,26 +78,44 @@ export function buildPage<T extends { created_at: string; id: string }>(
   };
 }
 
-/** Shared keyset pagination query for Supabase tables ordered by `(created_at DESC, id DESC)`. */
-export async function paginateTable<T extends { created_at: string; id: string }>(
-  client: SupabaseClient,
-  table: string,
-  select: string,
-  query: CursorQuery,
-): Promise<{ items: T[]; meta: PageMeta }> {
-  const decoded = decodeCursor(query.cursor);
-  let req = client
-    .from(table)
-    .select(select)
-    .order('created_at', { ascending: false })
-    .order('id', { ascending: false })
-    .limit(query.limit + 1);
+export interface PaginateQueryOptions {
+  /** Base `SELECT ... FROM ...` SQL without `WHERE`, `ORDER BY`, or `LIMIT`. */
+  baseSql: string;
+  /** Optional array of `WHERE` predicates (combined with `AND`). */
+  where?: string[];
+  /** Positional parameters referenced by `where` (starting at `$1`). */
+  params?: unknown[];
+  /** Optional table alias for `created_at` and `id` (e.g. `t`). */
+  alias?: string;
+  query: CursorQuery;
+}
 
-  if (decoded) {
-    req = req.or(buildKeysetFilter(decoded));
+/**
+ * Shared keyset pagination helper for PostgreSQL queries ordered by `(created_at DESC, id DESC)`.
+ */
+export async function paginateQuery<
+  T extends QueryResultRow & { created_at: string; id: string },
+>(
+  client: Pick<PoolClient, 'query'>,
+  options: PaginateQueryOptions,
+): Promise<{ items: T[]; meta: PageMeta }> {
+  const decoded = decodeCursor(options.query.cursor);
+  const whereClauses = [...(options.where ?? [])];
+  const params = [...(options.params ?? [])];
+
+  const keyset = buildKeysetClause(decoded, params.length + 1, options.alias);
+  if (keyset.sql) {
+    whereClauses.push(keyset.sql);
+    params.push(...keyset.params);
   }
 
-  const { data, error } = await req;
-  throwIfSupabaseError(error);
-  return buildPage((data ?? []) as unknown as T[], query.limit);
+  const limitParamIdx = params.length + 1;
+  params.push(options.query.limit + 1);
+
+  const prefix = options.alias ? `${options.alias}.` : '';
+  const whereSql = whereClauses.length > 0 ? ` WHERE ${whereClauses.join(' AND ')}` : '';
+  const sql = `${options.baseSql}${whereSql} ORDER BY ${prefix}created_at DESC, ${prefix}id DESC LIMIT $${limitParamIdx}`;
+
+  const result = await client.query<T>(sql, params);
+  return buildPage(result.rows, options.query.limit);
 }

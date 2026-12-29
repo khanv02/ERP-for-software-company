@@ -9,20 +9,24 @@ import {
   Patch,
   Post,
   Query,
+  UseInterceptors,
 } from '@nestjs/common';
 import {
   createInvoiceSchema,
   createJournalEntrySchema,
+  creditNoteSchema,
   cursorQuerySchema,
   idSchema,
   updateInvoiceSchema,
   type CreateInvoiceInput,
   type CreateJournalEntryInput,
+  type CreditNoteInput,
   type CursorQuery,
   type UpdateInvoiceInput,
 } from '@erp/shared';
 import type { AuthUser } from '../../common/auth.types.js';
 import { CurrentUser, Roles } from '../../common/decorators.js';
+import { IdempotencyInterceptor } from '../../common/idempotency.interceptor.js';
 import { ZodValidationPipe } from '../../common/zod-validation.pipe.js';
 import { TransactionsService } from './transactions.service.js';
 
@@ -43,6 +47,7 @@ export class InvoicesController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
+  @UseInterceptors(IdempotencyInterceptor)
   async create(
     @CurrentUser() user: AuthUser,
     @Body(new ZodValidationPipe(createInvoiceSchema)) body: CreateInvoiceInput,
@@ -61,11 +66,33 @@ export class InvoicesController {
 
   @Post(':id/approve')
   @HttpCode(HttpStatus.OK)
+  @UseInterceptors(IdempotencyInterceptor)
   async approve(
     @CurrentUser() user: AuthUser,
     @Param('id', new ZodValidationPipe(idSchema)) id: string,
   ) {
     return { data: await this.transactions.approveInvoice(user, id) };
+  }
+
+  @Post(':id/pay')
+  @HttpCode(HttpStatus.OK)
+  @UseInterceptors(IdempotencyInterceptor)
+  async pay(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ZodValidationPipe(idSchema)) id: string,
+  ) {
+    return { data: await this.transactions.payInvoice(user, id) };
+  }
+
+  @Post(':id/credit-note')
+  @HttpCode(HttpStatus.OK)
+  @UseInterceptors(IdempotencyInterceptor)
+  async creditNote(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ZodValidationPipe(idSchema)) id: string,
+    @Body(new ZodValidationPipe(creditNoteSchema)) body: CreditNoteInput,
+  ) {
+    return { data: await this.transactions.reverseInvoice(user, id, body) };
   }
 }
 
@@ -86,6 +113,7 @@ export class JournalEntriesController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
+  @UseInterceptors(IdempotencyInterceptor)
   async create(
     @CurrentUser() user: AuthUser,
     @Body(new ZodValidationPipe(createJournalEntrySchema)) body: CreateJournalEntryInput,

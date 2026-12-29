@@ -72,6 +72,8 @@ function statusToCode(status: number): string {
       return 'CONFLICT';
     case HttpStatus.UNPROCESSABLE_ENTITY:
       return 'UNPROCESSABLE_ENTITY';
+    case HttpStatus.TOO_MANY_REQUESTS:
+      return 'TOO_MANY_REQUESTS';
     default:
       return 'HTTP_ERROR';
   }

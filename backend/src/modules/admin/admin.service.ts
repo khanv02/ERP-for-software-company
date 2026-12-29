@@ -1,5 +1,8 @@
+import { randomBytes } from 'node:crypto';
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type {
+  AuditLog,
+  AuditLogQuery,
   CompanySettings,
   CursorQuery,
   InviteUserInput,
@@ -8,9 +11,13 @@ import type {
   UpdateUserInput,
 } from '@erp/shared';
 import type { AuthUser } from '../../common/auth.types.js';
-import { paginateTable } from '../../common/cursor.js';
-import { AppException, assertNonEmptyPatch, throwIfSupabaseError } from '../../common/errors.js';
-import { SupabaseService } from '../../common/supabase.service.js';
+import { AuditService } from '../../common/audit.service.js';
+import { buildIlikePattern, paginateQuery } from '../../common/cursor.js';
+import { DatabaseService } from '../../common/database.service.js';
+import { AppException, assertNonEmptyPatch } from '../../common/errors.js';
+import { NotificationService } from '../../common/notification.service.js';
+import { hashPassword } from '../../common/password.js';
+import { COMPANY_SETTINGS_KEY, RedisService } from '../../common/redis.service.js';
 
 interface ProfileRow {
   id: string;
@@ -20,30 +27,10 @@ interface ProfileRow {
   department_id: string | null;
   position: string | null;
   contract_type: Profile['contractType'];
-  annual_leave_balance: number;
-  hourly_rate_usd: number;
+  annual_leave_balance: string | number;
+  hourly_rate_usd: string | number;
   status: Profile['status'];
   created_at: string;
-}
-
-interface CompanySettingsRow {
-  company_name: string;
-  email_domain: string;
-  card_brand: string;
-}
-
-const DEFAULT_SETTINGS: CompanySettings = {
-  companyName: '',
-  emailDomain: 'software.com',
-  cardBrand: 'Software Corp',
-};
-
-function toCompanySettings(row: CompanySettingsRow): CompanySettings {
-  return {
-    companyName: row.company_name,
-    emailDomain: row.email_domain,
-    cardBrand: row.card_brand,
-  };
 }
 
 interface ProfileDirectoryRow {
@@ -56,11 +43,50 @@ interface ProfileDirectoryRow {
   created_at: string;
 }
 
+interface CompanySettingsRow {
+  company_name: string;
+  email_domain: string;
+  card_brand: string;
+}
+
+interface AuditLogRow {
+  id: string;
+  actor_id: string | null;
+  actor_email: string | null;
+  actor_role: string | null;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  before_data: Record<string, unknown> | null;
+  after_data: Record<string, unknown> | null;
+  metadata: Record<string, unknown> | null;
+  created_at: string;
+}
+
+const COMPANY_SETTINGS_TTL_SEC = 600;
+
+const DEFAULT_SETTINGS: CompanySettings = {
+  companyName: '',
+  emailDomain: 'software.com',
+  cardBrand: 'Software Corp',
+};
+
 const PROFILE_COLUMNS =
   'id, full_name, email, role, department_id, contract_type, annual_leave_balance, hourly_rate_usd, position, status, created_at';
 
 const PROFILE_DIRECTORY_COLUMNS =
   'id, full_name, email, role, department_id, status, created_at';
+
+const AUDIT_LOG_COLUMNS =
+  'id, actor_id, actor_email, actor_role, action, entity_type, entity_id, before_data, after_data, metadata, created_at';
+
+function toCompanySettings(row: CompanySettingsRow): CompanySettings {
+  return {
+    companyName: row.company_name,
+    emailDomain: row.email_domain,
+    cardBrand: row.card_brand,
+  };
+}
 
 function toDirectoryProfile(row: ProfileDirectoryRow): Profile {
   return {
@@ -92,101 +118,141 @@ function toProfile(row: ProfileRow): Profile {
   };
 }
 
+function toAuditLog(row: AuditLogRow): AuditLog {
+  return {
+    id: row.id,
+    actorId: row.actor_id,
+    actorEmail: row.actor_email,
+    actorRole: row.actor_role,
+    action: row.action,
+    entityType: row.entity_type,
+    entityId: row.entity_id,
+    beforeData: row.before_data,
+    afterData: row.after_data,
+    metadata: row.metadata,
+    createdAt: row.created_at,
+  };
+}
+
 @Injectable()
 export class AdminService {
-  constructor(@Inject(SupabaseService) private readonly supabase: SupabaseService) {}
+  constructor(
+    @Inject(DatabaseService) private readonly db: DatabaseService,
+    @Inject(RedisService) private readonly redis: RedisService,
+    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(NotificationService) private readonly notifications: NotificationService,
+  ) {}
 
   async getMe(user: AuthUser): Promise<Profile> {
-    const client = this.supabase.createUserClient(user.accessToken);
-    const { data, error } = await client
-      .from('profiles')
-      .select(PROFILE_COLUMNS)
-      .eq('id', user.id)
-      .single();
-
-    throwIfSupabaseError(error);
-    return toProfile(data as ProfileRow);
+    return this.db.withUserTransaction(user.id, async (client) => {
+      const res = await client.query<ProfileRow>(
+        `SELECT ${PROFILE_COLUMNS} FROM public.profiles WHERE id = $1`,
+        [user.id],
+      );
+      const row = res.rows[0];
+      if (!row) {
+        throw new AppException(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'User profile not found');
+      }
+      return toProfile(row);
+    });
   }
 
   async listUsers(user: AuthUser, query: CursorQuery): Promise<Paginated<Profile>> {
+    const where: string[] = [];
+    const params: unknown[] = [];
+    if (query.q) {
+      params.push(buildIlikePattern(query.q));
+      where.push(
+        `public.immutable_unaccent(lower(full_name || ' ' || email || ' ' || coalesce(position, ''))) LIKE public.immutable_unaccent(lower($${params.length})) ESCAPE '\\'`,
+      );
+    }
+
     if (user.role === 'pm') {
-      // Least-privilege projection: PM needs only directory fields for project assignment, never salaries/leave balances.
-      const admin = this.supabase.getAdminClient();
-      const { items, meta } = await paginateTable<ProfileDirectoryRow>(
-        admin,
-        'profiles',
-        PROFILE_DIRECTORY_COLUMNS,
-        query,
-      );
-      return { data: items.map(toDirectoryProfile), meta };
-    }
-
-    const client = this.supabase.createUserClient(user.accessToken);
-    const { items, meta } = await paginateTable<ProfileRow>(client, 'profiles', PROFILE_COLUMNS, query);
-    return { data: items.map(toProfile), meta };
-  }
-
-  async inviteUser(input: InviteUserInput): Promise<Profile> {
-    const admin = this.supabase.getAdminClient();
-    const hasPassword = Boolean(input.password);
-    const redirectTo = `${process.env.FRONTEND_URL ?? 'http://localhost:3000'}/auth/callback`;
-
-    const authResult = input.password
-      ? await admin.auth.admin.createUser({
-          email: input.email,
-          password: input.password,
-          email_confirm: true,
-          user_metadata: { full_name: input.fullName, role: input.role },
-        })
-      : await admin.auth.admin.inviteUserByEmail(input.email, {
-          data: { full_name: input.fullName, role: input.role },
-          redirectTo,
+      // Least-privilege projection: PM needs only directory fields for project assignment,
+      // never hourly_rate_usd or annual_leave_balance.
+      return this.db.withAdminTransaction(async (client) => {
+        const { items, meta } = await paginateQuery<ProfileDirectoryRow>(client, {
+          baseSql: `SELECT ${PROFILE_DIRECTORY_COLUMNS} FROM public.profiles`,
+          where,
+          params,
+          query,
         });
-
-    if (authResult.error || !authResult.data.user) {
-      const msg = authResult.error?.message ?? 'Failed to invite user';
-      const isDuplicate = msg.toLowerCase().includes('already');
-      throw new AppException(
-        isDuplicate ? HttpStatus.CONFLICT : HttpStatus.BAD_REQUEST,
-        isDuplicate ? 'DUPLICATE_RECORD' : 'INVITE_FAILED',
-        msg,
-      );
+        return { data: items.map(toDirectoryProfile), meta };
+      });
     }
 
-    const { data: profile, error: insertError } = await admin
-      .from('profiles')
-      .insert({
-        id: authResult.data.user.id,
-        email: input.email,
-        full_name: input.fullName,
-        role: input.role,
-        department_id: input.departmentId,
-        position: input.position,
-        contract_type: input.contractType,
-        status: hasPassword ? 'active' : 'invited',
-      })
-      .select(PROFILE_COLUMNS)
-      .single();
-
-    if (insertError) {
-      // Compensate so failed profile insert does not leave an orphan auth.users row
-      await admin.auth.admin.deleteUser(authResult.data.user.id);
-      throwIfSupabaseError(insertError);
-    }
-
-    return toProfile(profile as ProfileRow);
+    return this.db.withUserTransaction(user.id, async (client) => {
+      const { items, meta } = await paginateQuery<ProfileRow>(client, {
+        baseSql: `SELECT ${PROFILE_COLUMNS} FROM public.profiles`,
+        where,
+        params,
+        query,
+      });
+      return { data: items.map(toProfile), meta };
+    });
   }
 
-  async activateMe(user: AuthUser): Promise<Profile> {
-    const admin = this.supabase.getAdminClient();
-    const { error } = await admin
-      .from('profiles')
-      .update({ status: 'active' })
-      .eq('id', user.id)
-      .eq('status', 'invited');
+  async inviteUser(actor: AuthUser, input: InviteUserInput): Promise<Profile> {
+    const email = input.email.trim().toLowerCase();
+    const initialPassword =
+      input.temporaryPassword ?? input.password ?? randomBytes(24).toString('base64url');
+    const initialStatus: Profile['status'] =
+      input.temporaryPassword || !input.password ? 'invited' : 'active';
+    const passwordHash = hashPassword(initialPassword);
+    const hourlyRateUsd = input.hourlyRateUsd ?? 0;
+    const annualLeaveBalance = input.annualLeaveBalance ?? 12;
 
-    throwIfSupabaseError(error);
-    return this.getMe(user);
+    const created = await this.db.withAdminTransaction(async (client) => {
+      const userRes = await client.query<{ id: string }>(
+        `INSERT INTO public.users (email, password_hash, is_active)
+         VALUES ($1, $2, true)
+         RETURNING id`,
+        [email, passwordHash],
+      );
+      const userId = userRes.rows[0].id;
+
+      const profileRes = await client.query<ProfileRow>(
+        `INSERT INTO public.profiles (
+           id, email, full_name, role, department_id, position, contract_type,
+           hourly_rate_usd, annual_leave_balance, status
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         RETURNING ${PROFILE_COLUMNS}`,
+        [
+          userId,
+          email,
+          input.fullName,
+          input.role,
+          input.departmentId,
+          input.position,
+          input.contractType,
+          hourlyRateUsd,
+          annualLeaveBalance,
+          initialStatus,
+        ],
+      );
+
+      return toProfile(profileRes.rows[0]);
+    });
+
+    await this.redis.bumpReportsVersion();
+
+    await this.audit.record({
+      actor,
+      action: 'user.create',
+      entityType: 'user',
+      entityId: created.id,
+      afterData: created as unknown as Record<string, unknown>,
+    });
+
+    void this.notifications.sendInviteEmail({
+      to: created.email,
+      fullName: created.fullName,
+      role: created.role,
+      temporaryPassword: initialStatus === 'invited' ? initialPassword : undefined,
+    });
+
+    return created;
   }
 
   async updateUser(user: AuthUser, id: string, input: UpdateUserInput): Promise<Profile> {
@@ -196,32 +262,116 @@ export class AdminService {
     if (input.departmentId !== undefined) patch.department_id = input.departmentId;
     if (input.position !== undefined) patch.position = input.position;
     if (input.contractType !== undefined) patch.contract_type = input.contractType;
+    if (input.hourlyRateUsd !== undefined) patch.hourly_rate_usd = input.hourlyRateUsd;
+    if (input.annualLeaveBalance !== undefined) {
+      patch.annual_leave_balance = input.annualLeaveBalance;
+    }
     if (input.status !== undefined) patch.status = input.status;
 
     assertNonEmptyPatch(patch);
 
-    const client = this.supabase.createUserClient(user.accessToken);
-    const { data, error } = await client
-      .from('profiles')
-      .update(patch)
-      .eq('id', id)
-      .select(PROFILE_COLUMNS)
-      .single();
+    // Prevent self role downgrade or self deactivation (Audit #3)
+    if (id === user.id && (input.role !== undefined || input.status !== undefined)) {
+      throw new AppException(
+        HttpStatus.FORBIDDEN,
+        'SELF_MODIFICATION_FORBIDDEN',
+        'Administrators cannot change their own role or account status',
+      );
+    }
 
-    throwIfSupabaseError(error);
-    return toProfile(data as ProfileRow);
+    const { before, after, shouldRevoke } = await this.db.withAdminTransaction(async (client) => {
+      const existingRes = await client.query<ProfileRow>(
+        `SELECT ${PROFILE_COLUMNS} FROM public.profiles WHERE id = $1 FOR UPDATE`,
+        [id],
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new AppException(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'User not found');
+      }
+
+      const nextRole = input.role ?? existing.role;
+      const nextStatus = input.status ?? existing.status;
+
+      // Guarantee at least one active administrator remains (Audit #3)
+      if (
+        existing.role === 'admin' &&
+        existing.status === 'active' &&
+        (nextRole !== 'admin' || nextStatus !== 'active')
+      ) {
+        const countRes = await client.query<{ cnt: number }>(
+          `SELECT count(*)::int AS cnt
+           FROM public.profiles
+           WHERE role = 'admin' AND status = 'active' AND id <> $1`,
+          [id],
+        );
+        if ((countRes.rows[0]?.cnt ?? 0) === 0) {
+          throw new AppException(
+            HttpStatus.CONFLICT,
+            'LAST_ADMIN_PROTECTED',
+            'Cannot demote or deactivate the last active administrator',
+          );
+        }
+      }
+
+      const keys = Object.keys(patch);
+      const setSql = keys.map((col, idx) => `${col} = $${idx + 1}`).join(', ');
+      const values = keys.map((col) => patch[col]);
+      values.push(id);
+
+      const updatedRes = await client.query<ProfileRow>(
+        `UPDATE public.profiles SET ${setSql} WHERE id = $${values.length} RETURNING ${PROFILE_COLUMNS}`,
+        values,
+      );
+
+      if (input.status !== undefined) {
+        await client.query(
+          'UPDATE public.users SET is_active = $1, updated_at = now() WHERE id = $2',
+          [input.status !== 'inactive', id],
+        );
+      }
+
+      const beforeProfile = toProfile(existing);
+      const afterProfile = toProfile(updatedRes.rows[0]);
+      const revoke =
+        input.status === 'inactive' || (input.role !== undefined && input.role !== existing.role);
+
+      return { before: beforeProfile, after: afterProfile, shouldRevoke: revoke };
+    });
+
+    if (shouldRevoke) {
+      await this.redis.revokeUserSessions(id);
+    }
+    await Promise.all([
+      this.redis.invalidateAuthProfile(id),
+      this.redis.bumpReportsVersion(),
+    ]);
+
+    await this.audit.record({
+      actor: user,
+      action: 'user.update',
+      entityType: 'user',
+      entityId: id,
+      beforeData: before as unknown as Record<string, unknown>,
+      afterData: after as unknown as Record<string, unknown>,
+      metadata: shouldRevoke ? { sessionsRevoked: true } : null,
+    });
+
+    return after;
   }
 
   async getCompanySettings(user: AuthUser): Promise<CompanySettings> {
-    const client = this.supabase.createUserClient(user.accessToken);
-    const { data, error } = await client
-      .from('company_settings')
-      .select('company_name, email_domain, card_brand')
-      .eq('id', true)
-      .maybeSingle();
+    const cached = await this.redis.getJson<CompanySettings>(COMPANY_SETTINGS_KEY);
+    if (cached) return cached;
 
-    throwIfSupabaseError(error);
-    return data ? toCompanySettings(data as CompanySettingsRow) : DEFAULT_SETTINGS;
+    const settings = await this.db.withUserTransaction(user.id, async (client) => {
+      const res = await client.query<CompanySettingsRow>(
+        'SELECT company_name, email_domain, card_brand FROM public.company_settings WHERE id = true',
+      );
+      return res.rows[0] ? toCompanySettings(res.rows[0]) : DEFAULT_SETTINGS;
+    });
+
+    await this.redis.setJson(COMPANY_SETTINGS_KEY, settings, COMPANY_SETTINGS_TTL_SEC);
+    return settings;
   }
 
   async replaceCompanySettings(
@@ -229,24 +379,69 @@ export class AdminService {
     input: CompanySettings,
   ): Promise<CompanySettings> {
     const normalizedDomain = input.emailDomain.trim().replace(/^@+/, '').toLowerCase();
-    const client = this.supabase.createUserClient(user.accessToken);
-    const { data, error } = await client
-      .from('company_settings')
-      .upsert(
-        {
-          id: true,
-          company_name: input.companyName.trim(),
-          email_domain: normalizedDomain || DEFAULT_SETTINGS.emailDomain,
-          card_brand: input.cardBrand.trim() || DEFAULT_SETTINGS.cardBrand,
-          updated_at: new Date().toISOString(),
-          updated_by: user.id,
-        },
-        { onConflict: 'id' },
-      )
-      .select('company_name, email_domain, card_brand')
-      .single();
+    const { before, after } = await this.db.withUserTransaction(user.id, async (client) => {
+      const prevRes = await client.query<CompanySettingsRow>(
+        'SELECT company_name, email_domain, card_brand FROM public.company_settings WHERE id = true',
+      );
+      const beforeSettings = prevRes.rows[0] ? toCompanySettings(prevRes.rows[0]) : DEFAULT_SETTINGS;
 
-    throwIfSupabaseError(error);
-    return toCompanySettings(data as CompanySettingsRow);
+      const res = await client.query<CompanySettingsRow>(
+        `INSERT INTO public.company_settings (
+           id, company_name, email_domain, card_brand, updated_at, updated_by
+         )
+         VALUES (true, $1, $2, $3, now(), $4)
+         ON CONFLICT (id) DO UPDATE SET
+           company_name = EXCLUDED.company_name,
+           email_domain = EXCLUDED.email_domain,
+           card_brand = EXCLUDED.card_brand,
+           updated_at = EXCLUDED.updated_at,
+           updated_by = EXCLUDED.updated_by
+         RETURNING company_name, email_domain, card_brand`,
+        [
+          input.companyName.trim(),
+          normalizedDomain || DEFAULT_SETTINGS.emailDomain,
+          input.cardBrand.trim() || DEFAULT_SETTINGS.cardBrand,
+          user.id,
+        ],
+      );
+      return { before: beforeSettings, after: toCompanySettings(res.rows[0]) };
+    });
+
+    await this.redis.del(COMPANY_SETTINGS_KEY);
+
+    await this.audit.record({
+      actor: user,
+      action: 'company_settings.update',
+      entityType: 'company_settings',
+      beforeData: before as unknown as Record<string, unknown>,
+      afterData: after as unknown as Record<string, unknown>,
+    });
+
+    return after;
+  }
+
+  async listAuditLogs(user: AuthUser, query: AuditLogQuery): Promise<Paginated<AuditLog>> {
+    return this.db.withUserTransaction(user.id, async (client) => {
+      const where: string[] = [];
+      const params: unknown[] = [];
+
+      if (query.entityType) {
+        params.push(query.entityType);
+        where.push(`entity_type = $${params.length}`);
+      }
+      if (query.action) {
+        params.push(query.action);
+        where.push(`action = $${params.length}`);
+      }
+
+      const { items, meta } = await paginateQuery<AuditLogRow>(client, {
+        baseSql: `SELECT ${AUDIT_LOG_COLUMNS} FROM public.audit_logs`,
+        where,
+        params,
+        query,
+      });
+
+      return { data: items.map(toAuditLog), meta };
+    });
   }
 }
