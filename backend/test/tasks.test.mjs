@@ -284,6 +284,37 @@ test('updateTask allows employee to move assigned task status and position', asy
   assert.equal(audit.entries[0].action, 'task.update');
 });
 
+test('updateTask lets a PM assigned to another PM project move status, but blocks editing title', async () => {
+  const beforeRow = makeTaskRow({ assignee_id: USER_OTHER_PM.id, status: 'todo', position: 0 });
+  const afterRow = makeTaskRow({ assignee_id: USER_OTHER_PM.id, status: 'review', position: 1 });
+  const { db, audit, redis } = createStubDeps({
+    userQuery(sql) {
+      if (sql.includes('FOR UPDATE')) return { rows: [beforeRow] };
+      if (sql.includes('SELECT id FROM public.projects')) return { rows: [] };
+      if (sql.includes('UPDATE public.project_tasks')) return { rows: [afterRow] };
+      return { rows: [] };
+    },
+  });
+  const service = new ProjectsService(db, audit, redis);
+
+  await assert.rejects(
+    () => service.updateTask(USER_OTHER_PM, TASK_1, { title: 'Unauthorized rename' }),
+    (err) => {
+      assert.ok(err instanceof AppException);
+      assert.equal(err.getStatus(), HttpStatus.FORBIDDEN);
+      return true;
+    },
+  );
+
+  const moved = await service.updateTask(USER_OTHER_PM, TASK_1, {
+    status: 'review',
+    position: 1,
+  });
+  assert.equal(moved.status, 'review');
+  assert.equal(moved.position, 1);
+  assert.equal(redis.bumps, 1);
+});
+
 test('deleteTask throws 404 NOT_FOUND when task does not exist', async () => {
   const { db, audit, redis } = createStubDeps({
     userQuery() {
@@ -324,7 +355,7 @@ test('SearchService indexes project_tasks for both employee and PM with proper s
 
   assert.equal(empHits.length, 1);
   assert.equal(empHits[0].entityType, 'task');
-  assert.equal(empHits[0].href, '/my-workspace');
+  assert.equal(empHits[0].href, '/my-workspace?tab=tasks&q=Fix%20OAuth%20bug');
   const empTaskSql = empQueries.find((q) => q.sql.includes('FROM public.project_tasks'));
   assert.ok(empTaskSql);
   assert.match(empTaskSql.sql, /WHERE assignee_id = \$3/);

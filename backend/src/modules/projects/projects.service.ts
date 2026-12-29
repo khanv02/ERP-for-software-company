@@ -1022,6 +1022,34 @@ export class ProjectsService {
         );
       }
 
+      let pmOwnsProject = false;
+      if (user.role === 'pm') {
+        const ownerRes = await client.query<{ id: string }>(
+          `SELECT id FROM public.projects WHERE id = $1 AND pm_id = $2`,
+          [existing.project_id, user.id],
+        );
+        pmOwnsProject = ownerRes.rows.length > 0;
+        if (!pmOwnsProject) {
+          if (existing.assignee_id !== user.id) {
+            throw new AppException(
+              HttpStatus.FORBIDDEN,
+              'FORBIDDEN',
+              'PM can only update tasks for projects they manage or tasks assigned to them',
+            );
+          }
+          const hasForbiddenField = Object.entries(input).some(
+            ([key, value]) => value !== undefined && !EMPLOYEE_ALLOWED_TASK_FIELDS.has(key),
+          );
+          if (hasForbiddenField) {
+            throw new AppException(
+              HttpStatus.FORBIDDEN,
+              'FORBIDDEN',
+              'Assigned PMs can only update task status or board position on projects they do not manage',
+            );
+          }
+        }
+      }
+
       const keys = Object.keys(patch);
       const setClauses = keys.map((col, idx) =>
         col === 'due_date' ? `${col} = $${idx + 1}::date` : `${col} = $${idx + 1}`,
@@ -1037,7 +1065,9 @@ export class ProjectsService {
         whereSql += ` AND assignee_id = $${values.length}`;
       } else if (user.role === 'pm') {
         values.push(user.id);
-        whereSql += ` AND EXISTS (SELECT 1 FROM public.projects p WHERE p.id = public.project_tasks.project_id AND p.pm_id = $${values.length})`;
+        whereSql += pmOwnsProject
+          ? ` AND EXISTS (SELECT 1 FROM public.projects p WHERE p.id = public.project_tasks.project_id AND p.pm_id = $${values.length})`
+          : ` AND assignee_id = $${values.length}`;
       }
 
       const res = await client.query<ProjectTaskRow>(
@@ -1053,7 +1083,7 @@ export class ProjectsService {
           throw new AppException(
             HttpStatus.FORBIDDEN,
             'FORBIDDEN',
-            'PM can only update tasks for projects they manage',
+            'PM can only update tasks for projects they manage or tasks assigned to them',
           );
         }
         throw new AppException(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'Task not found');

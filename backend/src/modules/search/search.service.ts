@@ -84,7 +84,7 @@ export class SearchService {
             title: r.title,
             subtitle: r.due_date ? `${r.priority} · due ${r.due_date}` : r.priority,
             badge: r.status,
-            href: '/my-workspace',
+            href: `/my-workspace?tab=tasks&q=${encodeURIComponent(r.title)}`,
           });
         }
       });
