@@ -61,7 +61,7 @@ export function DateRangeCalendar() {
           <span className={styles.calMonthLabel}>{t.dashboard.months[view.month]}</span>
           <button
             type="button"
-            className={`${styles.iconButton} ${styles.iconButtonAccent}`}
+            className={styles.iconButton}
             onClick={() => shiftMonth(1)}
             aria-label={t.dashboard.nextMonth}
           >

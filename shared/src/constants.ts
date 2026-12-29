@@ -36,6 +36,7 @@ export type InvoiceStatus = (typeof INVOICE_STATUSES)[number];
 
 export const APP_ROUTES = [
   '/dashboard',
+  '/calendar',
   '/admin',
   '/master-data',
   '/hr',
@@ -50,6 +51,7 @@ export type AppRoute = (typeof APP_ROUTES)[number];
 export const ROLE_ROUTES: Record<UserRole, readonly AppRoute[]> = {
   admin: [
     '/dashboard',
+    '/calendar',
     '/admin',
     '/master-data',
     '/hr',
@@ -58,16 +60,17 @@ export const ROLE_ROUTES: Record<UserRole, readonly AppRoute[]> = {
     '/reports',
     '/my-workspace',
   ],
-  hr: ['/dashboard', '/master-data', '/hr', '/reports', '/my-workspace'],
+  hr: ['/dashboard', '/calendar', '/master-data', '/hr', '/reports', '/my-workspace'],
   finance: [
     '/dashboard',
+    '/calendar',
     '/master-data',
     '/transactions',
     '/reports',
     '/my-workspace',
   ],
-  pm: ['/dashboard', '/projects', '/reports', '/my-workspace'],
-  employee: ['/my-workspace'],
+  pm: ['/dashboard', '/calendar', '/projects', '/reports', '/my-workspace'],
+  employee: ['/my-workspace', '/calendar'],
 };
 
 export function getDefaultRoute(role: UserRole): AppRoute {

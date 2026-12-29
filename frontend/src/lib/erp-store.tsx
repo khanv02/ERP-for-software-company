@@ -112,6 +112,7 @@ export interface StoreJournalEntry extends Omit<UiJournalEntry, 'id' | 'lines'> 
 export interface StoreInvoice extends Omit<InteractiveInvoice, 'id' | 'status'> {
   id: string | number;
   status: InvoiceApiStatus;
+  dueDate?: string;
   paidAt?: string | null;
   paymentJournalEntryId?: string | null;
   reversalJournalEntryId?: string | null;
@@ -218,6 +219,7 @@ export function mapApiInvoices(rows: readonly InvoiceWithSettlement[]): StoreInv
     recipient: `${inv.counterparty} (${inv.invoiceNo})`,
     category: inv.direction === 'ar' ? 'electronics' : 'shopping',
     date: inv.issueDate,
+    dueDate: inv.dueDate,
     totalUsd: inv.totalUsd,
     direction: inv.direction,
     offsetAccountId: inv.offsetAccountId,

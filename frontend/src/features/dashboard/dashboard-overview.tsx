@@ -4,6 +4,7 @@ import { useMemo, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
+import { ClipboardCheck, FolderKanban, Users, Wallet } from 'lucide-react';
 import { fetchDashboard } from '@/features/reports/api';
 import { useCurrency } from '@/lib/currency-context';
 import { useErpStore } from '@/lib/erp-store';
@@ -12,6 +13,7 @@ import { useRole } from '@/lib/role-context';
 import { CurrencySelector } from './currency-selector';
 import { DateRangeCalendar } from './date-range-calendar';
 import { DistributionChart } from './distribution-chart';
+import { RevenueReportCard } from './revenue-report-card';
 import { HrDashboardView, PmDashboardView } from './role-dashboard-views';
 import { categoryShares, transactions, walletSummary } from './mock-data';
 import styles from './dashboard.module.css';
@@ -24,10 +26,35 @@ const toneClass = {
   investment: styles.tileInvestment,
 };
 
+const journalStatusClass: Record<'draft' | 'posted' | 'locked', string> = {
+  draft: styles.statusDraft,
+  posted: styles.statusPosted,
+  locked: styles.statusLocked,
+};
+
+function formatJournalLabel(referenceNo: string, description: string): string {
+  const cleanRef = referenceNo.replace(/^([A-Z]+)-\1-/i, '$1-').trim();
+  const cleanDesc = description.replace(/\b([A-Z]+)-\1-/gi, '$1-').trim();
+  if (!cleanDesc) return cleanRef;
+  if (!cleanRef) return cleanDesc;
+  if (cleanDesc.toLowerCase().includes(cleanRef.toLowerCase())) {
+    return cleanDesc;
+  }
+  return `${cleanRef} · ${cleanDesc}`;
+}
+
 export function DashboardOverview() {
   const { locale, t } = useLanguage();
   const { role, isDevAuth } = useRole();
-  const { accounts, journalEntries } = useErpStore();
+  const {
+    accounts,
+    journalEntries,
+    projects,
+    profiles,
+    leaveRequests,
+    timesheets,
+    invoices,
+  } = useErpStore();
   const { currency, setCurrency, formatMoney } = useCurrency();
   const walletRef = useRef<HTMLDivElement>(null);
   const sharesRef = useRef<HTMLUListElement>(null);
@@ -60,6 +87,40 @@ export function DashboardOverview() {
     ];
   }, [accounts, liveDashboard]);
 
+  const executiveStats = useMemo(() => {
+    const cashUsd =
+      liveDashboard?.data.finance?.cashUsd ??
+      accounts.find((a) => a.systemCode === 'cash')?.balanceUsd ??
+      walletSummary[0].amountUsd;
+
+    const activeProjects =
+      liveDashboard?.data.pm?.activeProjects ??
+      projects.filter((p) => p.status === 'active').length;
+
+    const headcount =
+      liveDashboard?.data.hr?.headcount ??
+      (profiles.length > 0
+        ? profiles.filter((p) => p.status !== 'inactive').length
+        : null);
+
+    const pendingLeaves =
+      liveDashboard?.data.hr?.pendingLeaves ??
+      leaveRequests.filter((l) => l.status === 'submitted').length;
+    const pendingTimesheets =
+      liveDashboard?.data.pm?.pendingTimesheets ??
+      timesheets.filter((ts) => ts.status === 'submitted').length;
+    const submittedInvoices = invoices.filter(
+      (inv) => inv.status === 'submitted',
+    ).length;
+
+    return {
+      cashUsd,
+      activeProjects,
+      headcount,
+      pendingApprovals: pendingLeaves + pendingTimesheets + submittedInvoices,
+    };
+  }, [accounts, invoices, leaveRequests, liveDashboard, profiles, projects, timesheets]);
+
   useGSAP(
     () => {
       if (prevCurrencyRef.current === currency) return;
@@ -74,7 +135,7 @@ export function DashboardOverview() {
             y: 0,
             opacity: 1,
             duration: 0.28,
-            stagger: 0.04,
+            stagger: 0.03,
             ease: 'power2.out',
             clearProps: 'transform,opacity',
           },
@@ -91,9 +152,9 @@ export function DashboardOverview() {
       mm.add('(prefers-reduced-motion: no-preference)', () => {
         gsap.from('.share-bar-fill', {
           scaleX: 0,
-          duration: 0.65,
-          stagger: 0.1,
-          delay: 0.18,
+          duration: 0.32,
+          stagger: 0.04,
+          delay: 0.04,
           ease: 'power2.out',
           transformOrigin: 'left center',
           clearProps: 'transform',
@@ -118,8 +179,72 @@ export function DashboardOverview() {
     timeZone: 'UTC',
   });
 
+  const statItems = [
+    {
+      key: 'cash',
+      label: t.dashboard.statCashBalance,
+      value: formatMoney(executiveStats.cashUsd, true),
+      icon: Wallet,
+      iconClass: styles.statIconIndigo,
+      compact: currency === 'VND',
+    },
+    {
+      key: 'projects',
+      label: t.dashboard.statActiveProjects,
+      value: String(executiveStats.activeProjects),
+      icon: FolderKanban,
+      iconClass: styles.statIconCyan,
+      compact: false,
+    },
+    {
+      key: 'headcount',
+      label: t.dashboard.statHeadcount,
+      value: executiveStats.headcount === null ? '—' : String(executiveStats.headcount),
+      icon: Users,
+      iconClass: styles.statIconGreen,
+      compact: false,
+    },
+    {
+      key: 'approvals',
+      label: t.dashboard.statPendingApprovals,
+      value: String(executiveStats.pendingApprovals),
+      icon: ClipboardCheck,
+      iconClass: styles.statIconAmber,
+      compact: false,
+    },
+  ];
+
   return (
     <div className={styles.grid}>
+      <section
+        className={`${styles.card} ${styles.statsBanner}`}
+        aria-labelledby="executive-stats-title"
+      >
+        <div className={styles.statsHeader}>
+          <h2 id="executive-stats-title" className={styles.statsTitle}>
+            {t.dashboard.statsTitle}
+          </h2>
+          <span className={styles.statsMeta}>{t.dashboard.statsUpdated}</span>
+        </div>
+        <div className={styles.statsRow}>
+          {statItems.map(({ key, label, value, icon: Icon, iconClass, compact }) => (
+            <div key={key} className={styles.statItem}>
+              <span className={`${styles.statIcon} ${iconClass}`} aria-hidden>
+                <Icon size={20} strokeWidth={2} />
+              </span>
+              <div className={styles.statText}>
+                <p
+                  className={`${styles.statValue} ${styles.tabular} ${compact ? styles.statValueCompact : ''}`}
+                >
+                  {value}
+                </p>
+                <p className={styles.statLabel}>{label}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
       <section className={`${styles.card} ${styles.wallet}`} aria-labelledby="wallet-title">
         <h2 id="wallet-title" className={styles.cardTitle}>
           {t.dashboard.wallet}
@@ -146,6 +271,8 @@ export function DashboardOverview() {
 
       <CurrencySelector value={currency} onChange={setCurrency} />
 
+      <RevenueReportCard />
+
       <section className={`${styles.card} ${styles.history}`} aria-labelledby="history-title">
         <h2 id="history-title" className={styles.cardTitle}>
           {t.dashboard.transactionHistory}
@@ -155,7 +282,7 @@ export function DashboardOverview() {
             <thead>
               <tr>
                 <th>{t.dashboard.recipient}</th>
-                <th>{t.dashboard.type}</th>
+                <th>{isDevAuth ? t.dashboard.type : t.common.status}</th>
                 <th>{t.dashboard.date}</th>
                 <th className={styles.alignRight}>{t.dashboard.total}</th>
               </tr>
@@ -164,10 +291,20 @@ export function DashboardOverview() {
               {isDevAuth ? (
                 transactions.map((tx) => (
                   <tr key={tx.id}>
-                    <td className={styles.recipient}>{tx.recipient}</td>
-                    <td>{t.dashboard.categories[tx.category]}</td>
-                    <td className={styles.tabular}>{dateFormat.format(new Date(tx.date))}</td>
-                    <td className={`${styles.alignRight} ${styles.amount} ${styles.tabular}`}>
+                    <td className={styles.recipient} title={tx.recipient}>
+                      {tx.recipient}
+                    </td>
+                    <td className={styles.nowrapCell}>
+                      <span className={`${styles.statusBadge} ${styles.statusCategory}`}>
+                        {t.dashboard.categories[tx.category]}
+                      </span>
+                    </td>
+                    <td className={`${styles.nowrapCell} ${styles.tabular}`}>
+                      {dateFormat.format(new Date(tx.date))}
+                    </td>
+                    <td
+                      className={`${styles.nowrapCell} ${styles.alignRight} ${styles.amount} ${styles.tabular}`}
+                    >
                       {formatMoney(tx.totalUsd, false)}
                     </td>
                   </tr>
@@ -179,18 +316,34 @@ export function DashboardOverview() {
                   </td>
                 </tr>
               ) : (
-                journalEntries.slice(0, 5).map((entry) => (
-                  <tr key={entry.id}>
-                    <td className={styles.recipient}>
-                      {entry.referenceNo} · {locale === 'vi' ? entry.descriptionVi : entry.descriptionEn}
-                    </td>
-                    <td>{t.transactionsPage.statuses[entry.status]}</td>
-                    <td className={styles.tabular}>{dateFormat.format(new Date(entry.date))}</td>
-                    <td className={`${styles.alignRight} ${styles.amount} ${styles.tabular}`}>
-                      {formatMoney(entry.amount, false)}
-                    </td>
-                  </tr>
-                ))
+                journalEntries.slice(0, 5).map((entry) => {
+                  const label = formatJournalLabel(
+                    entry.referenceNo,
+                    locale === 'vi' ? entry.descriptionVi : entry.descriptionEn,
+                  );
+                  return (
+                    <tr key={entry.id}>
+                      <td className={styles.recipient} title={label}>
+                        {label}
+                      </td>
+                      <td className={styles.nowrapCell}>
+                        <span
+                          className={`${styles.statusBadge} ${journalStatusClass[entry.status]}`}
+                        >
+                          {t.transactionsPage.statuses[entry.status]}
+                        </span>
+                      </td>
+                      <td className={`${styles.nowrapCell} ${styles.tabular}`}>
+                        {dateFormat.format(new Date(entry.date))}
+                      </td>
+                      <td
+                        className={`${styles.nowrapCell} ${styles.alignRight} ${styles.amount} ${styles.tabular}`}
+                      >
+                        {formatMoney(entry.amount, false)}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" fill="none">
+  <style>
+    .mark {
+      stroke: #0f172a;
+    }
+    @media (prefers-color-scheme: dark) {
+      .mark {
+        stroke: #ffffff;
+      }
+    }
+  </style>
+  <path
+    class="mark"
+    d="M15 15L6.5 24L15 33"
+    stroke-width="4"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    class="mark"
+    d="M33 15L41.5 24L33 33"
+    stroke-width="4"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    class="mark"
+    d="M27.5 11.5L20.5 36.5"
+    stroke-width="4"
+    stroke-linecap="round"
+  />
+</svg>

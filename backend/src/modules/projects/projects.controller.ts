@@ -13,17 +13,23 @@ import {
 } from '@nestjs/common';
 import {
   createProjectSchema,
+  createProjectTaskSchema,
   createTimesheetSchema,
   cursorQuerySchema,
   idSchema,
   rejectSchema,
+  taskQuerySchema,
   updateProjectSchema,
+  updateProjectTaskSchema,
   updateTimesheetSchema,
   type CreateProjectInput,
+  type CreateProjectTaskInput,
   type CreateTimesheetInput,
   type CursorQuery,
   type RejectInput,
+  type TaskQuery,
   type UpdateProjectInput,
+  type UpdateProjectTaskInput,
   type UpdateTimesheetInput,
 } from '@erp/shared';
 import type { AuthUser } from '../../common/security/auth.types.js';
@@ -132,5 +138,49 @@ export class TimesheetsController {
     @Body(new ZodValidationPipe(rejectSchema)) body: RejectInput,
   ) {
     return { data: await this.projectsService.decideTimesheet(user, id, 'rejected', body) };
+  }
+}
+
+@Controller('tasks')
+export class TasksController {
+  constructor(@Inject(ProjectsService) private readonly projectsService: ProjectsService) {}
+
+  @Get()
+  @Roles('admin', 'pm', 'finance', 'hr', 'employee')
+  async list(
+    @CurrentUser() user: AuthUser,
+    @Query(new ZodValidationPipe(taskQuerySchema)) query: TaskQuery,
+  ) {
+    return this.projectsService.listTasks(user, query);
+  }
+
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  @Roles('admin', 'pm')
+  async create(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodValidationPipe(createProjectTaskSchema)) body: CreateProjectTaskInput,
+  ) {
+    return { data: await this.projectsService.createTask(user, body) };
+  }
+
+  @Patch(':id')
+  @Roles('admin', 'pm', 'employee')
+  async update(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ZodValidationPipe(idSchema)) id: string,
+    @Body(new ZodValidationPipe(updateProjectTaskSchema)) body: UpdateProjectTaskInput,
+  ) {
+    return { data: await this.projectsService.updateTask(user, id, body) };
+  }
+
+  @Delete(':id')
+  @HttpCode(HttpStatus.OK)
+  @Roles('admin', 'pm')
+  async remove(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ZodValidationPipe(idSchema)) id: string,
+  ) {
+    return { data: await this.projectsService.deleteTask(user, id) };
   }
 }

@@ -13,6 +13,7 @@
   flex-direction: column;
   height: 100vh;
   overflow-y: auto;
+  overflow-x: hidden;
   background: var(--sidebar-bg);
   border-radius: 0 24px 24px 0;
   box-shadow: var(--sidebar-shadow);
@@ -22,62 +23,59 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 32px 24px 32px;
+  padding: 22px 24px 16px;
+  color: var(--sidebar-text-active, #ffffff);
   text-decoration: none;
 }
 
 .brandSvg {
-  width: 70px;
-  height: 70px;
+  width: 46px;
+  height: 46px;
   display: block;
 }
 
 .navWrap {
   position: relative;
+  padding: 6px 0 12px;
+}
+
+.navGroups {
+  display: flex;
+  flex-direction: column;
+}
+
+.navGroup {
+  display: flex;
+  flex-direction: column;
+  margin-top: 14px;
+}
+
+.navGroup:first-child {
+  margin-top: 0;
+}
+
+.navGroupLabel {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  padding: 0 20px 6px;
+  color: var(--sidebar-text);
+  opacity: 0.52;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  user-select: none;
 }
 
 .nav {
-  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 3px;
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.navIndicator {
-  position: absolute;
-  top: 0;
-  right: 0;
-  left: 16px;
-  z-index: 0;
-  height: 50px;
-  background: var(--bg);
-  border-radius: 25px 0 0 25px;
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-}
-
-.navIndicator::before,
-.navIndicator::after {
-  content: '';
-  position: absolute;
-  right: 0;
-  width: 28px;
-  height: 28px;
-  pointer-events: none;
-}
-
-.navIndicator::before {
-  top: -28px;
-  background: radial-gradient(circle at 0 0, var(--sidebar-bg) 27.5px, var(--bg) 28px);
-}
-
-.navIndicator::after {
-  bottom: -28px;
-  background: radial-gradient(circle at 0 100%, var(--sidebar-bg) 27.5px, var(--bg) 28px);
 }
 
 .navItem {
@@ -88,64 +86,121 @@
 .navLink {
   display: flex;
   align-items: center;
-  gap: 12px;
-  height: 50px;
-  padding: 0 16px 0 34px;
+  gap: 11px;
+  height: 42px;
+  margin: 0 12px;
+  padding: 0 14px;
+  border-radius: 10px;
   color: var(--sidebar-text);
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 500;
   text-decoration: none;
-  transition: color 0.18s ease, transform 0.16s ease;
+  white-space: nowrap;
+  transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .navLink:hover {
+  background: rgba(255, 255, 255, 0.07);
   color: var(--sidebar-text-hover);
 }
 
 .navLinkActive {
+  background: var(--sidebar-pill-bg);
   color: var(--sidebar-text-active);
   font-weight: 600;
+  box-shadow: var(--sidebar-pill-shadow);
 }
 
 .navLinkActive:hover {
+  background: var(--sidebar-pill-bg);
   color: var(--sidebar-text-active);
 }
 
 .sidebarFooter {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 24px;
   margin-top: auto;
-  padding: 28px 20px 36px;
+  padding: 16px 12px 56px;
 }
 
-.logout {
-  display: inline-flex;
+.sidebarAccountCard {
+  display: flex;
   align-items: center;
-  justify-content: center;
   gap: 10px;
-  min-width: 128px;
-  padding: 10px 18px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid var(--sidebar-account-border);
+  border-radius: 12px;
+  background: var(--sidebar-account-bg);
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.sidebarAccountCard:hover {
+  background: var(--sidebar-account-hover);
+}
+
+.sidebarAccountAvatar {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: #1f1e38;
+  font-size: 13px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.sidebarAccountMeta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  line-height: 1.25;
+}
+
+.sidebarAccountName {
+  margin: 0;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebarAccountRole {
+  margin: 0;
+  color: var(--sidebar-text);
+  opacity: 0.72;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebarLogoutBtn {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
   border: 0;
   border-radius: 8px;
   background: var(--sidebar-logout-bg);
   color: var(--sidebar-logout-text);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
   cursor: pointer;
+  flex-shrink: 0;
   box-shadow: var(--sidebar-logout-shadow);
-  transition: background-color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
+  transition: background-color 0.16s ease, color 0.16s ease, transform 0.14s ease;
 }
 
-.logout:hover {
+.sidebarLogoutBtn:hover {
   background: var(--sidebar-logout-hover);
+  color: var(--sidebar-logout-hover-text);
   transform: translateY(-1px);
 }
 
-.logout:active {
-  transform: scale(0.97);
+.sidebarLogoutBtn:active {
+  transform: scale(0.94);
 }
 
 /* ---------- Main ---------- */
@@ -179,21 +234,25 @@
 /* ---------- Topbar ---------- */
 .topbar {
   display: grid;
-  grid-template-columns: 1fr minmax(240px, 420px) 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(200px, 380px) auto;
   align-items: center;
-  gap: 20px;
+  gap: 16px;
   min-height: 56px;
   margin-bottom: 20px;
 }
 
 .company {
   margin: 0;
+  min-width: 0;
+  max-width: 100%;
   justify-self: start;
   color: var(--text);
   font-size: 18px;
   font-weight: 700;
   letter-spacing: -0.01em;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .search {
@@ -468,22 +527,24 @@
   transform: scale(0.94);
 }
 
-.hasBadge::after {
-  content: '';
+.badgeCount {
   position: absolute;
-  top: 6px;
-  right: 7px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--unread-dot);
-}
-
-.user {
-  display: flex;
+  top: -2px;
+  right: -3px;
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
-  margin-left: 6px;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border: 2px solid var(--bg);
+  border-radius: 999px;
+  background: var(--unread-dot);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
 }
 
 .roleWrap {
@@ -521,6 +582,12 @@
   transform: scale(0.98);
 }
 
+.avatarWrap {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
 .avatar {
   display: grid;
   place-items: center;
@@ -532,6 +599,17 @@
   font-size: 14px;
   font-weight: 700;
   transition: background-color 0.22s ease;
+}
+
+.avatarOnlineDot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: #10b981;
 }
 
 .avatarPop {
@@ -578,40 +656,111 @@
   color: var(--accent-text);
 }
 
-.roleMenu {
+/* ---------- User Account Dropdown Menu ---------- */
+.accountMenu {
   position: absolute;
   top: calc(100% + 10px);
   right: 0;
-  z-index: 40;
+  z-index: 45;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  min-width: 224px;
+  width: 288px;
+  max-height: calc(100vh - 84px);
+  overflow-y: auto;
   padding: 8px;
   border: 1px solid var(--border);
   border-radius: 16px;
   background: var(--surface-popover);
   backdrop-filter: blur(12px);
   box-shadow: var(--shadow-popover);
-  opacity: 0;
-  transform: translateY(-6px) scale(0.97);
-  transform-origin: top right;
-  pointer-events: none;
-  visibility: hidden;
-  transition:
-    opacity 0.18s ease,
-    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
-    visibility 0.18s ease;
 }
 
-.roleMenuOpen {
-  opacity: 1;
-  transform: translateY(0) scale(1);
-  pointer-events: auto;
-  visibility: visible;
+.accountHeader {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 8px 10px;
 }
 
-.roleOption {
+.accountHeaderAvatar {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: #1f1e38;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.accountHeaderMeta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  gap: 2px;
+}
+
+.accountHeaderRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.accountHeaderName {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.accountRoleBadge {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--status-badge-bg);
+  color: var(--status-badge-text);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.accountHeaderEmail {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.accountDivider {
+  height: 1px;
+  margin: 6px 4px;
+  background: var(--border-subtle);
+}
+
+.accountSection {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.accountSectionLabel {
+  margin: 2px 0 4px;
+  padding: 0 10px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-subtle);
+}
+
+.accountLink {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -620,15 +769,50 @@
   border: 0;
   border-radius: 10px;
   background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.accountLink:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.switchList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 4px;
+}
+
+.roleOption {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
   color: var(--text);
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.15s ease, transform 0.14s ease;
+  transition: background-color 0.14s ease, opacity 0.14s ease;
 }
 
-.roleOption:hover {
+.roleOption:hover:not(:disabled) {
   background: var(--surface-hover);
+}
+
+.roleOption:disabled {
+  opacity: 0.65;
+  cursor: wait;
 }
 
 .roleOptionActive {
@@ -638,11 +822,11 @@
 .roleOptionAvatar {
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
   color: #1f1e38;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
   flex-shrink: 0;
 }
@@ -650,25 +834,114 @@
 .roleOptionMeta {
   display: flex;
   flex-direction: column;
-  line-height: 1.25;
+  line-height: 1.2;
   flex: 1;
   min-width: 0;
 }
 
 .roleOptionName {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .roleOptionLabel {
   font-size: 11px;
   color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .roleCheck {
   color: var(--accent-text);
   flex-shrink: 0;
+}
+
+.spinIcon {
+  color: var(--accent-text);
+  flex-shrink: 0;
+  animation: erpSpin 0.8s linear infinite;
+}
+
+@keyframes erpSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.accountError {
+  margin: 4px 6px 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--error-border);
+  border-radius: 8px;
+  background: var(--error-bg);
+  color: var(--error-text);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.accountThemeRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.accountThemeRow:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.accountThemeLeft {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.accountThemePill {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.accountLogoutBtn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--error-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+
+.accountLogoutBtn:hover {
+  background: var(--btn-reject-bg);
 }
 
 /* ---------- Topbar Mail & Notifications Popovers ---------- */
@@ -681,7 +954,7 @@
   top: calc(100% + 10px);
   right: 0;
   z-index: 40;
-  width: 290px;
+  width: 324px;
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: 16px;
@@ -694,24 +967,49 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+  padding: 2px 2px 10px;
+  border-bottom: 1px solid var(--border-subtle);
   margin-bottom: 10px;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 13.5px;
+  font-weight: 700;
   color: var(--text);
 }
 
+.popoverHeaderTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.popoverCountPill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
 .popoverMarkBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
   border: 0;
+  border-radius: 8px;
   background: transparent;
   color: var(--accent-text);
   font: inherit;
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
+  transition: background-color 0.14s ease;
 }
 
 .popoverMarkBtn:hover {
-  text-decoration: underline;
+  background: var(--accent-soft);
 }
 
 .popoverList {
@@ -721,17 +1019,19 @@
   margin: 0;
   padding: 0;
   list-style: none;
+  max-height: 300px;
+  overflow-y: auto;
 }
 
 .popoverItem {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: flex-start;
+  gap: 10px;
   padding: 9px 10px;
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--surface-subtle);
   text-decoration: none;
-  transition: background-color 0.15s ease;
+  transition: background-color 0.14s ease;
 }
 
 .popoverItem:hover {
@@ -739,13 +1039,57 @@
 }
 
 .popoverItemUnread {
-  border-left: 3px solid var(--accent-text);
+  background: var(--surface-raised);
+  box-shadow: inset 3px 0 0 var(--accent-text);
+}
+
+.feedIcon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.feedIconAmber {
+  background: rgba(245, 158, 11, 0.16);
+  color: #f59e0b;
+}
+
+.feedIconBlue {
+  background: rgba(56, 163, 241, 0.16);
+  color: #38a3f1;
+}
+
+.feedIconEmerald {
+  background: rgba(16, 185, 129, 0.16);
+  color: #10b981;
+}
+
+.feedIconRed {
+  background: rgba(239, 68, 68, 0.16);
+  color: #ef4444;
+}
+
+.feedIconIndigo {
+  background: rgba(115, 103, 240, 0.18);
+  color: #818cf8;
+}
+
+.popoverItemBody {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
 }
 
 .popoverItemTitle {
   font-size: 12.5px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--text);
+  line-height: 1.35;
 }
 
 .popoverItemMeta {
@@ -753,21 +1097,55 @@
   color: var(--text-muted);
 }
 
+.unreadItemDot {
+  width: 7px;
+  height: 7px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--accent-text);
+  flex-shrink: 0;
+}
+
 .popoverEmpty {
-  margin: 6px 0 2px;
+  margin: 12px 0;
   font-size: 12.5px;
   color: var(--text-muted);
   text-align: center;
 }
 
+.popoverFooter {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.popoverFooterLink {
+  display: block;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+  transition: background-color 0.14s ease, opacity 0.14s ease;
+}
+
+.popoverFooterLink:hover {
+  opacity: 0.9;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .devModeDot,
-  .avatarPop {
+  .avatarPop,
+  .spinIcon {
     animation: none;
   }
   .roleChevron,
-  .roleMenu,
-  .logout,
+  .sidebarLogoutBtn,
+  .sidebarAccountCard,
   .themeToggleBtn,
   .iconButton,
   .langBtn,
@@ -822,11 +1200,29 @@
   .navWrap {
     flex: 1;
     min-width: 0;
+    padding: 0;
     overflow-x: auto;
     scrollbar-width: none;
   }
 
   .navWrap::-webkit-scrollbar {
+    display: none;
+  }
+
+  .navGroups {
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .navGroup {
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    margin-top: 0;
+  }
+
+  .navGroupLabel {
     display: none;
   }
 
@@ -836,12 +1232,9 @@
     gap: 4px;
   }
 
-  .navIndicator {
-    display: none;
-  }
-
   .navLink {
     height: 36px;
+    margin: 0;
     padding: 0 12px;
     border-radius: 10px;
     font-size: 13px;
@@ -849,8 +1242,9 @@
   }
 
   .navLinkActive {
-    background: var(--bg);
+    background: var(--sidebar-pill-bg);
     color: var(--sidebar-text-active);
+    box-shadow: var(--sidebar-pill-shadow);
   }
 
   .sidebarFooter {
@@ -859,9 +1253,15 @@
     flex-shrink: 0;
   }
 
-  .logout {
-    min-width: auto;
-    padding: 8px 12px;
+  .sidebarAccountCard {
+    padding: 4px;
+    gap: 0;
+    border-radius: 10px;
+  }
+
+  .sidebarAccountAvatar,
+  .sidebarAccountMeta {
+    display: none;
   }
 
   .topbar {
@@ -894,11 +1294,8 @@
     display: none;
   }
 
-  .popoverPanel {
-    width: min(290px, calc(100vw - 28px));
-  }
-
-  .logout span {
-    display: none;
+  .popoverPanel,
+  .accountMenu {
+    width: min(310px, calc(100vw - 28px));
   }
 }

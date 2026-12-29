@@ -32,8 +32,16 @@
 .brandRow {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 14px;
   margin-bottom: 20px;
+}
+
+.brandLogo {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  display: block;
+  color: var(--text);
 }
 
 .title {
@@ -306,6 +314,10 @@
     background-color 0.15s ease,
     color 0.15s ease,
     transform 0.14s ease;
+}
+
+.demoPill:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
 }
 
 .demoPill:hover:not(:disabled) {

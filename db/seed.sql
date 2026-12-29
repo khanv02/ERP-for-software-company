@@ -298,5 +298,19 @@ begin
   if v_inv_3_id is not null then
     perform public.rpc_approve_invoice(v_inv_3_id, v_finance_id);
   end if;
+
+  -- ==========================================================================
+  -- 9. Project Kanban Tasks (idempotent deterministic UUIDs)
+  -- ==========================================================================
+  insert into public.project_tasks (
+    id, project_id, title, description, status, priority, assignee_id, due_date, position, created_by
+  ) values
+    ('30000000-0000-4000-8000-000000000001', v_prj_core, 'Implement Redis cache-aside for dashboard KPIs',   'Add versioned cache invalidation with strict PM isolation.',      'done',        'high',   v_maya_id, v_cur_month_start + 8,  0, v_pm_id),
+    ('30000000-0000-4000-8000-000000000002', v_prj_core, 'Build Global Search (Ctrl+K) with unaccent',       'Enable pg_trgm + unaccent GIN indexes and keyboard navigation.',  'review',      'high',   v_emp_id,  v_cur_month_start + 15, 0, v_pm_id),
+    ('30000000-0000-4000-8000-000000000003', v_prj_core, 'Design Vuexy-style Analytics & Calendar view',     'Add grouped sidebar, diverging P&L chart, and leave calendar.',   'in_progress', 'medium', v_emp_id,  v_cur_month_start + 20, 0, v_pm_id),
+    ('30000000-0000-4000-8000-000000000004', v_prj_fin,  'Verify webhook idempotency & settlement ledger',   'Ensure repeated payment calls return cached 200 without dupes.',  'in_progress', 'urgent', v_maya_id, v_cur_month_start + 18, 1, v_pm_id),
+    ('30000000-0000-4000-8000-000000000005', v_prj_fin,  'Prepare Q4 PCI-DSS audit evidence package',        'Export immutable audit_logs and double-entry trial balance.',     'todo',        'medium', v_liam_id, v_cur_month_start + 25, 0, v_pm_id),
+    ('30000000-0000-4000-8000-000000000006', v_prj_ai,   'Benchmark hybrid pg_trgm + vector retrieval',      'Evaluate latency and RLS filtering on 10k ERP documents.',        'todo',        'low',    v_liam_id, v_cur_month_start + 27, 1, v_admin_id)
+  on conflict (id) do nothing;
 end
 $$;

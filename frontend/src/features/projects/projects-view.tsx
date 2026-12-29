@@ -1,10 +1,11 @@
 'use client';
 
-import { useMemo, useState, type FormEvent } from 'react';
-import { FolderPlus, Search } from 'lucide-react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { FolderPlus, Search, Users } from 'lucide-react';
 import {
   createProjectSchema,
   isTimesheetInPeriod,
+  isUserRole,
   type Project,
 } from '@erp/shared';
 import { Modal } from '@/components/ui/modal';
@@ -12,14 +13,21 @@ import { Pagination } from '@/components/ui/pagination';
 import { approvalStatusTone } from '@/components/ui/status-badge';
 import styles from '@/components/ui/data-page.module.css';
 import { useCurrency } from '@/lib/currency-context';
+import {
+  computeBudgetBurn,
+  computeTeamUtilization,
+  toLocalIsoDate,
+  type BudgetBurnStatus,
+} from '@/lib/erp-analytics';
 import { useErpStore } from '@/lib/erp-store';
 import { useLanguage } from '@/lib/i18n';
 import { paginate } from '@/lib/paginate';
-import { useRole } from '@/lib/role-context';
+import { ROLE_PROFILES, useRole } from '@/lib/role-context';
 import { useServerSearch } from '@/lib/use-query-search';
 import { fetchProjects, fetchTimesheets } from './api';
+import { KanbanBoard } from './kanban-board';
 
-type ProjectsTab = 'projects' | 'timesheets';
+type ProjectsTab = 'projects' | 'timesheets' | 'kanban';
 
 const PAGE_SIZE = 5;
 
@@ -29,6 +37,32 @@ const projectTone: Record<Project['status'], string> = {
   closed: styles.badgeMuted,
 };
 
+const burnBadgeTone: Record<BudgetBurnStatus, string> = {
+  healthy: styles.badgeGreen,
+  warning: styles.badgeAmber,
+  over: styles.badgeRed,
+  no_budget: styles.badgeMuted,
+};
+
+const burnBarColor: Record<BudgetBurnStatus, string> = {
+  healthy: 'var(--metric-green)',
+  warning: 'var(--btn-lock-bg)',
+  over: 'var(--metric-red)',
+  no_budget: 'var(--chart-track)',
+};
+
+type WorkloadStatus = 'available' | 'busy' | 'overloaded' | 'on_leave';
+
+const workloadTone: Record<WorkloadStatus, string> = {
+  available: styles.badgeGreen,
+  busy: styles.badgeAmber,
+  overloaded: styles.badgeRed,
+  on_leave: styles.badgeBlue,
+};
+
+const WEEKLY_TARGET_HOURS = 40;
+const OVERLOAD_WEEKLY_HOURS = 45;
+
 export function ProjectsView() {
   const { locale, t } = useLanguage();
   const { formatMoney } = useCurrency();
@@ -37,6 +71,7 @@ export function ProjectsView() {
     profiles,
     projects,
     timesheets,
+    leaveRequests,
     payrollPeriods,
     hasMore,
     loadingMore,
@@ -44,10 +79,21 @@ export function ProjectsView() {
     createProject,
     decideTimesheet,
   } = useErpStore();
+  const [todayIso, setTodayIso] = useState<string | null>(null);
+  useEffect(() => {
+    setTodayIso(toLocalIsoDate(new Date()));
+  }, []);
   const [tab, setTab] = useState<ProjectsTab>('projects');
-  const { query, setQuery, serverData: searchedData } = useServerSearch({
+  const { query, setQuery, debouncedQuery, serverData: searchedData } = useServerSearch({
     queryKey: `projects-${tab}`,
-    enabled: !isDevAuth,
+    enabled: !isDevAuth && tab !== 'kanban',
+    onTabParam: (nextTab) => {
+      if (nextTab === 'projects' || nextTab === 'timesheets' || nextTab === 'kanban') {
+        setTab(nextTab);
+        setPage(1);
+        setActionError(null);
+      }
+    },
     fetcher: async (q) => {
       if (tab === 'projects') {
         const res = await fetchProjects(undefined, 50, q);
@@ -98,6 +144,46 @@ export function ProjectsView() {
     : approvedTimesheets.reduce((sum, ts) => sum + ts.hours, 0);
   const pendingTimesheets = timesheets.filter((ts) => ts.status === 'submitted').length;
 
+  // shortcut: computes team workload from loaded store rows (50/page); show Load More when hasMore.timesheets is true.
+  const teamWorkload = useMemo(() => {
+    const report = computeTeamUtilization(profiles, timesheets, leaveRequests, {
+      period: activePeriod ?? null,
+      todayIso,
+      includeUnlistedEmployees: true,
+      weeklyTargetHours: WEEKLY_TARGET_HOURS,
+      burnoutThresholdHours: OVERLOAD_WEEKLY_HOURS,
+    });
+
+    const roleFallbackLabel = (roleKey: string): string => {
+      if (isUserRole(roleKey)) {
+        const meta = ROLE_PROFILES[roleKey];
+        return locale === 'vi' ? meta.labelVi : meta.labelEn;
+      }
+      return locale === 'vi' ? 'Thành viên' : 'Team Member';
+    };
+
+    return report.rows
+      .filter((m) => m.isActive)
+      .map((m) => {
+        const burn = computeBudgetBurn(m.avgWeeklyHours, WEEKLY_TARGET_HOURS);
+        let status: WorkloadStatus = 'available';
+        if (m.isOnLeaveToday || (m.approvedLeaveDays > 0 && m.totalHours === 0)) {
+          status = 'on_leave';
+        } else if (m.hasBurnout) {
+          status = 'overloaded';
+        } else if (m.avgWeeklyHours >= 32) {
+          status = 'busy';
+        }
+        return {
+          ...m,
+          position: m.position ?? roleFallbackLabel(m.role),
+          burn,
+          status,
+        };
+      })
+      .sort((a, b) => b.peakWeeklyHours - a.peakWeeklyHours || a.name.localeCompare(b.name));
+  }, [activePeriod, leaveRequests, locale, profiles, timesheets, todayIso]);
+
   const filteredProjects = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return projects;
@@ -133,6 +219,22 @@ export function ProjectsView() {
   const currentPage = activeSlice.page;
   const paginatedProjects = projectSlice.items;
   const paginatedTimesheets = timesheetSlice.items;
+
+  const handleTabChange = (nextTab: ProjectsTab) => {
+    setTab(nextTab);
+    setPage(1);
+    setActionError(null);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (nextTab === 'projects') {
+        url.searchParams.delete('tab');
+      } else {
+        url.searchParams.set('tab', nextTab);
+      }
+      const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+      window.history.replaceState(null, '', nextUrl);
+    }
+  };
 
   const handleCreateProject = async (e: FormEvent) => {
     e.preventDefault();
@@ -264,25 +366,27 @@ export function ProjectsView() {
           </div>
         </div>
 
-        <div className={styles.tabs} role="tablist">
-          {(['projects', 'timesheets'] as const).map((key) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={tab === key}
-              className={`${styles.tab} ${tab === key ? styles.tabActive : ''}`}
-              onClick={() => {
-                setTab(key);
-                setPage(1);
-                setActionError(null);
-              }}
-            >
-              {key === 'projects'
-                ? t.projectsPage.tabProjects
-                : t.projectsPage.tabTimesheets}
-            </button>
-          ))}
+        <div className={styles.tabs} role="tablist" aria-label={t.projectsPage.title}>
+          {(['projects', 'timesheets', 'kanban'] as const).map((key) => {
+            const isActive = tab === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                data-active={isActive ? 'true' : undefined}
+                className={isActive ? `${styles.tab} ${styles.tabActive}` : styles.tab}
+                onClick={() => handleTabChange(key)}
+              >
+                {key === 'projects'
+                  ? t.projectsPage.tabProjects
+                  : key === 'timesheets'
+                    ? t.projectsPage.tabTimesheets
+                    : 'Kanban'}
+              </button>
+            );
+          })}
         </div>
 
         {actionError && (
@@ -291,7 +395,10 @@ export function ProjectsView() {
           </p>
         )}
 
-        <div className={styles.tableWrap}>
+        {tab === 'kanban' ? (
+          <KanbanBoard query={query} serverQuery={debouncedQuery} />
+        ) : (
+          <div className={styles.tableWrap}>
           {tab === 'projects' ? (
             <table className={styles.table}>
               <thead>
@@ -313,27 +420,80 @@ export function ProjectsView() {
                     </td>
                   </tr>
                 ) : (
-                  paginatedProjects.map((project) => (
-                    <tr key={project.id}>
-                      <td className={`${styles.strong} ${styles.tabular}`}>
-                        {project.code}
-                      </td>
-                      <td className={styles.strong}>{project.name}</td>
-                      <td>{project.clientName}</td>
-                      <td>{project.pmName}</td>
-                      <td className={`${styles.alignRight} ${styles.tabular}`}>
-                        {project.loggedHours} / {project.budgetHours} h
-                      </td>
-                      <td className={`${styles.alignRight} ${styles.tabular}`}>
-                        {formatMoney(project.budgetUsd, true)}
-                      </td>
-                      <td>
-                        <span className={`${styles.badge} ${projectTone[project.status]}`}>
-                          {t.projectsPage.statuses[project.status]}
-                        </span>
-                      </td>
-                    </tr>
-                  ))
+                  paginatedProjects.map((project) => {
+                    const burn = computeBudgetBurn(project.loggedHours, project.budgetHours);
+                    return (
+                      <tr key={project.id}>
+                        <td className={`${styles.strong} ${styles.tabular}`}>
+                          {project.code}
+                        </td>
+                        <td className={styles.strong}>{project.name}</td>
+                        <td>{project.clientName}</td>
+                        <td>{project.pmName}</td>
+                        <td className={`${styles.alignRight} ${styles.tabular}`}>
+                          <div
+                            style={{
+                              display: 'inline-flex',
+                              flexDirection: 'column',
+                              gap: 5,
+                              minWidth: 156,
+                            }}
+                          >
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 8,
+                              }}
+                            >
+                              <span>
+                                {project.loggedHours} / {project.budgetHours} h
+                              </span>
+                              <span
+                                className={`${styles.badge} ${burnBadgeTone[burn.status]}`}
+                                style={{ padding: '1px 8px', fontSize: 11 }}
+                              >
+                                {burn.status === 'no_budget' ? '—' : `${burn.percent}%`}
+                              </span>
+                            </div>
+                            <div
+                              role="progressbar"
+                              aria-label={`${project.code} budget burn`}
+                              aria-valuenow={burn.percent}
+                              aria-valuemin={0}
+                              aria-valuemax={100}
+                              style={{
+                                height: 6,
+                                width: '100%',
+                                borderRadius: 999,
+                                background: 'var(--chart-track)',
+                                overflow: 'hidden',
+                              }}
+                            >
+                              <div
+                                style={{
+                                  height: '100%',
+                                  width: `${burn.clampedPercent}%`,
+                                  borderRadius: 999,
+                                  background: burnBarColor[burn.status],
+                                  transition: 'width 0.2s ease',
+                                }}
+                              />
+                            </div>
+                          </div>
+                        </td>
+                        <td className={`${styles.alignRight} ${styles.tabular}`}>
+                          {formatMoney(project.budgetUsd, true)}
+                        </td>
+                        <td>
+                          <span className={`${styles.badge} ${projectTone[project.status]}`}>
+                            {t.projectsPage.statuses[project.status]}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -405,9 +565,10 @@ export function ProjectsView() {
               </tbody>
             </table>
           )}
-        </div>
+          </div>
+        )}
 
-        {(totalPages > 1 || hasMore[tab]) && (
+        {tab !== 'kanban' && (totalPages > 1 || hasMore[tab]) && (
           <Pagination
             page={currentPage}
             totalPages={totalPages}
@@ -418,6 +579,168 @@ export function ProjectsView() {
           />
         )}
       </section>
+
+      {(tab === 'projects' || tab === 'timesheets') && teamWorkload.length > 0 && (
+        <section className={styles.card} aria-labelledby="team-workload-title">
+          <div className={styles.header}>
+            <div>
+              <h2
+                id="team-workload-title"
+                className={styles.title}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}
+              >
+                <Users size={17} aria-hidden />
+                {locale === 'vi' ? 'Tải công việc đội ngũ' : 'Team Workload'}
+              </h2>
+              <p className={styles.subtitle}>
+                {locale === 'vi'
+                  ? `Kỳ ${activePeriod?.periodKey ?? 'hiện tại'} · định mức 40h/tuần`
+                  : `${activePeriod?.periodKey ?? 'Current period'} · 40h/wk target`}
+              </p>
+            </div>
+            <div className={styles.toolbar}>
+              {hasMore.timesheets && (
+                <button
+                  type="button"
+                  className={styles.secondaryBtn}
+                  disabled={loadingMore.timesheets}
+                  onClick={() => void loadMore('timesheets')}
+                >
+                  {loadingMore.timesheets
+                    ? locale === 'vi'
+                      ? 'Đang tải...'
+                      : 'Loading...'
+                    : locale === 'vi'
+                      ? 'Tải thêm timesheet'
+                      : 'Load more timesheets'}
+                </button>
+              )}
+              <span className={`${styles.badge} ${styles.badgeMuted}`}>
+                {teamWorkload.length} {locale === 'vi' ? 'nhân sự' : 'members'}
+              </span>
+            </div>
+          </div>
+
+          {hasMore.timesheets && (
+            <p className={styles.metaSubtext} style={{ margin: '0 0 12px' }}>
+              {locale === 'vi'
+                ? `Đang tính trên ${timesheets.length} dòng timesheet đã tải.`
+                : `Calculated from ${timesheets.length} loaded timesheets.`}
+            </p>
+          )}
+
+          <div className={styles.tableWrap}>
+            <table className={styles.table}>
+              <thead>
+                <tr>
+                  <th>{t.projectsPage.employee}</th>
+                  <th>{locale === 'vi' ? 'Vai trò' : 'Role'}</th>
+                  <th className={styles.alignRight}>
+                    {locale === 'vi' ? 'Tải tuần' : 'Weekly Load'}
+                  </th>
+                  <th className={styles.alignRight}>
+                    {locale === 'vi' ? 'Nghỉ phép' : 'Leave'}
+                  </th>
+                  <th>{locale === 'vi' ? 'Tình trạng' : 'Status'}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {teamWorkload.map((member) => {
+                  const statusLabel =
+                    member.status === 'overloaded'
+                      ? locale === 'vi'
+                        ? 'Quá tải (>45h)'
+                        : 'Overloaded'
+                      : member.status === 'on_leave'
+                        ? locale === 'vi'
+                          ? 'Nghỉ phép'
+                          : 'On Leave'
+                        : member.status === 'busy'
+                          ? locale === 'vi'
+                            ? 'Bận'
+                            : 'Busy'
+                          : locale === 'vi'
+                            ? 'Sẵn sàng'
+                            : 'Available';
+                  const barTone: BudgetBurnStatus =
+                    member.status === 'overloaded'
+                      ? 'over'
+                      : member.status === 'busy'
+                        ? 'warning'
+                        : 'healthy';
+                  return (
+                    <tr key={member.id}>
+                      <td className={styles.strong}>{member.name}</td>
+                      <td>{member.position}</td>
+                      <td className={`${styles.alignRight} ${styles.tabular}`}>
+                        <div
+                          style={{
+                            display: 'inline-flex',
+                            flexDirection: 'column',
+                            gap: 4,
+                            minWidth: 164,
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 8,
+                            }}
+                          >
+                            <span>
+                              {member.avgWeeklyHours} / {WEEKLY_TARGET_HOURS} h
+                            </span>
+                            <span style={{ color: 'var(--text-muted)', fontSize: 11.5 }}>
+                              {member.weeksLogged > 1
+                                ? `${member.totalHours}h · ${member.weeksLogged}w`
+                                : `${member.burn.percent}%`}
+                            </span>
+                          </div>
+                          <div
+                            role="progressbar"
+                            aria-label={`${member.name} weekly workload`}
+                            aria-valuenow={member.burn.percent}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            style={{
+                              height: 5,
+                              width: '100%',
+                              borderRadius: 999,
+                              background: 'var(--chart-track)',
+                              overflow: 'hidden',
+                            }}
+                          >
+                            <div
+                              style={{
+                                height: '100%',
+                                width: `${member.burn.clampedPercent}%`,
+                                borderRadius: 999,
+                                background: burnBarColor[barTone],
+                              }}
+                            />
+                          </div>
+                        </div>
+                      </td>
+                      <td className={`${styles.alignRight} ${styles.tabular}`}>
+                        {member.approvedLeaveDays > 0
+                          ? `${member.approvedLeaveDays} ${locale === 'vi' ? 'ngày' : 'd'}`
+                          : '—'}
+                      </td>
+                      <td>
+                        <span className={`${styles.badge} ${workloadTone[member.status]}`}>
+                          {statusLabel}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       <Modal
         open={modalOpen}

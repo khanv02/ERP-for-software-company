@@ -1,10 +1,14 @@
 import type {
   CreateProjectInput,
+  CreateProjectTaskInput,
   CreateTimesheetInput,
   Paginated,
   Project,
+  ProjectTask,
   RejectInput,
+  TaskStatus,
   Timesheet,
+  UpdateProjectTaskInput,
   UpdateTimesheetInput,
 } from '@erp/shared';
 import { apiFetch } from '@/lib/api-client';
@@ -66,5 +70,38 @@ export function rejectTimesheetApi(id: string, body: RejectInput) {
   return apiFetch<{ data: Timesheet }>(`/api/v1/timesheets/${id}/reject`, {
     method: 'POST',
     body: JSON.stringify(body),
+  });
+}
+
+export function fetchTasks(
+  cursor?: string,
+  limit = 100,
+  filters?: { projectId?: string; status?: TaskStatus; q?: string },
+) {
+  const qs = new URLSearchParams({ limit: String(limit) });
+  if (cursor) qs.set('cursor', cursor);
+  if (filters?.projectId) qs.set('projectId', filters.projectId);
+  if (filters?.status) qs.set('status', filters.status);
+  if (filters?.q) qs.set('q', filters.q);
+  return apiFetch<Paginated<ProjectTask>>(`/api/v1/tasks?${qs.toString()}`);
+}
+
+export function createTaskApi(input: CreateProjectTaskInput) {
+  return apiFetch<{ data: ProjectTask }>('/api/v1/tasks', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateTaskApi(id: string, input: UpdateProjectTaskInput) {
+  return apiFetch<{ data: ProjectTask }>(`/api/v1/tasks/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+export function deleteTaskApi(id: string) {
+  return apiFetch<{ data: { id: string; deleted: true } }>(`/api/v1/tasks/${id}`, {
+    method: 'DELETE',
   });
 }

@@ -5,6 +5,7 @@ export * from './contracts/admin.js';
 export * from './contracts/master-data.js';
 export * from './contracts/hr.js';
 export * from './contracts/projects.js';
+export * from './contracts/tasks.js';
 export * from './contracts/transactions.js';
 export * from './contracts/reports.js';
 export * from './contracts/search.js';

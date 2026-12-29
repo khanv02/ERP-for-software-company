@@ -16,17 +16,18 @@
   --sidebar-bg: #0f172a;
   --sidebar-text: #cbd5e1;
   --sidebar-text-hover: #ffffff;
-  --sidebar-text-active: #1d4ed8;
-  --sidebar-logout-bg: #ffffff;
-  --sidebar-logout-hover: #f1f5f9;
-  --sidebar-logout-text: #0f172a;
-  --sidebar-logout-shadow: 0 4px 12px rgba(2, 6, 23, 0.24);
+  --sidebar-text-active: #ffffff;
+  --sidebar-pill-bg: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
+  --sidebar-pill-shadow: 0 6px 16px rgba(37, 99, 235, 0.34);
+  --sidebar-account-bg: rgba(255, 255, 255, 0.06);
+  --sidebar-account-border: rgba(255, 255, 255, 0.1);
+  --sidebar-account-hover: rgba(255, 255, 255, 0.11);
+  --sidebar-logout-bg: rgba(255, 255, 255, 0.08);
+  --sidebar-logout-hover: rgba(239, 68, 68, 0.22);
+  --sidebar-logout-text: #e2e8f0;
+  --sidebar-logout-hover-text: #fca5a5;
+  --sidebar-logout-shadow: none;
   --sidebar-shadow: 4px 0 24px rgba(15, 23, 42, 0.08);
-  --logo-stop-1: #38bdf8;
-  --logo-stop-2: #60a5fa;
-  --logo-stop-3: #818cf8;
-  --logo-fill: rgba(56, 189, 248, 0.14);
-  --logo-core: #38bdf8;
 
   /* Typography */
   --text: #0f172a;
@@ -181,16 +182,17 @@
   --sidebar-text: #dcdbf0;
   --sidebar-text-hover: #ffffff;
   --sidebar-text-active: #ffffff;
-  --sidebar-logout-bg: #ffffff;
-  --sidebar-logout-hover: #ececf5;
-  --sidebar-logout-text: #2d2c48;
-  --sidebar-logout-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+  --sidebar-pill-bg: linear-gradient(135deg, #7367f0 0%, #5e50ee 100%);
+  --sidebar-pill-shadow: 0 6px 18px rgba(115, 103, 240, 0.42);
+  --sidebar-account-bg: rgba(255, 255, 255, 0.06);
+  --sidebar-account-border: rgba(255, 255, 255, 0.12);
+  --sidebar-account-hover: rgba(255, 255, 255, 0.11);
+  --sidebar-logout-bg: rgba(255, 255, 255, 0.08);
+  --sidebar-logout-hover: rgba(240, 68, 56, 0.26);
+  --sidebar-logout-text: #e6e5f2;
+  --sidebar-logout-hover-text: #fecaca;
+  --sidebar-logout-shadow: none;
   --sidebar-shadow: none;
-  --logo-stop-1: #67d5f0;
-  --logo-stop-2: #9896f1;
-  --logo-stop-3: #f7a2e5;
-  --logo-fill: rgba(152, 150, 241, 0.12);
-  --logo-core: #67d5f0;
 
   /* Typography */
   --text: #ffffff;
@@ -248,9 +250,9 @@
   --kpi-lavender-bg: #9896f1;
   --kpi-lavender-border: transparent;
   --kpi-lavender-text: #2d2c48;
-  --kpi-light-bg: #f0f0f4;
-  --kpi-light-border: transparent;
-  --kpi-light-text: #2f2f3f;
+  --kpi-light-bg: #3b3a5f;
+  --kpi-light-border: rgba(165, 180, 252, 0.22);
+  --kpi-light-text: #f1f0fb;
   --kpi-pink-bg: #f7a2e5;
   --kpi-pink-border: transparent;
   --kpi-pink-text: #2d2c48;

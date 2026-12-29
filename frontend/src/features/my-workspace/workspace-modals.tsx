@@ -15,15 +15,9 @@ import {
 } from '@erp/shared';
 import { Modal } from '@/components/ui/modal';
 import styles from '@/components/ui/data-page.module.css';
+import { toLocalIsoDate } from '@/lib/erp-analytics';
 import type { StoreActionResult } from '@/lib/erp-store';
 import { useLanguage } from '@/lib/i18n';
-
-function toIsoDate(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
 
 function getCurrentMondayIso(): string {
   const now = new Date();
@@ -31,7 +25,7 @@ function getCurrentMondayIso(): string {
   const diff = day === 0 ? -6 : 1 - day;
   const monday = new Date(now);
   monday.setDate(now.getDate() + diff);
-  return toIsoDate(monday);
+  return toLocalIsoDate(monday);
 }
 
 function getNextWorkingDayIso(): string {
@@ -39,7 +33,7 @@ function getNextWorkingDayIso(): string {
   while (date.getDay() === 0 || date.getDay() === 6) {
     date.setDate(date.getDate() + 1);
   }
-  return toIsoDate(date);
+  return toLocalIsoDate(date);
 }
 
 interface TimesheetModalProps {
@@ -48,6 +42,7 @@ interface TimesheetModalProps {
   projects: readonly Project[];
   lockedPeriods: readonly PayrollPeriod[];
   initialEntry?: Timesheet;
+  prefill?: { projectId?: string; note?: string } | null;
   onClose: () => void;
   onCreated?: (entry: Timesheet) => boolean | Promise<boolean>;
   onUpdated?: (
@@ -63,6 +58,7 @@ export function TimesheetModal({
   projects,
   lockedPeriods,
   initialEntry,
+  prefill,
   onClose,
   onCreated,
   onUpdated,
@@ -74,11 +70,11 @@ export function TimesheetModal({
     [projects],
   );
   const [projectId, setProjectId] = useState(
-    initialEntry?.projectId ?? activeProjects[0]?.id ?? '',
+    initialEntry?.projectId || prefill?.projectId || activeProjects[0]?.id || '',
   );
   const [weekStart, setWeekStart] = useState(initialEntry?.weekStart ?? '');
   const [hours, setHours] = useState(initialEntry ? String(initialEntry.hours) : '40');
-  const [note, setNote] = useState(initialEntry?.note ?? '');
+  const [note, setNote] = useState(initialEntry?.note ?? prefill?.note ?? '');
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
