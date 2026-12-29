@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 export const SEARCH_ENTITY_TYPES = [
   'project',
+  'task',
   'invoice',
   'journal_entry',
   'department',
