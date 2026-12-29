@@ -216,9 +216,9 @@ export function Topbar() {
         id: `notif-rejected-${myRejectedCount}`,
         title:
           locale === 'vi'
-            ? `${myRejectedCount} mục bị từ chối cần gửi lại`
-            : `${myRejectedCount} rejected item(s) need resubmission`,
-        meta: locale === 'vi' ? 'Không gian cá nhân · Cần xử lý' : 'My Workspace · Action needed',
+            ? `${myRejectedCount} mục bị từ chối`
+            : `${myRejectedCount} rejected item(s)`,
+        meta: locale === 'vi' ? 'Cá nhân · Cần xử lý' : 'Workspace · Action needed',
         href: '/my-workspace',
         tone: 'red',
         icon: AlertCircle,
@@ -230,9 +230,9 @@ export function Topbar() {
         id: `notif-leaves-${pendingLeaves.length}`,
         title:
           locale === 'vi'
-            ? `${pendingLeaves.length} đơn nghỉ phép chờ duyệt`
-            : `${pendingLeaves.length} leave request(s) pending approval`,
-        meta: locale === 'vi' ? 'Nhân sự · HR' : 'People & HR',
+            ? `${pendingLeaves.length} đơn phép chờ duyệt`
+            : `${pendingLeaves.length} leave request(s) pending`,
+        meta: locale === 'vi' ? 'Nhân sự · HR' : 'HR',
         href: '/hr',
         tone: 'amber',
         icon: CalendarDays,
@@ -244,8 +244,8 @@ export function Topbar() {
         id: `notif-ts-${pendingTs.length}`,
         title:
           locale === 'vi'
-            ? `${pendingTs.length} timesheet tuần chờ duyệt`
-            : `${pendingTs.length} weekly timesheet(s) pending`,
+            ? `${pendingTs.length} timesheet chờ duyệt`
+            : `${pendingTs.length} timesheet(s) pending`,
         meta: locale === 'vi' ? 'Dự án · PM' : 'Projects',
         href: '/projects',
         tone: 'blue',
@@ -258,8 +258,8 @@ export function Topbar() {
         id: `notif-inv-${pendingInv.length}`,
         title:
           locale === 'vi'
-            ? `${pendingInv.length} hóa đơn chờ hạch toán`
-            : `${pendingInv.length} invoice(s) awaiting approval`,
+            ? `${pendingInv.length} hóa đơn chờ duyệt`
+            : `${pendingInv.length} invoice(s) pending`,
         meta: locale === 'vi' ? 'Tài chính · Giao dịch' : 'Transactions',
         href: '/transactions',
         tone: 'emerald',
@@ -278,9 +278,9 @@ export function Topbar() {
           id: `notif-my-${mySubmitted}`,
           title:
             locale === 'vi'
-              ? `Bạn có ${mySubmitted} yêu cầu đang chờ duyệt`
-              : `You have ${mySubmitted} pending submission(s)`,
-          meta: locale === 'vi' ? 'Không gian cá nhân' : 'My Workspace',
+              ? `${mySubmitted} yêu cầu chờ duyệt`
+              : `${mySubmitted} pending submission(s)`,
+          meta: locale === 'vi' ? 'Cá nhân' : 'Workspace',
           href: '/my-workspace',
           tone: 'indigo',
           icon: Clock,
@@ -300,9 +300,9 @@ export function Topbar() {
         title:
           locale === 'vi'
             ? `Đã chốt kỳ lương ${latestLocked.periodKey}`
-            : `Payroll period ${latestLocked.periodKey} locked`,
-        meta: locale === 'vi' ? 'Thông báo nội bộ · HR' : 'Internal Memo · HR',
-        href: role === 'employee' ? '/my-workspace' : '/hr',
+            : `Payroll ${latestLocked.periodKey} locked`,
+        meta: 'HR',
+        href: role === 'employee' ? '/my-workspace/payslips' : '/hr',
         tone: 'emerald',
         icon: Banknote,
       });
@@ -313,10 +313,10 @@ export function Topbar() {
         id: `mail-open-${latestOpen.periodKey}`,
         title:
           locale === 'vi'
-            ? `Nhắc nộp timesheet cho kỳ ${latestOpen.periodKey}`
-            : `Timesheet reminder for period ${latestOpen.periodKey}`,
+            ? `Nộp timesheet kỳ ${latestOpen.periodKey}`
+            : `Timesheet due · ${latestOpen.periodKey}`,
         meta: locale === 'vi' ? 'PMO · Nhắc việc' : 'PMO · Reminder',
-        href: '/my-workspace',
+        href: role === 'employee' ? '/my-workspace/timesheets' : '/my-workspace',
         tone: 'indigo',
         icon: CalendarDays,
       });
@@ -367,8 +367,8 @@ export function Topbar() {
       } else {
         setSwitchError(
           locale === 'vi'
-            ? 'Không thể chuyển tài khoản. Vui lòng thử lại.'
-            : 'Unable to switch account. Please try again.',
+            ? 'Không thể chuyển tài khoản.'
+            : 'Unable to switch account.',
         );
       }
     } finally {
@@ -390,21 +390,21 @@ export function Topbar() {
   const isClassicLight = theme === 'classic-light';
   const themeToggleLabel = isClassicLight
     ? locale === 'vi'
-      ? 'Chuyển sang giao diện Tối Indigo'
-      : 'Switch to Dark Indigo theme'
+      ? 'Giao diện Tối'
+      : 'Switch to Dark'
     : locale === 'vi'
-      ? 'Chuyển sang giao diện Sáng Cổ điển'
-      : 'Switch to Classic Light theme';
+      ? 'Giao diện Sáng'
+      : 'Switch to Light';
 
   const notifFooterHref = role === 'employee' ? '/my-workspace' : '/reports';
   const notifFooterLabel =
     role === 'employee'
       ? locale === 'vi'
-        ? 'Xem tất cả tại Không gian cá nhân'
-        : 'View all in My Workspace'
+        ? 'Mở Cá nhân'
+        : 'Open Workspace'
       : locale === 'vi'
-        ? 'Xem tất cả tại Báo cáo'
-        : 'View all in Reports';
+        ? 'Mở Báo cáo'
+        : 'Open Reports';
 
   return (
     <header className={styles.topbar}>
@@ -561,7 +561,7 @@ export function Topbar() {
                   className={styles.popoverFooterLink}
                   onClick={() => setOpenPopover(null)}
                 >
-                  {locale === 'vi' ? 'Xem trong Lịch công ty' : 'View in Company Calendar'}
+                  {locale === 'vi' ? 'Mở Lịch công ty' : 'Open Calendar'}
                 </Link>
               </div>
             </div>
@@ -886,9 +886,7 @@ export function Topbar() {
                     >
                       <LogIn size={15} aria-hidden />
                       <span>
-                        {locale === 'vi'
-                          ? 'Đăng nhập tài khoản khác'
-                          : 'Sign in with another account'}
+                        {locale === 'vi' ? 'Tài khoản khác' : 'Another account'}
                       </span>
                     </Link>
                   </>

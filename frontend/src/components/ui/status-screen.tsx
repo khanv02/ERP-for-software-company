@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { ArrowLeft, RotateCcw } from 'lucide-react';
 import { useLanguage } from '@/lib/i18n';
 import { useRole } from '@/lib/role-context';
+import { BrandLogo } from './brand-logo';
 import styles from './status-screen.module.css';
 
 interface StatusScreenProps {
@@ -28,7 +29,6 @@ export function StatusScreen({
 
   const digitGrad = `${uid}-digit`;
   const robotGrad = `${uid}-robot`;
-  const logoGrad = `${uid}-logo`;
 
   return (
     <div className={`${styles.container} ${fullPage ? styles.fullPage : ''}`}>
@@ -49,23 +49,7 @@ export function StatusScreen({
       {fullPage && (
         <header className={styles.pageHeader}>
           <Link href={defaultRoute} className={styles.brand}>
-            <svg className={styles.brandSvg} viewBox="0 0 56 56" fill="none" aria-hidden>
-              <defs>
-                <linearGradient id={logoGrad} x1="6" y1="6" x2="50" y2="50" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#67d5f0" />
-                  <stop offset="50%" stopColor="#9896f1" />
-                  <stop offset="100%" stopColor="#f7a2e5" />
-                </linearGradient>
-              </defs>
-              <polygon
-                points="28,4 49,16 49,40 28,52 7,40 7,16"
-                stroke={`url(#${logoGrad})`}
-                strokeWidth="2.8"
-                fill="rgba(152, 150, 241, 0.14)"
-                strokeLinejoin="round"
-              />
-              <circle cx="28" cy="28" r="4.2" fill="#67d5f0" />
-            </svg>
+            <BrandLogo className={styles.brandSvg} />
             <span>ERP System</span>
           </Link>
           <span className={`${styles.codeBadge} ${isError ? styles.codeBadgeError : ''}`}>

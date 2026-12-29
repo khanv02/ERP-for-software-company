@@ -9,15 +9,20 @@ import {
   Banknote,
   BarChart3,
   CalendarDays,
+  CalendarOff,
+  CheckSquare,
+  Clock,
   Database,
   FolderKanban,
   LayoutGrid,
   LogOut,
+  Receipt,
   ShieldCheck,
   UserCircle,
   Users,
 } from 'lucide-react';
 import { type AppRoute } from '@erp/shared';
+import { BrandLogo } from '@/components/ui/brand-logo';
 import { useLanguage } from '@/lib/i18n';
 import { useRole } from '@/lib/role-context';
 import { useRouteLoading } from './route-loading';
@@ -25,12 +30,21 @@ import styles from './app-shell.module.css';
 
 gsap.registerPlugin(useGSAP);
 
-type NavGroupKey = 'overview' | 'workspace' | 'operations' | 'finance' | 'administration';
+type NavGroupKey =
+  | 'overview'
+  | 'work'
+  | 'personal'
+  | 'workspace'
+  | 'operations'
+  | 'finance'
+  | 'administration';
 
 interface NavItemDef {
-  href: AppRoute;
+  href: string;
+  permissionRoute: AppRoute;
   label: string;
   icon: typeof LayoutGrid;
+  exact?: boolean;
 }
 
 interface NavGroupDef {
@@ -38,90 +52,145 @@ interface NavGroupDef {
   items: NavItemDef[];
 }
 
-function SidebarBrandLogo() {
-  return (
-    <svg
-      className={`logo-svg ${styles.brandSvg}`}
-      viewBox="0 0 56 56"
-      fill="none"
-      aria-hidden
-    >
-      <defs>
-        <linearGradient id="erpLogoGrad" x1="6" y1="6" x2="50" y2="50" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" style={{ stopColor: 'var(--logo-stop-1)' }} />
-          <stop offset="50%" style={{ stopColor: 'var(--logo-stop-2)' }} />
-          <stop offset="100%" style={{ stopColor: 'var(--logo-stop-3)' }} />
-        </linearGradient>
-      </defs>
-      <polygon
-        className="logo-ring"
-        points="28,4 49,16 49,40 28,52 7,40 7,16"
-        stroke="url(#erpLogoGrad)"
-        strokeWidth="2.6"
-        style={{ fill: 'var(--logo-fill)' }}
-        strokeLinejoin="round"
-      />
-      <path
-        d="M28 16L39 22.5V35.5L28 42L17 35.5V22.5L28 16Z"
-        stroke="#ffffff"
-        strokeOpacity="0.88"
-        strokeWidth="1.8"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M28 16V29M28 29L39 22.5M28 29L17 22.5M28 29V42"
-        stroke="url(#erpLogoGrad)"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-      />
-      <circle className="logo-core" cx="28" cy="29" r="3.6" style={{ fill: 'var(--logo-core)' }} />
-      <circle className="logo-node" cx="28" cy="16" r="2.5" fill="#ffffff" />
-      <circle className="logo-node" cx="39" cy="22.5" r="2.5" style={{ fill: 'var(--logo-stop-2)' }} />
-      <circle className="logo-node" cx="17" cy="22.5" r="2.5" style={{ fill: 'var(--logo-stop-3)' }} />
-    </svg>
-  );
-}
-
 export function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
   const { locale, t } = useLanguage();
-  const { allowedRoutes, defaultRoute, profile, isDevAuth, setDevMode, logout } = useRole();
+  const { role, allowedRoutes, defaultRoute, profile, isDevAuth, setDevMode, logout } = useRole();
   const { startNavigation } = useRouteLoading();
   const sidebarRef = useRef<HTMLElement>(null);
 
   const visibleGroups = useMemo<NavGroupDef[]>(() => {
+    if (role === 'employee') {
+      return [
+        {
+          key: 'work',
+          items: [
+            {
+              href: '/my-workspace',
+              permissionRoute: '/my-workspace',
+              label: t.nav.myTasks,
+              icon: CheckSquare,
+              exact: true,
+            },
+            {
+              href: '/my-workspace/timesheets',
+              permissionRoute: '/my-workspace',
+              label: t.nav.timesheets,
+              icon: Clock,
+            },
+            {
+              href: '/my-workspace/leaves',
+              permissionRoute: '/my-workspace',
+              label: t.nav.leaveRequests,
+              icon: CalendarOff,
+            },
+            {
+              href: '/calendar',
+              permissionRoute: '/calendar',
+              label: t.nav.calendar,
+              icon: CalendarDays,
+            },
+          ],
+        },
+        {
+          key: 'personal',
+          items: [
+            {
+              href: '/my-workspace/payslips',
+              permissionRoute: '/my-workspace',
+              label: t.nav.myPayslips,
+              icon: Receipt,
+            },
+            {
+              href: '/my-workspace/profile',
+              permissionRoute: '/my-workspace',
+              label: t.nav.myProfile,
+              icon: UserCircle,
+            },
+          ],
+        },
+      ];
+    }
+
     const groups: NavGroupDef[] = [
       {
         key: 'overview',
-        items: [{ href: '/dashboard', label: t.nav.dashboard, icon: LayoutGrid }],
+        items: [
+          {
+            href: '/dashboard',
+            permissionRoute: '/dashboard',
+            label: t.nav.dashboard,
+            icon: LayoutGrid,
+          },
+        ],
       },
       {
         key: 'workspace',
         items: [
-          { href: '/my-workspace', label: t.nav.myWorkspace, icon: UserCircle },
-          { href: '/calendar', label: t.nav.calendar, icon: CalendarDays },
+          {
+            href: '/my-workspace',
+            permissionRoute: '/my-workspace',
+            label: t.nav.myWorkspace,
+            icon: UserCircle,
+          },
+          {
+            href: '/calendar',
+            permissionRoute: '/calendar',
+            label: t.nav.calendar,
+            icon: CalendarDays,
+          },
         ],
       },
       {
         key: 'operations',
         items: [
-          { href: '/projects', label: t.nav.projects, icon: FolderKanban },
-          { href: '/hr', label: t.nav.hr, icon: Users },
+          {
+            href: '/projects',
+            permissionRoute: '/projects',
+            label: t.nav.projects,
+            icon: FolderKanban,
+          },
+          {
+            href: '/hr',
+            permissionRoute: '/hr',
+            label: t.nav.hr,
+            icon: Users,
+          },
         ],
       },
       {
         key: 'finance',
         items: [
-          { href: '/transactions', label: t.nav.transactions, icon: Banknote },
-          { href: '/reports', label: t.nav.reports, icon: BarChart3 },
+          {
+            href: '/transactions',
+            permissionRoute: '/transactions',
+            label: t.nav.transactions,
+            icon: Banknote,
+          },
+          {
+            href: '/reports',
+            permissionRoute: '/reports',
+            label: t.nav.reports,
+            icon: BarChart3,
+          },
         ],
       },
       {
         key: 'administration',
         items: [
-          { href: '/master-data', label: t.nav.masterData, icon: Database },
-          { href: '/admin', label: t.nav.admin, icon: ShieldCheck },
+          {
+            href: '/master-data',
+            permissionRoute: '/master-data',
+            label: t.nav.masterData,
+            icon: Database,
+          },
+          {
+            href: '/admin',
+            permissionRoute: '/admin',
+            label: t.nav.admin,
+            icon: ShieldCheck,
+          },
         ],
       },
     ];
@@ -129,32 +198,38 @@ export function Sidebar() {
     return groups
       .map((group) => ({
         ...group,
-        items: group.items.filter((item) => allowedRoutes.includes(item.href)),
+        items: group.items.filter((item) => allowedRoutes.includes(item.permissionRoute)),
       }))
       .filter((group) => group.items.length > 0);
-  }, [allowedRoutes, t.nav]);
+  }, [allowedRoutes, role, t.nav]);
 
   // Mount entrance for SVG logo
   const { contextSafe } = useGSAP(
     () => {
       const mm = gsap.matchMedia();
       mm.add('(prefers-reduced-motion: no-preference)', () => {
-        gsap.from('.logo-ring', {
-          scale: 0.88,
+        gsap.from('.logo-bracket-left', {
+          x: 4,
           opacity: 0,
-          duration: 0.36,
-          ease: 'back.out(1.6)',
-          transformOrigin: '50% 50%',
+          duration: 0.3,
+          ease: 'power2.out',
           willChange: 'transform, opacity',
           clearProps: 'transform,opacity,willChange',
         });
-        gsap.from('.logo-node', {
-          scale: 0,
+        gsap.from('.logo-bracket-right', {
+          x: -4,
           opacity: 0,
-          duration: 0.28,
-          stagger: 0.045,
-          delay: 0.1,
-          ease: 'back.out(1.8)',
+          duration: 0.3,
+          ease: 'power2.out',
+          willChange: 'transform, opacity',
+          clearProps: 'transform,opacity,willChange',
+        });
+        gsap.from('.logo-slash', {
+          scaleY: 0.6,
+          opacity: 0,
+          duration: 0.3,
+          delay: 0.05,
+          ease: 'back.out(1.6)',
           transformOrigin: '50% 50%',
           willChange: 'transform, opacity',
           clearProps: 'transform,opacity,willChange',
@@ -166,17 +241,21 @@ export function Sidebar() {
 
   const handleLogoEnter = contextSafe(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    gsap.to('.logo-ring', {
-      rotation: 60,
-      scale: 1.05,
-      duration: 0.32,
+    gsap.to('.logo-bracket-left', {
+      x: -2,
+      duration: 0.26,
       ease: 'power2.out',
-      transformOrigin: '50% 50%',
       overwrite: 'auto',
     });
-    gsap.to('.logo-core', {
-      scale: 1.15,
-      duration: 0.24,
+    gsap.to('.logo-bracket-right', {
+      x: 2,
+      duration: 0.26,
+      ease: 'power2.out',
+      overwrite: 'auto',
+    });
+    gsap.to('.logo-slash', {
+      scale: 1.06,
+      duration: 0.26,
       ease: 'power2.out',
       transformOrigin: '50% 50%',
       overwrite: 'auto',
@@ -185,17 +264,21 @@ export function Sidebar() {
 
   const handleLogoLeave = contextSafe(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    gsap.to('.logo-ring', {
-      rotation: 0,
-      scale: 1,
-      duration: 0.34,
+    gsap.to('.logo-bracket-left', {
+      x: 0,
+      duration: 0.28,
       ease: 'power2.out',
-      transformOrigin: '50% 50%',
       overwrite: 'auto',
     });
-    gsap.to('.logo-core', {
+    gsap.to('.logo-bracket-right', {
+      x: 0,
+      duration: 0.28,
+      ease: 'power2.out',
+      overwrite: 'auto',
+    });
+    gsap.to('.logo-slash', {
       scale: 1,
-      duration: 0.24,
+      duration: 0.28,
       ease: 'power2.out',
       transformOrigin: '50% 50%',
       overwrite: 'auto',
@@ -206,11 +289,10 @@ export function Sidebar() {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     gsap.fromTo(
       '.logo-svg',
-      { scale: 0.92, rotation: -14 },
+      { scale: 0.92 },
       {
         scale: 1,
-        rotation: 0,
-        duration: 0.38,
+        duration: 0.34,
         ease: 'back.out(2)',
         transformOrigin: '50% 50%',
         clearProps: 'transform',
@@ -234,7 +316,7 @@ export function Sidebar() {
           startNavigation(defaultRoute);
         }}
       >
-        <SidebarBrandLogo />
+        <BrandLogo className={styles.brandSvg} />
       </Link>
 
       <nav aria-label="Main" className={styles.navWrap}>
@@ -245,8 +327,10 @@ export function Sidebar() {
                 {t.nav.groups[group.key]}
               </p>
               <ul className={styles.nav} aria-label={t.nav.groups[group.key]}>
-                {group.items.map(({ href, label, icon: Icon }) => {
-                  const active = pathname === href || pathname.startsWith(`${href}/`);
+                {group.items.map(({ href, label, icon: Icon, exact }) => {
+                  const active = exact
+                    ? pathname === href
+                    : pathname === href || pathname.startsWith(`${href}/`);
                   return (
                     <li key={href} className={styles.navItem}>
                       <Link

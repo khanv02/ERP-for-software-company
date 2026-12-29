@@ -172,8 +172,8 @@ export function AdminView() {
     if (passwordTrimmed.length < 8) {
       setFormError(
         locale === "vi"
-          ? "Vui lòng nhập mật khẩu tạm tối thiểu 8 ký tự để gửi cho nhân viên."
-          : "Please enter a temporary password of at least 8 characters to share with the user.",
+          ? "Mật khẩu tạm cần tối thiểu 8 ký tự."
+          : "Temporary password must be at least 8 characters.",
       );
       return;
     }
@@ -786,15 +786,15 @@ export function AdminView() {
               <label className={`${styles.formField} ${styles.formFieldFull}`}>
                 <span className={styles.formLabel}>
                   {locale === "vi"
-                    ? "Mật khẩu tạm (bắt buộc, tối thiểu 8 ký tự)"
-                    : "Temporary Password (required, min 8 chars)"}
+                    ? "Mật khẩu tạm (tối thiểu 8 ký tự)"
+                    : "Temporary Password (min 8 chars)"}
                 </span>
                 <input
                   type="password"
                   className={styles.formInput}
                   value={temporaryPassword}
                   onChange={(e) => setTemporaryPassword(e.target.value)}
-                  placeholder={locale === "vi" ? "Nhập mật khẩu tạm để chia sẻ cho nhân sự" : "Enter temporary password to share with user"}
+                  placeholder={locale === "vi" ? "Nhập mật khẩu tạm..." : "Enter temporary password..."}
                   minLength={8}
                   maxLength={72}
                   autoComplete="new-password"
@@ -802,8 +802,8 @@ export function AdminView() {
                 />
                 <span className={styles.metaSubtext}>
                   {locale === "vi"
-                    ? "Hệ thống không dùng máy chủ SMTP; hãy chia sẻ mật khẩu tạm này để nhân viên đăng nhập và đổi mật khẩu ở lần đầu."
-                    : "No SMTP server is configured; share this temporary password so the user can sign in and set their own password on first login."}
+                    ? "Gửi trực tiếp cho nhân viên để đổi khi đăng nhập."
+                    : "Share directly; the user sets a new password on first login."}
                 </span>
               </label>
             </div>

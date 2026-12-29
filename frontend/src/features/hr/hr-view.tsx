@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState, type FormEvent } from 'react';
-import { CalendarPlus, Lock, Search } from 'lucide-react';
+import { Activity, AlertTriangle, CalendarPlus, Lock, Search, UserMinus } from 'lucide-react';
 import {
   createPayrollPeriodSchema,
   type LeaveRequest,
@@ -12,6 +12,7 @@ import { Pagination } from '@/components/ui/pagination';
 import { approvalStatusTone } from '@/components/ui/status-badge';
 import styles from '@/components/ui/data-page.module.css';
 import { useCurrency } from '@/lib/currency-context';
+import { computeTeamUtilization } from '@/lib/erp-analytics';
 import { useErpStore } from '@/lib/erp-store';
 import { useLanguage } from '@/lib/i18n';
 import { paginate } from '@/lib/paginate';
@@ -30,6 +31,7 @@ export function HrView() {
   const { profile, isDevAuth } = useRole();
   const {
     profiles,
+    timesheets,
     leaveRequests: leaves,
     payrollPeriods: periods,
     hasMore,
@@ -77,6 +79,15 @@ export function HrView() {
   const currentPeriod = useMemo(
     () => [...periods].sort((a, b) => b.periodKey.localeCompare(a.periodKey))[0],
     [periods],
+  );
+
+  const hrAnalytics = useMemo(
+    () =>
+      computeTeamUtilization(profiles, timesheets, leaves, {
+        period: currentPeriod ?? null,
+        fallbackToAllWhenPeriodEmpty: true,
+      }),
+    [currentPeriod, leaves, profiles, timesheets],
   );
 
   const filteredLeaves = useMemo(() => {
@@ -161,8 +172,8 @@ export function HrView() {
         setLockError(
           result.message ??
             (locale === 'vi'
-              ? 'Không thể khóa kỳ lương. Vui lòng xử lý các yêu cầu đang chờ duyệt trước.'
-              : 'Failed to lock payroll period. Please resolve pending items first.'),
+              ? 'Không thể khóa kỳ. Xử lý các đơn chờ duyệt trước.'
+              : 'Cannot lock period. Resolve pending items first.'),
         );
         return;
       }
@@ -195,7 +206,7 @@ export function HrView() {
       )
     ) {
       setPeriodError(
-        locale === 'vi' ? 'Ngày bị trùng với kỳ lương khác' : 'Date range overlaps an existing period',
+        locale === 'vi' ? 'Trùng thời gian với kỳ khác' : 'Overlaps an existing period',
       );
       return;
     }
@@ -315,6 +326,139 @@ export function HrView() {
           </p>
         )}
 
+        {tab === 'employees' && (
+          <div
+            aria-label={locale === 'vi' ? 'Hiệu suất đội ngũ' : 'Team Utilization'}
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
+              gap: 12,
+              marginBottom: 16,
+            }}
+          >
+            <div
+              style={{
+                padding: '12px 14px',
+                borderRadius: 12,
+                border: '1px solid var(--border)',
+                background: 'var(--surface-raised)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+              }}
+            >
+              <div>
+                <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)', fontWeight: 500 }}>
+                  {locale === 'vi' ? 'Hiệu suất TB' : 'Avg Utilization'}
+                </p>
+                <p
+                  className={styles.tabular}
+                  style={{ margin: '4px 0 0', fontSize: 20, fontWeight: 700, color: 'var(--text)' }}
+                >
+                  {hrAnalytics.avgUtilizationPct}%
+                </p>
+                <p className={styles.metaSubtext} style={{ margin: '2px 0 0' }}>
+                  {locale === 'vi'
+                    ? `${hrAnalytics.withLogsCount}/${hrAnalytics.activeCount} có log · 40h/tuần`
+                    : `${hrAnalytics.withLogsCount}/${hrAnalytics.activeCount} logged · 40h/wk`}
+                </p>
+              </div>
+              <Activity size={18} style={{ color: 'var(--accent)', flexShrink: 0 }} aria-hidden />
+            </div>
+
+            <div
+              style={{
+                padding: '12px 14px',
+                borderRadius: 12,
+                border: '1px solid var(--border)',
+                background: 'var(--surface-raised)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+              }}
+            >
+              <div>
+                <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)', fontWeight: 500 }}>
+                  {locale === 'vi' ? 'Chưa phân bổ' : 'Bench'}
+                </p>
+                <p
+                  className={styles.tabular}
+                  style={{ margin: '4px 0 0', fontSize: 20, fontWeight: 700, color: 'var(--text)' }}
+                >
+                  {hrAnalytics.benchCount}
+                </p>
+                <p className={styles.metaSubtext} style={{ margin: '2px 0 0' }}>
+                  {locale === 'vi'
+                    ? `0h (${currentPeriod?.periodKey ?? 'kỳ này'})`
+                    : `0h (${currentPeriod?.periodKey ?? 'current'})`}
+                </p>
+              </div>
+              <UserMinus
+                size={18}
+                style={{
+                  color: hrAnalytics.benchCount > 0 ? 'var(--btn-lock-bg)' : 'var(--text-muted)',
+                  flexShrink: 0,
+                }}
+                aria-hidden
+              />
+            </div>
+
+            <div
+              style={{
+                padding: '12px 14px',
+                borderRadius: 12,
+                border:
+                  hrAnalytics.burnoutCount > 0
+                    ? '1px solid var(--error-border)'
+                    : '1px solid var(--border)',
+                background:
+                  hrAnalytics.burnoutCount > 0 ? 'var(--error-bg)' : 'var(--surface-raised)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+              }}
+            >
+              <div>
+                <p
+                  style={{
+                    margin: 0,
+                    fontSize: 12,
+                    color: hrAnalytics.burnoutCount > 0 ? 'var(--error-text)' : 'var(--text-muted)',
+                    fontWeight: 500,
+                  }}
+                >
+                  {locale === 'vi' ? 'Quá tải' : 'Overloaded'}
+                </p>
+                <p
+                  className={styles.tabular}
+                  style={{
+                    margin: '4px 0 0',
+                    fontSize: 20,
+                    fontWeight: 700,
+                    color: hrAnalytics.burnoutCount > 0 ? 'var(--metric-red)' : 'var(--metric-green)',
+                  }}
+                >
+                  {hrAnalytics.burnoutCount}
+                </p>
+                <p className={styles.metaSubtext} style={{ margin: '2px 0 0' }}>
+                  {locale === 'vi' ? '> 45h / tuần' : '> 45h / week'}
+                </p>
+              </div>
+              <AlertTriangle
+                size={18}
+                style={{
+                  color: hrAnalytics.burnoutCount > 0 ? 'var(--metric-red)' : 'var(--metric-green)',
+                  flexShrink: 0,
+                }}
+                aria-hidden
+              />
+            </div>
+          </div>
+        )}
+
         <div className={styles.tableWrap}>
           {tab === 'leaves' && (
             <table className={styles.table}>
@@ -393,6 +537,7 @@ export function HrView() {
                   <th>{t.adminPage.email}</th>
                   <th>{t.hrPage.position}</th>
                   <th>{t.hrPage.contract}</th>
+                  <th>{locale === 'vi' ? 'Hiệu suất' : 'Utilization'}</th>
                   <th className={styles.alignRight}>{t.hrPage.leaveBalance}</th>
                   <th className={styles.alignRight}>{t.hrPage.hourlyRate}</th>
                 </tr>
@@ -400,25 +545,56 @@ export function HrView() {
               <tbody>
                 {paginatedProfiles.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className={styles.empty}>
+                    <td colSpan={7} className={styles.empty}>
                       {t.common.noResults}
                     </td>
                   </tr>
                 ) : (
-                  paginatedProfiles.map((p) => (
-                    <tr key={p.id}>
-                      <td className={styles.strong}>{p.fullName}</td>
-                      <td>{p.email}</td>
-                      <td>{p.position ?? '—'}</td>
-                      <td>{t.hrPage.contracts[p.contractType]}</td>
-                      <td className={`${styles.alignRight} ${styles.tabular}`}>
-                        {p.annualLeaveBalance}
-                      </td>
-                      <td className={`${styles.alignRight} ${styles.tabular}`}>
-                        {formatMoney(p.hourlyRateUsd, true)}
-                      </td>
-                    </tr>
-                  ))
+                  paginatedProfiles.map((p) => {
+                    const stats = hrAnalytics.byEmployeeId.get(p.id);
+                    let utilTone = styles.badgeMuted;
+                    let utilText = '—';
+                    if (p.status === 'active' && stats) {
+                      if (stats.hasBurnout) {
+                        utilTone = styles.badgeRed;
+                        const prefix =
+                          stats.utilPercent > 0 ? `${stats.utilPercent}%` : '>45h';
+                        utilText = `${prefix} · ${
+                          locale === 'vi' ? 'Quá tải' : 'Burnout'
+                        }`;
+                      } else if (stats.isBench) {
+                        utilTone =
+                          stats.approvedLeaveDays > 0 ? styles.badgeBlue : styles.badgeAmber;
+                        utilText =
+                          stats.approvedLeaveDays > 0
+                            ? `0% · ${locale === 'vi' ? 'Nghỉ phép' : 'Leave'}`
+                            : `0% · ${locale === 'vi' ? 'Bench' : 'Bench'}`;
+                      } else if (stats.utilPercent >= 80) {
+                        utilTone = styles.badgeGreen;
+                        utilText = `${stats.utilPercent}%`;
+                      } else {
+                        utilTone = styles.badgeIndigo;
+                        utilText = `${stats.utilPercent}%`;
+                      }
+                    }
+                    return (
+                      <tr key={p.id}>
+                        <td className={styles.strong}>{p.fullName}</td>
+                        <td>{p.email}</td>
+                        <td>{p.position ?? '—'}</td>
+                        <td>{t.hrPage.contracts[p.contractType]}</td>
+                        <td className={styles.tabular}>
+                          <span className={`${styles.badge} ${utilTone}`}>{utilText}</span>
+                        </td>
+                        <td className={`${styles.alignRight} ${styles.tabular}`}>
+                          {p.annualLeaveBalance}
+                        </td>
+                        <td className={`${styles.alignRight} ${styles.tabular}`}>
+                          {formatMoney(p.hourlyRateUsd, true)}
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -543,11 +719,11 @@ export function HrView() {
       <Modal
         open={periodModalOpen}
         onClose={() => setPeriodModalOpen(false)}
-        ariaLabel={locale === 'vi' ? 'Tạo kỳ lương mới' : 'Create Payroll Period'}
+        ariaLabel={locale === 'vi' ? 'Tạo kỳ lương' : 'New Payroll Period'}
       >
         <form className={styles.modal} onSubmit={(e) => void handleCreatePeriod(e)}>
           <h3 className={styles.modalTitle}>
-            {locale === 'vi' ? 'Tạo kỳ lương mới' : 'Create Payroll Period'}
+            {locale === 'vi' ? 'Tạo kỳ lương' : 'New Payroll Period'}
           </h3>
           <div className={styles.formGrid}>
             <label className={`${styles.formField} ${styles.formFieldFull}`}>

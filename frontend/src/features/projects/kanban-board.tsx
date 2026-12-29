@@ -12,6 +12,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Calendar,
+  Clock,
   Pencil,
   Plus,
   Trash2,
@@ -30,6 +31,7 @@ import {
 } from '@erp/shared';
 import { Modal } from '@/components/ui/modal';
 import pageStyles from '@/components/ui/data-page.module.css';
+import { toLocalIsoDate } from '@/lib/erp-analytics';
 import { useErpStore } from '@/lib/erp-store';
 import { useLanguage } from '@/lib/i18n';
 import { useRole } from '@/lib/role-context';
@@ -160,19 +162,19 @@ const PRIORITY_META: Record<
   urgent: { en: 'Urgent', vi: 'Khẩn cấp', badgeClass: styles.priorityUrgent },
 };
 
-function toLocalIsoDate(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
 interface KanbanBoardProps {
   query?: string;
   serverQuery?: string;
+  personalMode?: boolean;
+  onLogTimeForTask?: (task: ProjectTask) => void;
 }
 
-export function KanbanBoard({ query = '', serverQuery = '' }: KanbanBoardProps) {
+export function KanbanBoard({
+  query = '',
+  serverQuery = '',
+  personalMode = false,
+  onLogTimeForTask,
+}: KanbanBoardProps) {
   const { locale } = useLanguage();
   const { role, profile, me, isDevAuth, authLoading, authSessionKey } = useRole();
   const { projects, profiles } = useErpStore();
@@ -206,21 +208,23 @@ export function KanbanBoard({ query = '', serverQuery = '' }: KanbanBoardProps) 
   }, []);
 
   const canManageTasks = role === 'admin' || role === 'pm';
+  const showManagement = canManageTasks && !personalMode;
   const canMoveTask = (task: ProjectTask): boolean =>
     canManageTasks || (role === 'employee' && task.assigneeId === profile.profileId);
 
   const liveEnabled = !isDevAuth && !authLoading && Boolean(me) && me?.status === 'active';
+  const effectiveProjectFilter = personalMode ? '' : projectFilter;
   const trimmedServerQuery = serverQuery.trim();
   const tasksQueryKey = useMemo(
-    () => ['projects-tasks', authSessionKey, projectFilter, trimmedServerQuery] as const,
-    [authSessionKey, projectFilter, trimmedServerQuery],
+    () => ['projects-tasks', authSessionKey, effectiveProjectFilter, trimmedServerQuery] as const,
+    [authSessionKey, effectiveProjectFilter, trimmedServerQuery],
   );
 
   const tasksQuery = useQuery({
     queryKey: tasksQueryKey,
     queryFn: () =>
       fetchTasks(undefined, 100, {
-        ...(projectFilter ? { projectId: projectFilter } : {}),
+        ...(effectiveProjectFilter ? { projectId: effectiveProjectFilter } : {}),
         ...(trimmedServerQuery ? { q: trimmedServerQuery } : {}),
       }),
     enabled: liveEnabled,
@@ -317,7 +321,8 @@ export function KanbanBoard({ query = '', serverQuery = '' }: KanbanBoardProps) 
   const visibleTasks = useMemo(() => {
     const q = query.trim().toLowerCase();
     return rawTasks.filter((task) => {
-      if (projectFilter && task.projectId !== projectFilter) return false;
+      if (personalMode && task.assigneeId !== profile.profileId) return false;
+      if (effectiveProjectFilter && task.projectId !== effectiveProjectFilter) return false;
       if (!q) return true;
       return (
         task.title.toLowerCase().includes(q) ||
@@ -327,7 +332,7 @@ export function KanbanBoard({ query = '', serverQuery = '' }: KanbanBoardProps) 
         task.priority.toLowerCase().includes(q)
       );
     });
-  }, [projectFilter, query, rawTasks]);
+  }, [effectiveProjectFilter, personalMode, profile.profileId, query, rawTasks]);
 
   const tasksByStatus = useMemo(() => {
     const grouped: Record<TaskStatus, ProjectTask[]> = {
@@ -425,7 +430,7 @@ export function KanbanBoard({ query = '', serverQuery = '' }: KanbanBoardProps) 
     setDraggingId(null);
     setDragOverCol(null);
     if (!taskId) return;
-    const task = rawTasks.find((item) => item.id === taskId);
+    const task = visibleTasks.find((item) => item.id === taskId);
     if (task) {
       moveTaskToStatus(task, status);
     }
@@ -571,31 +576,37 @@ export function KanbanBoard({ query = '', serverQuery = '' }: KanbanBoardProps) 
     <div className={styles.boardSection}>
       <div className={styles.controls}>
         <div className={styles.filters}>
-          <label className={styles.selectLabel}>
-            <span>{locale === 'vi' ? 'Dự án:' : 'Project:'}</span>
-            <select
-              className={styles.projectSelect}
-              value={projectFilter}
-              onChange={(e) => setProjectFilter(e.target.value)}
-              aria-label={locale === 'vi' ? 'Lọc theo dự án' : 'Filter by project'}
-            >
-              <option value="">
-                {locale === 'vi' ? 'Tất cả dự án' : 'All Projects'}
-              </option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.code} — {p.name}
+          {!personalMode && (
+            <label className={styles.selectLabel}>
+              <span>{locale === 'vi' ? 'Dự án:' : 'Project:'}</span>
+              <select
+                className={styles.projectSelect}
+                value={projectFilter}
+                onChange={(e) => setProjectFilter(e.target.value)}
+                aria-label={locale === 'vi' ? 'Lọc theo dự án' : 'Filter by project'}
+              >
+                <option value="">
+                  {locale === 'vi' ? 'Tất cả dự án' : 'All Projects'}
                 </option>
-              ))}
-            </select>
-          </label>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.code} — {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <span className={styles.summaryPill}>
             {visibleTasks.length}{' '}
-            {locale === 'vi' ? 'công việc' : visibleTasks.length === 1 ? 'task' : 'tasks'}
+            {locale === 'vi'
+              ? 'việc'
+              : visibleTasks.length === 1
+                ? 'task'
+                : 'tasks'}
           </span>
         </div>
 
-        {canManageTasks && (
+        {showManagement && (
           <button
             type="button"
             className={pageStyles.primaryBtn}
@@ -603,7 +614,7 @@ export function KanbanBoard({ query = '', serverQuery = '' }: KanbanBoardProps) 
             disabled={projects.length === 0}
           >
             <Plus size={15} aria-hidden />
-            {locale === 'vi' ? 'Thêm công việc' : 'New Task'}
+            {locale === 'vi' ? 'Thêm việc' : 'New Task'}
           </button>
         )}
       </div>
@@ -616,7 +627,7 @@ export function KanbanBoard({ query = '', serverQuery = '' }: KanbanBoardProps) 
 
       {!isDevAuth && tasksQuery.isLoading ? (
         <div className={styles.loadingBanner}>
-          {locale === 'vi' ? 'Đang tải bảng Kanban...' : 'Loading Kanban board...'}
+          {locale === 'vi' ? 'Đang tải...' : 'Loading...'}
         </div>
       ) : (
         <div className={styles.columns}>
@@ -649,7 +660,7 @@ export function KanbanBoard({ query = '', serverQuery = '' }: KanbanBoardProps) 
                 <div className={styles.cardList}>
                   {items.length === 0 ? (
                     <div className={styles.emptyColumn}>
-                      {locale === 'vi' ? 'Chưa có công việc' : 'No tasks'}
+                      {locale === 'vi' ? 'Chưa có việc' : 'No tasks'}
                     </div>
                   ) : (
                     items.map((task) => {
@@ -678,7 +689,7 @@ export function KanbanBoard({ query = '', serverQuery = '' }: KanbanBoardProps) 
                               {priorityMeta[locale]}
                             </span>
 
-                            {canManageTasks && (
+                            {showManagement && (
                               <div className={styles.cardActions}>
                                 <button
                                   type="button"
@@ -756,60 +767,81 @@ export function KanbanBoard({ query = '', serverQuery = '' }: KanbanBoardProps) 
                               )}
                             </div>
 
-                            {movable && (
+                            {(movable || onLogTimeForTask) && (
                               <div className={styles.moveBar}>
-                                <button
-                                  type="button"
-                                  className={styles.moveBtn}
-                                  disabled={!prevStatus}
-                                  onClick={() =>
-                                    prevStatus && moveTaskToStatus(task, prevStatus)
-                                  }
-                                  aria-label={
-                                    prevStatus
-                                      ? locale === 'vi'
-                                        ? `Chuyển sang ${STATUS_META[prevStatus].vi}`
-                                        : `Move to ${STATUS_META[prevStatus].en}`
-                                      : locale === 'vi'
-                                        ? 'Đã ở cột đầu tiên'
-                                        : 'Already in first column'
-                                  }
-                                  title={
-                                    prevStatus
-                                      ? locale === 'vi'
-                                        ? `← ${STATUS_META[prevStatus].vi}`
-                                        : `← ${STATUS_META[prevStatus].en}`
-                                      : undefined
-                                  }
-                                >
-                                  <ArrowLeft size={12} aria-hidden />
-                                </button>
-                                <button
-                                  type="button"
-                                  className={styles.moveBtn}
-                                  disabled={!nextStatus}
-                                  onClick={() =>
-                                    nextStatus && moveTaskToStatus(task, nextStatus)
-                                  }
-                                  aria-label={
-                                    nextStatus
-                                      ? locale === 'vi'
-                                        ? `Chuyển sang ${STATUS_META[nextStatus].vi}`
-                                        : `Move to ${STATUS_META[nextStatus].en}`
-                                      : locale === 'vi'
-                                        ? 'Đã ở cột cuối cùng'
-                                        : 'Already in last column'
-                                  }
-                                  title={
-                                    nextStatus
-                                      ? locale === 'vi'
-                                        ? `${STATUS_META[nextStatus].vi} →`
-                                        : `${STATUS_META[nextStatus].en} →`
-                                      : undefined
-                                  }
-                                >
-                                  <ArrowRight size={12} aria-hidden />
-                                </button>
+                                {movable && (
+                                  <button
+                                    type="button"
+                                    className={styles.moveBtn}
+                                    disabled={!prevStatus}
+                                    onClick={() =>
+                                      prevStatus && moveTaskToStatus(task, prevStatus)
+                                    }
+                                    aria-label={
+                                      prevStatus
+                                        ? locale === 'vi'
+                                          ? `Chuyển sang ${STATUS_META[prevStatus].vi}`
+                                          : `Move to ${STATUS_META[prevStatus].en}`
+                                        : locale === 'vi'
+                                          ? 'Đã ở cột đầu tiên'
+                                          : 'Already in first column'
+                                    }
+                                    title={
+                                      prevStatus
+                                        ? locale === 'vi'
+                                          ? `← ${STATUS_META[prevStatus].vi}`
+                                          : `← ${STATUS_META[prevStatus].en}`
+                                        : undefined
+                                    }
+                                  >
+                                    <ArrowLeft size={12} aria-hidden />
+                                  </button>
+                                )}
+
+                                {onLogTimeForTask && (
+                                  <button
+                                    type="button"
+                                    className={styles.logTimeBtn}
+                                    onClick={() => onLogTimeForTask(task)}
+                                    title={
+                                      locale === 'vi'
+                                        ? `Ghi giờ cho ${task.title}`
+                                        : `Log hours for ${task.title}`
+                                    }
+                                  >
+                                    <Clock size={12} aria-hidden />
+                                    <span>{locale === 'vi' ? 'Ghi giờ' : 'Log Hours'}</span>
+                                  </button>
+                                )}
+
+                                {movable && (
+                                  <button
+                                    type="button"
+                                    className={styles.moveBtn}
+                                    disabled={!nextStatus}
+                                    onClick={() =>
+                                      nextStatus && moveTaskToStatus(task, nextStatus)
+                                    }
+                                    aria-label={
+                                      nextStatus
+                                        ? locale === 'vi'
+                                          ? `Chuyển sang ${STATUS_META[nextStatus].vi}`
+                                          : `Move to ${STATUS_META[nextStatus].en}`
+                                        : locale === 'vi'
+                                          ? 'Đã ở cột cuối cùng'
+                                          : 'Already in last column'
+                                    }
+                                    title={
+                                      nextStatus
+                                        ? locale === 'vi'
+                                          ? `${STATUS_META[nextStatus].vi} →`
+                                          : `${STATUS_META[nextStatus].en} →`
+                                        : undefined
+                                    }
+                                  >
+                                    <ArrowRight size={12} aria-hidden />
+                                  </button>
+                                )}
                               </div>
                             )}
                           </div>
@@ -824,27 +856,28 @@ export function KanbanBoard({ query = '', serverQuery = '' }: KanbanBoardProps) 
         </div>
       )}
 
-      <Modal
-        open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        ariaLabel={
-          editingTask
-            ? locale === 'vi'
-              ? 'Chỉnh sửa công việc'
-              : 'Edit Task'
-            : locale === 'vi'
-              ? 'Thêm công việc mới'
-              : 'New Task'
-        }
-      >
+      {showManagement && (
+        <Modal
+          open={modalOpen}
+          onClose={() => setModalOpen(false)}
+          ariaLabel={
+            editingTask
+              ? locale === 'vi'
+                ? 'Sửa công việc'
+                : 'Edit Task'
+              : locale === 'vi'
+                ? 'Tạo công việc'
+                : 'New Task'
+          }
+        >
         <form className={pageStyles.modal} onSubmit={(e) => void handleSubmitModal(e)}>
           <h3 className={pageStyles.modalTitle}>
             {editingTask
               ? locale === 'vi'
-                ? 'Chỉnh sửa công việc'
+                ? 'Sửa công việc'
                 : 'Edit Task'
               : locale === 'vi'
-                ? 'Thêm công việc mới'
+                ? 'Tạo công việc'
                 : 'New Task'}
           </h3>
 
@@ -878,7 +911,7 @@ export function KanbanBoard({ query = '', serverQuery = '' }: KanbanBoardProps) 
                 value={formTitle}
                 onChange={(e) => setFormTitle(e.target.value)}
                 placeholder={
-                  locale === 'vi' ? 'Nhập tên công việc...' : 'Enter task title...'
+                  locale === 'vi' ? 'Tên công việc...' : 'Task title...'
                 }
                 maxLength={200}
                 required
@@ -895,8 +928,8 @@ export function KanbanBoard({ query = '', serverQuery = '' }: KanbanBoardProps) 
                 onChange={(e) => setFormDesc(e.target.value)}
                 placeholder={
                   locale === 'vi'
-                    ? 'Mô tả chi tiết (không bắt buộc)...'
-                    : 'Optional description...'
+                    ? 'Mô tả (tùy chọn)...'
+                    : 'Description (optional)...'
                 }
                 maxLength={2000}
               />
@@ -921,7 +954,7 @@ export function KanbanBoard({ query = '', serverQuery = '' }: KanbanBoardProps) 
 
             <label className={pageStyles.formField}>
               <span className={pageStyles.formLabel}>
-                {locale === 'vi' ? 'Độ ưu tiên' : 'Priority'}
+                {locale === 'vi' ? 'Ưu tiên' : 'Priority'}
               </span>
               <select
                 className={pageStyles.formInput}
@@ -938,7 +971,7 @@ export function KanbanBoard({ query = '', serverQuery = '' }: KanbanBoardProps) 
 
             <label className={pageStyles.formField}>
               <span className={pageStyles.formLabel}>
-                {locale === 'vi' ? 'Người phụ trách' : 'Assignee'}
+                {locale === 'vi' ? 'Phụ trách' : 'Assignee'}
               </span>
               <select
                 className={pageStyles.formInput}
@@ -958,7 +991,7 @@ export function KanbanBoard({ query = '', serverQuery = '' }: KanbanBoardProps) 
 
             <label className={pageStyles.formField}>
               <span className={pageStyles.formLabel}>
-                {locale === 'vi' ? 'Hạn hoàn thành' : 'Due Date'}
+                {locale === 'vi' ? 'Hạn chót' : 'Due Date'}
               </span>
               <input
                 type="date"
@@ -986,49 +1019,52 @@ export function KanbanBoard({ query = '', serverQuery = '' }: KanbanBoardProps) 
             <button type="submit" className={pageStyles.primaryBtn} disabled={saving}>
               {editingTask
                 ? locale === 'vi'
-                  ? 'Lưu thay đổi'
-                  : 'Save Changes'
+                  ? 'Lưu'
+                  : 'Save'
                 : locale === 'vi'
-                  ? 'Tạo công việc'
-                  : 'Create Task'}
+                  ? 'Tạo'
+                  : 'Create'}
             </button>
           </div>
         </form>
-      </Modal>
+        </Modal>
+      )}
 
-      <Modal
-        open={Boolean(deletingTask)}
-        onClose={() => setDeletingTask(null)}
-        ariaLabel={locale === 'vi' ? 'Xác nhận xóa công việc' : 'Confirm delete task'}
-      >
-        <div className={pageStyles.modal}>
-          <h3 className={pageStyles.modalTitle}>
-            {locale === 'vi' ? 'Xóa công việc?' : 'Delete Task?'}
-          </h3>
-          <p className={pageStyles.modalText}>
-            {locale === 'vi'
-              ? `Bạn có chắc chắn muốn xóa "${deletingTask?.title ?? ''}"? Hành động này không thể hoàn tác.`
-              : `Are you sure you want to delete "${deletingTask?.title ?? ''}"? This action cannot be undone.`}
-          </p>
-          <div className={pageStyles.modalActions}>
-            <button
-              type="button"
-              className={pageStyles.secondaryBtn}
-              onClick={() => setDeletingTask(null)}
-            >
-              {locale === 'vi' ? 'Hủy' : 'Cancel'}
-            </button>
-            <button
-              type="button"
-              className={`${pageStyles.actionBtn} ${pageStyles.rejectBtn}`}
-              style={{ height: 36, padding: '0 14px', fontSize: 13 }}
-              onClick={() => void handleConfirmDelete()}
-            >
-              {locale === 'vi' ? 'Xóa' : 'Delete'}
-            </button>
+      {showManagement && (
+        <Modal
+          open={Boolean(deletingTask)}
+          onClose={() => setDeletingTask(null)}
+          ariaLabel={locale === 'vi' ? 'Xóa công việc' : 'Delete task'}
+        >
+          <div className={pageStyles.modal}>
+            <h3 className={pageStyles.modalTitle}>
+              {locale === 'vi' ? 'Xóa công việc?' : 'Delete Task?'}
+            </h3>
+            <p className={pageStyles.modalText}>
+              {locale === 'vi'
+                ? `Xóa "${deletingTask?.title ?? ''}"? Không thể hoàn tác.`
+                : `Delete "${deletingTask?.title ?? ''}"? This cannot be undone.`}
+            </p>
+            <div className={pageStyles.modalActions}>
+              <button
+                type="button"
+                className={pageStyles.secondaryBtn}
+                onClick={() => setDeletingTask(null)}
+              >
+                {locale === 'vi' ? 'Hủy' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                className={`${pageStyles.actionBtn} ${pageStyles.rejectBtn}`}
+                style={{ height: 36, padding: '0 14px', fontSize: 13 }}
+                onClick={() => void handleConfirmDelete()}
+              >
+                {locale === 'vi' ? 'Xóa' : 'Delete'}
+              </button>
+            </div>
           </div>
-        </div>
-      </Modal>
+        </Modal>
+      )}
     </div>
   );
 }

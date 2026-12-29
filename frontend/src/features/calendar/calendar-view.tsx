@@ -329,10 +329,11 @@ export function CalendarView() {
       });
     }
 
-    // 3. Invoices (visible only for admin | finance; issue/due date in blue/red)
+    // 3. Invoices (visible only for admin | finance; due date or issue date in blue/red)
     if (canSeeInvoices) {
       for (const inv of invoices) {
-        if (!ISO_DATE_RE.test(inv.date)) continue;
+        const invoiceDate = inv.dueDate ?? inv.date;
+        if (!ISO_DATE_RE.test(invoiceDate)) continue;
         const dir = (inv.direction ?? 'ar').toUpperCase();
         const isAlertTone = inv.direction === 'ap' || inv.status === 'reversed';
         const invoiceStatusLabel = INVOICE_STATUS_LABELS[inv.status][locale];
@@ -340,7 +341,7 @@ export function CalendarView() {
           id: `invoice:${String(inv.id)}`,
           sourceId: `invoice:${String(inv.id)}`,
           category: 'invoice',
-          date: inv.date,
+          date: invoiceDate,
           title: `${dir} · ${inv.recipient}`,
           subtitle: `${formatMoney(inv.totalUsd, true)} · ${invoiceStatusLabel}`,
           tone: isAlertTone ? 'invoiceRed' : 'invoiceBlue',
@@ -364,7 +365,7 @@ export function CalendarView() {
         tone: task.status === 'done' ? 'taskTeal' : 'taskPurple',
         href: canProjects
           ? `/projects?tab=kanban&q=${encodeURIComponent(task.title)}`
-          : null,
+          : '/my-workspace?tab=tasks',
       });
     }
 
@@ -493,7 +494,7 @@ export function CalendarView() {
           <h2 className={styles.sectionTitle}>
             <span className={styles.sectionTitleLeft}>
               <Filter size={15} aria-hidden />
-              {locale === 'vi' ? 'Bộ lọc sự kiện' : 'Event Filters'}
+              {locale === 'vi' ? 'Bộ lọc' : 'Filters'}
             </span>
           </h2>
 
@@ -539,13 +540,13 @@ export function CalendarView() {
           <h2 className={styles.sectionTitle}>
             <span className={styles.sectionTitleLeft}>
               <Clock size={15} aria-hidden />
-              {locale === 'vi' ? 'Sự kiện sắp tới' : 'Upcoming Events'}
+              {locale === 'vi' ? 'Sắp tới' : 'Upcoming'}
             </span>
           </h2>
 
           {upcomingEvents.length === 0 ? (
             <p className={styles.emptyText}>
-              {locale === 'vi' ? 'Không có sự kiện nào phù hợp.' : 'No matching events.'}
+              {locale === 'vi' ? 'Không có sự kiện.' : 'No events.'}
             </p>
           ) : (
             <div className={styles.upcomingList}>
@@ -581,8 +582,8 @@ export function CalendarView() {
               </h1>
               <p className={styles.monthSubtitle}>
                 {locale === 'vi'
-                  ? `Lịch công ty · ${visibleMonthTotal} sự kiện trong tháng`
-                  : `Company Calendar · ${visibleMonthTotal} ${
+                  ? `${visibleMonthTotal} sự kiện trong tháng`
+                  : `${visibleMonthTotal} ${
                       visibleMonthTotal === 1 ? 'event' : 'events'
                     } this month`}
               </p>
@@ -689,11 +690,11 @@ export function CalendarView() {
               />
               {selectedDate
                 ? locale === 'vi'
-                  ? `Chi tiết ngày ${selectedDate}`
-                  : `Schedule for ${selectedDate}`
+                  ? `Ngày ${selectedDate}`
+                  : `Events · ${selectedDate}`
                 : locale === 'vi'
-                  ? 'Chọn một ngày để xem chi tiết'
-                  : 'Select a day to view details'}
+                  ? 'Chọn ngày để xem'
+                  : 'Select a day'}
             </h2>
             {selectedDate && (
               <span className={styles.filterCount}>{selectedDayEvents.length}</span>
@@ -703,8 +704,8 @@ export function CalendarView() {
           {!selectedDate || selectedDayEvents.length === 0 ? (
             <p className={styles.emptyText}>
               {locale === 'vi'
-                ? 'Không có sự kiện nào trong ngày này.'
-                : 'No events scheduled for this day.'}
+                ? 'Không có sự kiện.'
+                : 'No events on this day.'}
             </p>
           ) : (
             <div className={styles.detailList}>

@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { getDefaultRoute, loginSchema, type UserRole } from '@erp/shared';
+import { BrandLogo } from '@/components/ui/brand-logo';
 import { ApiClientError, loginApi } from '@/lib/api-client';
 import { useLanguage } from '@/lib/i18n';
 import { ROLE_PROFILES, useRole } from '@/lib/role-context';
@@ -105,6 +106,7 @@ export function LoginForm() {
     <div className={styles.page}>
       <section className={styles.card} aria-labelledby="login-title">
         <div className={styles.brandRow}>
+          <BrandLogo className={styles.brandLogo} size={48} />
           <div>
             <h1 id="login-title" className={styles.title}>
               {t.loginPage.title}

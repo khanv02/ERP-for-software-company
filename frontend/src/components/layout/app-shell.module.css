@@ -24,12 +24,13 @@
   align-items: center;
   justify-content: center;
   padding: 22px 24px 16px;
+  color: var(--sidebar-text-active, #ffffff);
   text-decoration: none;
 }
 
 .brandSvg {
-  width: 58px;
-  height: 58px;
+  width: 46px;
+  height: 46px;
   display: block;
 }
 
