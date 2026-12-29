@@ -89,7 +89,7 @@ interface RoleContextValue {
   canToggleDevMode: boolean;
   authLoading: boolean;
   authSessionKey: number;
-  setDevMode: (enabled: boolean) => void;
+  setDevMode: (enabled: boolean, initialRole?: UserRole) => void;
   refreshSession: () => Promise<Profile | null>;
   logout: () => Promise<void>;
 }
@@ -131,6 +131,7 @@ export function RoleProvider({ children }: { children: ReactNode }) {
   const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [authSessionKey, setAuthSessionKey] = useState(0);
   const lastUserIdRef = useRef<string | null>(null);
+  const authReqSeqRef = useRef(0);
 
   const applyUnauthenticated = useCallback(() => {
     const hadSession = lastUserIdRef.current !== null;
@@ -146,9 +147,11 @@ export function RoleProvider({ children }: { children: ReactNode }) {
   }, [queryClient]);
 
   const refreshSession = useCallback(async (): Promise<Profile | null> => {
+    const reqId = ++authReqSeqRef.current;
     setAuthLoading(true);
     try {
       const { data } = await fetchMe();
+      if (reqId !== authReqSeqRef.current) return null;
       const userChanged = lastUserIdRef.current !== data.id;
       lastUserIdRef.current = data.id;
       setMe(data);
@@ -161,16 +164,24 @@ export function RoleProvider({ children }: { children: ReactNode }) {
       }
       return data;
     } catch {
+      if (reqId !== authReqSeqRef.current) return null;
       applyUnauthenticated();
       return null;
     }
   }, [applyUnauthenticated, queryClient]);
 
   const logout = useCallback(async () => {
-    try {
-      await logoutApi();
-    } catch {
-      // Clear local session state even if network call fails.
+    authReqSeqRef.current += 1;
+    if (devMode) {
+      writeDevModeCookie(false);
+      window.localStorage.removeItem(DEV_MODE_KEY);
+      setDevModeState(false);
+    } else {
+      try {
+        await logoutApi();
+      } catch {
+        // Clear local session state even if network call fails.
+      }
     }
     lastUserIdRef.current = null;
     setMe(null);
@@ -181,7 +192,7 @@ export function RoleProvider({ children }: { children: ReactNode }) {
     queryClient.clear();
     router.push('/login');
     router.refresh();
-  }, [queryClient, router]);
+  }, [devMode, queryClient, router]);
 
   useEffect(() => {
     if (!IS_DEV_RUNTIME) {
@@ -199,11 +210,15 @@ export function RoleProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setDevMode = useCallback(
-    (enabled: boolean) => {
+    (enabled: boolean, initialRole?: UserRole) => {
       if (enabled && !IS_DEV_RUNTIME) return;
+      authReqSeqRef.current += 1;
       writeDevModeCookie(enabled);
       if (enabled) {
         window.localStorage.setItem(DEV_MODE_KEY, 'true');
+        if (initialRole) {
+          window.localStorage.setItem(STORAGE_KEY, initialRole);
+        }
         void logoutApi().catch(() => undefined);
       } else {
         window.localStorage.removeItem(DEV_MODE_KEY);
@@ -215,7 +230,7 @@ export function RoleProvider({ children }: { children: ReactNode }) {
       setDevModeState(enabled);
 
       if (enabled) {
-        const saved = window.localStorage.getItem(STORAGE_KEY);
+        const saved = initialRole ?? window.localStorage.getItem(STORAGE_KEY);
         setRoleState(isUserRole(saved) ? saved : 'admin');
         setAuthLoading(false);
       } else {
@@ -243,23 +258,24 @@ export function RoleProvider({ children }: { children: ReactNode }) {
     }
 
     let active = true;
+    const reqId = ++authReqSeqRef.current;
     const loadMe = async () => {
       setAuthLoading(true);
       try {
         const { data } = await fetchMe();
-        if (!active) return;
+        if (!active || reqId !== authReqSeqRef.current) return;
         lastUserIdRef.current = data.id;
         setMe(data);
         setRoleState(data.role);
         setLiveProfile(toRoleProfile(data));
       } catch {
-        if (!active) return;
+        if (!active || reqId !== authReqSeqRef.current) return;
         lastUserIdRef.current = null;
         setMe(null);
         setLiveProfile(null);
         setRoleState('employee');
       } finally {
-        if (active) setAuthLoading(false);
+        if (active && reqId === authReqSeqRef.current) setAuthLoading(false);
       }
     };
 

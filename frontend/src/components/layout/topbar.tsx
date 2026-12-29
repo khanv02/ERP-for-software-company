@@ -81,7 +81,7 @@ export function Topbar() {
   const { locale, setLocale, t } = useLanguage();
   const { currency, setCurrency } = useCurrency();
   const { settings } = useCompanySettings();
-  const { role, setRole, profile, me, isDevAuth, setDevMode, refreshSession, logout } = useRole();
+  const { role, setRole, profile, me, isDevAuth, refreshSession, logout } = useRole();
   const { leaveRequests, timesheets, invoices, payrollPeriods } = useErpStore();
   const { theme, toggleTheme } = useTheme();
 
@@ -378,11 +378,6 @@ export function Topbar() {
 
   const handleLogout = async () => {
     setOpenPopover(null);
-    if (isDevAuth) {
-      setDevMode(false);
-      router.push('/dev-mode');
-      return;
-    }
     await logout();
   };
 

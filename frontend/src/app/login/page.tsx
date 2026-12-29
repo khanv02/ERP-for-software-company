@@ -7,5 +7,5 @@ export const metadata: Metadata = {
 };
 
 export default function LoginPage() {
-  return <LoginForm />;
+  return <LoginForm devModeAvailable={process.env.NODE_ENV !== 'production'} />;
 }

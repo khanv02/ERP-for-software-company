@@ -2,7 +2,7 @@
 
 import { useMemo, useRef } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import {
@@ -54,9 +54,8 @@ interface NavGroupDef {
 
 export function Sidebar() {
   const pathname = usePathname();
-  const router = useRouter();
   const { locale, t } = useLanguage();
-  const { role, allowedRoutes, defaultRoute, profile, isDevAuth, setDevMode, logout } = useRole();
+  const { role, allowedRoutes, defaultRoute, profile, logout } = useRole();
   const { startNavigation } = useRouteLoading();
   const sidebarRef = useRef<HTMLElement>(null);
 
@@ -376,14 +375,7 @@ export function Sidebar() {
             className={styles.sidebarLogoutBtn}
             aria-label={t.nav.logout}
             title={t.nav.logout}
-            onClick={async () => {
-              if (isDevAuth) {
-                setDevMode(false);
-                router.push('/dev-mode');
-                return;
-              }
-              await logout();
-            }}
+            onClick={() => void logout()}
           >
             <LogOut size={16} aria-hidden />
           </button>

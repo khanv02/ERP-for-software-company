@@ -22,6 +22,15 @@ erDiagram
     uuid pm_id FK
     text status
   }
+  project_tasks {
+    uuid id PK
+    uuid project_id FK
+    uuid assignee_id FK
+    text title
+    text status
+    text priority
+    date due_date
+  }
   timesheets {
     uuid id PK
     uuid employee_id FK
@@ -84,6 +93,8 @@ erDiagram
   users ||--|| profiles : "1:1 auth"
   departments ||--o{ profiles : "members"
   profiles ||--o{ projects : "pm_id"
+  projects ||--o{ project_tasks : "kanban"
+  profiles ||--o{ project_tasks : "assignee"
   profiles ||--o{ timesheets : "logs"
   projects ||--o{ timesheets : "tracks"
   payroll_periods ||--o{ timesheets : "locks"
