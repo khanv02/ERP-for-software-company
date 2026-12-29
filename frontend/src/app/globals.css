@@ -28,11 +28,6 @@
   --sidebar-logout-hover-text: #fca5a5;
   --sidebar-logout-shadow: none;
   --sidebar-shadow: 4px 0 24px rgba(15, 23, 42, 0.08);
-  --logo-stop-1: #38bdf8;
-  --logo-stop-2: #60a5fa;
-  --logo-stop-3: #818cf8;
-  --logo-fill: rgba(56, 189, 248, 0.14);
-  --logo-core: #38bdf8;
 
   /* Typography */
   --text: #0f172a;
@@ -198,11 +193,6 @@
   --sidebar-logout-hover-text: #fecaca;
   --sidebar-logout-shadow: none;
   --sidebar-shadow: none;
-  --logo-stop-1: #67d5f0;
-  --logo-stop-2: #9896f1;
-  --logo-stop-3: #f7a2e5;
-  --logo-fill: rgba(152, 150, 241, 0.12);
-  --logo-core: #67d5f0;
 
   /* Typography */
   --text: #ffffff;

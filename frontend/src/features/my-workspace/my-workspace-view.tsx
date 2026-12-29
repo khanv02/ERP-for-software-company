@@ -1,21 +1,16 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { flushSync } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
-  Briefcase,
-  CalendarDays,
   CalendarPlus,
   Clock,
   Download,
-  Mail,
   Printer,
-  Receipt,
   RotateCcw,
   Search,
-  ShieldCheck,
   Trash2,
 } from 'lucide-react';
 import {
@@ -37,6 +32,8 @@ import { useLanguage } from '@/lib/i18n';
 import { paginate } from '@/lib/paginate';
 import { useRole } from '@/lib/role-context';
 import { ERP_SEARCH_NAV_EVENT, type ErpSearchNavDetail } from '@/lib/use-query-search';
+import { PayslipsPanel, type PayslipRow } from './payslips-panel';
+import { ProfilePanel } from './profile-panel';
 import { LeaveRequestModal, TimesheetModal } from './workspace-modals';
 
 export type WorkspaceSection = 'tasks' | 'timesheets' | 'leaves' | 'payslips' | 'profile';
@@ -45,17 +42,6 @@ type ModalKind = 'timesheet' | 'leave' | null;
 
 interface MyWorkspaceViewProps {
   section?: WorkspaceSection;
-}
-
-interface PayslipRow {
-  periodId: string;
-  periodKey: string;
-  startDate: string;
-  endDate: string;
-  lockedHours: number;
-  lockedLeaves: number;
-  hourlyRateUsd: number;
-  grossUsd: number;
 }
 
 const WORKSPACE_TABS: readonly WorkspaceTab[] = [
@@ -78,12 +64,13 @@ function isWorkspaceTab(value: string | null): value is WorkspaceTab {
 }
 
 export function MyWorkspaceView({ section }: MyWorkspaceViewProps = {}) {
+  const router = useRouter();
   const { locale, t } = useLanguage();
   const { formatMoney } = useCurrency();
   const { role, profile, me, isDevAuth, authLoading, authSessionKey } = useRole();
 
   const [tab, setTab] = useState<WorkspaceTab>(section ?? 'tasks');
-  const activeTab: WorkspaceTab = section ?? tab;
+  const activeTab: WorkspaceTab = section ?? (role === 'employee' ? 'tasks' : tab);
   const isStandaloneSection = section !== undefined || role === 'employee';
   const [searchQuery, setSearchQuery] = useState('');
   const [page, setPage] = useState(1);
@@ -120,8 +107,14 @@ export function MyWorkspaceView({ section }: MyWorkspaceViewProps = {}) {
   useEffect(() => {
     const syncFromSearch = (searchStr: string, fallbackToDefault = false) => {
       const params = new URLSearchParams(searchStr);
+      const q = params.get('q');
       if (!section) {
         const nextTab = params.get('tab');
+        if (role === 'employee' && isWorkspaceTab(nextTab) && nextTab !== 'tasks') {
+          const qs = q ? `?q=${encodeURIComponent(q)}` : '';
+          router.replace(`/my-workspace/${nextTab}${qs}`);
+          return;
+        }
         if (isWorkspaceTab(nextTab)) {
           setTab(nextTab);
           setPage(1);
@@ -132,7 +125,6 @@ export function MyWorkspaceView({ section }: MyWorkspaceViewProps = {}) {
           setSubmitError(null);
         }
       }
-      const q = params.get('q');
       setSearchQuery(q ?? '');
       if (q !== null) {
         setPage(1);
@@ -157,7 +149,7 @@ export function MyWorkspaceView({ section }: MyWorkspaceViewProps = {}) {
       window.removeEventListener('popstate', onPopState);
       window.removeEventListener(ERP_SEARCH_NAV_EVENT, onSearchNav);
     };
-  }, [section]);
+  }, [role, router, section]);
 
   const liveTasksEnabled =
     !isDevAuth && !authLoading && Boolean(me) && me?.status === 'active';
@@ -577,170 +569,18 @@ export function MyWorkspaceView({ section }: MyWorkspaceViewProps = {}) {
         )}
 
         {activeTab === 'profile' ? (
-          <div style={{ display: 'grid', gap: 20 }}>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 16,
-                flexWrap: 'wrap',
-                padding: 18,
-                borderRadius: 14,
-                background: 'var(--bg-subtle, rgba(99, 102, 241, 0.06))',
-                border: '1px solid var(--border-subtle)',
-              }}
-            >
-              <span
-                style={{
-                  width: 56,
-                  height: 56,
-                  borderRadius: 16,
-                  display: 'grid',
-                  placeItems: 'center',
-                  fontSize: 22,
-                  fontWeight: 700,
-                  color: '#ffffff',
-                  background: profile.accent,
-                  flexShrink: 0,
-                }}
-                aria-hidden
-              >
-                {profile.initial}
-              </span>
-              <div style={{ flex: '1 1 220px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                  <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>
-                    {employeeDisplayName}
-                  </h3>
-                  <span className={`${styles.badge} ${styles.badgeGreen}`}>
-                    {profileStatus === 'active'
-                      ? locale === 'vi'
-                        ? 'Hoạt động'
-                        : 'Active'
-                      : profileStatus}
-                  </span>
-                </div>
-                <p style={{ margin: '4px 0 0', fontSize: 13.5, opacity: 0.78 }}>
-                  {profilePosition} · {locale === 'vi' ? profile.labelVi : profile.labelEn}
-                </p>
-              </div>
-              <div className={styles.toolbar}>
-                <Link href="/my-workspace" className={styles.secondaryBtn}>
-                  {t.nav.myTasks}
-                </Link>
-                <Link href="/my-workspace/payslips" className={styles.primaryBtn}>
-                  <Receipt size={15} aria-hidden />
-                  {t.nav.myPayslips}
-                </Link>
-              </div>
-            </div>
-
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-                gap: 14,
-              }}
-            >
-              <div
-                style={{
-                  padding: 16,
-                  borderRadius: 12,
-                  border: '1px solid var(--border-subtle)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, opacity: 0.72, fontSize: 12.5 }}>
-                  <Mail size={14} aria-hidden />
-                  <span>{locale === 'vi' ? 'Email công ty' : 'Work Email'}</span>
-                </div>
-                <p className={styles.strong} style={{ margin: '6px 0 0', fontSize: 14.5 }}>
-                  {profileEmail || '—'}
-                </p>
-              </div>
-
-              <div
-                style={{
-                  padding: 16,
-                  borderRadius: 12,
-                  border: '1px solid var(--border-subtle)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, opacity: 0.72, fontSize: 12.5 }}>
-                  <Briefcase size={14} aria-hidden />
-                  <span>{locale === 'vi' ? 'Chức danh' : 'Position'}</span>
-                </div>
-                <p className={styles.strong} style={{ margin: '6px 0 0', fontSize: 14.5 }}>
-                  {profilePosition}
-                </p>
-              </div>
-
-              <div
-                style={{
-                  padding: 16,
-                  borderRadius: 12,
-                  border: '1px solid var(--border-subtle)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, opacity: 0.72, fontSize: 12.5 }}>
-                  <ShieldCheck size={14} aria-hidden />
-                  <span>{locale === 'vi' ? 'Vai trò' : 'Role'}</span>
-                </div>
-                <p className={styles.strong} style={{ margin: '6px 0 0', fontSize: 14.5 }}>
-                  {locale === 'vi' ? profile.labelVi : profile.labelEn}
-                </p>
-              </div>
-
-              <div
-                style={{
-                  padding: 16,
-                  borderRadius: 12,
-                  border: '1px solid var(--border-subtle)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, opacity: 0.72, fontSize: 12.5 }}>
-                  <Clock size={14} aria-hidden />
-                  <span>{locale === 'vi' ? 'Đơn giá / giờ' : 'Hourly Rate'}</span>
-                </div>
-                <p className={`${styles.strong} ${styles.tabular}`} style={{ margin: '6px 0 0', fontSize: 14.5 }}>
-                  {formatMoney(profileHourlyRate, true)}/h
-                </p>
-              </div>
-
-              <div
-                style={{
-                  padding: 16,
-                  borderRadius: 12,
-                  border: '1px solid var(--border-subtle)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, opacity: 0.72, fontSize: 12.5 }}>
-                  <CalendarDays size={14} aria-hidden />
-                  <span>{t.myWorkspacePage.remainingLeave}</span>
-                </div>
-                <p className={`${styles.strong} ${styles.tabular}`} style={{ margin: '6px 0 0', fontSize: 14.5 }}>
-                  {profileLeaveBalance} {t.myWorkspacePage.daysUnit}
-                </p>
-              </div>
-
-              <div
-                style={{
-                  padding: 16,
-                  borderRadius: 12,
-                  border: '1px solid var(--border-subtle)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, opacity: 0.72, fontSize: 12.5 }}>
-                  <Receipt size={14} aria-hidden />
-                  <span>{t.myWorkspacePage.latestPayslip}</span>
-                </div>
-                <p className={`${styles.strong} ${styles.tabular}`} style={{ margin: '6px 0 0', fontSize: 14.5 }}>
-                  {latestPayslip
-                    ? `${latestPayslip.periodKey} · ${formatMoney(latestPayslip.grossUsd, true)}`
-                    : '—'}
-                </p>
-              </div>
-            </div>
-          </div>
+          <ProfilePanel
+            displayName={employeeDisplayName}
+            initial={profile.initial}
+            accent={profile.accent}
+            roleLabel={locale === 'vi' ? profile.labelVi : profile.labelEn}
+            email={profileEmail}
+            position={profilePosition}
+            hourlyRateUsd={profileHourlyRate}
+            leaveBalance={profileLeaveBalance}
+            status={profileStatus}
+            latestPayslip={latestPayslip}
+          />
         ) : activeTab === 'tasks' ? (
           <KanbanBoard
             personalMode
@@ -978,87 +818,11 @@ export function MyWorkspaceView({ section }: MyWorkspaceViewProps = {}) {
                 </tbody>
               </table>
             ) : (
-              <table className={styles.table}>
-                <thead>
-                  <tr>
-                    <th>{t.hrPage.periodKey}</th>
-                    <th>{locale === 'vi' ? 'Thời gian' : 'Dates'}</th>
-                    <th className={styles.alignRight}>
-                      {locale === 'vi' ? 'Giờ chốt' : 'Hours'}
-                    </th>
-                    <th className={styles.alignRight}>
-                      {locale === 'vi' ? 'Ngày phép' : 'Leave'}
-                    </th>
-                    <th className={styles.alignRight}>
-                      {locale === 'vi' ? 'Đơn giá / giờ' : 'Hourly Rate'}
-                    </th>
-                    <th className={styles.alignRight}>
-                      {locale === 'vi' ? 'Tạm tính' : 'Est. Gross'}
-                    </th>
-                    <th className={styles.alignRight}>{t.common.actions}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {payslipSlice.items.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className={styles.empty}>
-                        {locale === 'vi'
-                          ? 'Chưa có kỳ lương đã khóa.'
-                          : 'No locked payslips yet.'}
-                      </td>
-                    </tr>
-                  ) : (
-                    payslipSlice.items.map((row) => (
-                      <tr key={row.periodId}>
-                        <td className={`${styles.strong} ${styles.tabular}`}>
-                          {row.periodKey}
-                        </td>
-                        <td className={styles.tabular}>
-                          {row.startDate} → {row.endDate}
-                        </td>
-                        <td className={`${styles.alignRight} ${styles.tabular}`}>
-                          {row.lockedHours} h
-                        </td>
-                        <td className={`${styles.alignRight} ${styles.tabular}`}>
-                          {row.lockedLeaves} {t.myWorkspacePage.daysUnit}
-                        </td>
-                        <td className={`${styles.alignRight} ${styles.tabular}`}>
-                          {formatMoney(row.hourlyRateUsd, true)}/h
-                        </td>
-                        <td
-                          className={`${styles.alignRight} ${styles.strong} ${styles.tabular}`}
-                        >
-                          {formatMoney(row.grossUsd, true)}
-                        </td>
-                        <td className={styles.alignRight}>
-                          <div className={styles.actionGroup}>
-                            <button
-                              type="button"
-                              className={styles.secondaryBtn}
-                              style={{ height: 28, padding: '0 10px', fontSize: 12 }}
-                              onClick={() => exportPayslipCsv(row)}
-                              aria-label={`${locale === 'vi' ? 'Tải CSV phiếu lương' : 'Download CSV payslip'} ${row.periodKey}`}
-                            >
-                              <Download size={13} aria-hidden />
-                              CSV
-                            </button>
-                            <button
-                              type="button"
-                              className={styles.secondaryBtn}
-                              style={{ height: 28, padding: '0 10px', fontSize: 12 }}
-                              onClick={() => handlePrintPayslip(row.periodKey)}
-                              aria-label={`${locale === 'vi' ? 'In PDF phiếu lương' : 'Print PDF payslip'} ${row.periodKey}`}
-                            >
-                              <Printer size={13} aria-hidden />
-                              PDF
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+              <PayslipsPanel
+                rows={payslipSlice.items}
+                onExportCsv={exportPayslipCsv}
+                onPrintPdf={handlePrintPayslip}
+              />
             )}
           </div>
         )}

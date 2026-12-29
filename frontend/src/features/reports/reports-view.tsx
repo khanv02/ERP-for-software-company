@@ -46,7 +46,7 @@ export function ReportsView() {
   const { locale, t } = useLanguage();
   const { formatMoney } = useCurrency();
   const { role, isDevAuth } = useRole();
-  const { accounts, invoices } = useErpStore();
+  const { accounts, invoices, hasMore, loadingMore, loadMore } = useErpStore();
   const [page, setPage] = useState(1);
   // SSR-safe post-mount current date (V11)
   const [todayIso, setTodayIso] = useState<string | null>(null);
@@ -54,6 +54,7 @@ export function ReportsView() {
     setTodayIso(toLocalIsoDate(new Date()));
   }, []);
 
+  // shortcut: computes AR/AP aging from loaded client store rows (50/page); show Load More when hasMore.invoices is true.
   const aging = useMemo(
     () => computeAgingBuckets(invoices, todayIso ?? ''),
     [invoices, todayIso],
@@ -155,10 +156,27 @@ export function ReportsView() {
                   : `Open invoices by days overdue (${todayIso ?? '—'})`}
               </p>
             </div>
-            <button
-              type="button"
-              className={styles.secondaryBtn}
-              onClick={() =>
+            <div className={styles.toolbar}>
+              {hasMore.invoices && (
+                <button
+                  type="button"
+                  className={styles.secondaryBtn}
+                  disabled={loadingMore.invoices}
+                  onClick={() => void loadMore('invoices')}
+                >
+                  {loadingMore.invoices
+                    ? locale === 'vi'
+                      ? 'Đang tải...'
+                      : 'Loading...'
+                    : locale === 'vi'
+                      ? 'Tải thêm hóa đơn'
+                      : 'Load more invoices'}
+                </button>
+              )}
+              <button
+                type="button"
+                className={styles.secondaryBtn}
+                onClick={() =>
                 downloadCsv(
                   'ar-ap-aging.csv',
                   [
@@ -211,7 +229,16 @@ export function ReportsView() {
               <Download size={15} aria-hidden />
               {locale === 'vi' ? 'Tải CSV' : 'Export CSV'}
             </button>
+            </div>
           </div>
+
+          {hasMore.invoices && (
+            <p className={styles.metaSubtext} style={{ margin: '0 0 12px' }}>
+              {locale === 'vi'
+                ? `Đang tính trên ${invoices.length} hóa đơn đã tải. Bấm "Tải thêm hóa đơn" để đủ dữ liệu.`
+                : `Calculated from ${invoices.length} loaded invoices. Load more for full totals.`}
+            </p>
+          )}
 
           <div className={styles.tableWrap}>
             <table className={styles.table}>

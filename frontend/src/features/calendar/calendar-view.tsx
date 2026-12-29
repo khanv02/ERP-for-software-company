@@ -275,7 +275,16 @@ export function CalendarView() {
 
   const allEvents = useMemo<CalendarEvent[]>(() => {
     const items: CalendarEvent[] = [];
-    const hrHref = canAccess('/hr') ? '/hr' : canAccess('/my-workspace') ? '/my-workspace' : null;
+    const hrHref = canAccess('/hr')
+      ? '/hr'
+      : canAccess('/my-workspace')
+        ? '/my-workspace/leaves'
+        : null;
+    const payrollHref = canAccess('/hr')
+      ? '/hr'
+      : canAccess('/my-workspace')
+        ? '/my-workspace/payslips'
+        : null;
     const txHref = canAccess('/transactions') ? '/transactions' : null;
     const canProjects = canAccess('/projects');
 
@@ -325,7 +334,7 @@ export function CalendarView() {
             : `Payroll Lock Due: ${period.periodKey}`,
         subtitle: `${period.startDate} → ${period.endDate} · ${periodStatusLabel}`,
         tone: isLocked ? 'payrollIndigo' : 'payrollAmber',
-        href: canAccess('/hr') ? '/hr' : null,
+        href: payrollHref,
       });
     }
 
@@ -365,7 +374,7 @@ export function CalendarView() {
         tone: task.status === 'done' ? 'taskTeal' : 'taskPurple',
         href: canProjects
           ? `/projects?tab=kanban&q=${encodeURIComponent(task.title)}`
-          : '/my-workspace?tab=tasks',
+          : `/my-workspace?q=${encodeURIComponent(task.title)}`,
       });
     }
 

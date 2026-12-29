@@ -81,6 +81,7 @@ export function HrView() {
     [periods],
   );
 
+  // shortcut: computes HR utilization from loaded store rows (50/page); show Load More when hasMore.timesheets is true.
   const hrAnalytics = useMemo(
     () =>
       computeTeamUtilization(profiles, timesheets, leaves, {
@@ -324,6 +325,39 @@ export function HrView() {
           <p className={styles.formError} role="alert">
             {errorMsg}
           </p>
+        )}
+
+        {tab === 'employees' && hasMore.timesheets && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              marginBottom: 12,
+              flexWrap: 'wrap',
+            }}
+          >
+            <p className={styles.metaSubtext} style={{ margin: 0 }}>
+              {locale === 'vi'
+                ? `Hiệu suất đang tính trên ${timesheets.length} dòng timesheet đã tải.`
+                : `Utilization calculated from ${timesheets.length} loaded timesheets.`}
+            </p>
+            <button
+              type="button"
+              className={styles.secondaryBtn}
+              disabled={loadingMore.timesheets}
+              onClick={() => void loadMore('timesheets')}
+            >
+              {loadingMore.timesheets
+                ? locale === 'vi'
+                  ? 'Đang tải...'
+                  : 'Loading...'
+                : locale === 'vi'
+                  ? 'Tải thêm timesheet'
+                  : 'Load more timesheets'}
+            </button>
+          </div>
         )}
 
         {tab === 'employees' && (

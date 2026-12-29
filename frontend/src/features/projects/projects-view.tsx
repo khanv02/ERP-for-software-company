@@ -144,6 +144,7 @@ export function ProjectsView() {
     : approvedTimesheets.reduce((sum, ts) => sum + ts.hours, 0);
   const pendingTimesheets = timesheets.filter((ts) => ts.status === 'submitted').length;
 
+  // shortcut: computes team workload from loaded store rows (50/page); show Load More when hasMore.timesheets is true.
   const teamWorkload = useMemo(() => {
     const report = computeTeamUtilization(profiles, timesheets, leaveRequests, {
       period: activePeriod ?? null,
@@ -597,10 +598,36 @@ export function ProjectsView() {
                   : `${activePeriod?.periodKey ?? 'Current period'} · 40h/wk target`}
               </p>
             </div>
-            <span className={`${styles.badge} ${styles.badgeMuted}`}>
-              {teamWorkload.length} {locale === 'vi' ? 'nhân sự' : 'members'}
-            </span>
+            <div className={styles.toolbar}>
+              {hasMore.timesheets && (
+                <button
+                  type="button"
+                  className={styles.secondaryBtn}
+                  disabled={loadingMore.timesheets}
+                  onClick={() => void loadMore('timesheets')}
+                >
+                  {loadingMore.timesheets
+                    ? locale === 'vi'
+                      ? 'Đang tải...'
+                      : 'Loading...'
+                    : locale === 'vi'
+                      ? 'Tải thêm timesheet'
+                      : 'Load more timesheets'}
+                </button>
+              )}
+              <span className={`${styles.badge} ${styles.badgeMuted}`}>
+                {teamWorkload.length} {locale === 'vi' ? 'nhân sự' : 'members'}
+              </span>
+            </div>
           </div>
+
+          {hasMore.timesheets && (
+            <p className={styles.metaSubtext} style={{ margin: '0 0 12px' }}>
+              {locale === 'vi'
+                ? `Đang tính trên ${timesheets.length} dòng timesheet đã tải.`
+                : `Calculated from ${timesheets.length} loaded timesheets.`}
+            </p>
+          )}
 
           <div className={styles.tableWrap}>
             <table className={styles.table}>

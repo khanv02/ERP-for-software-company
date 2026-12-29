@@ -1,3 +1,5 @@
+import { isTimesheetInPeriod } from '@erp/shared';
+
 export type BudgetBurnStatus = 'healthy' | 'warning' | 'over' | 'no_budget';
 
 export interface BudgetBurnResult {
@@ -131,16 +133,6 @@ function diffDaysUtc(todayIso: string, dueIso: string): number {
   return Math.floor((todayMs - dueMs) / MS_PER_DAY);
 }
 
-/** Matches @erp/shared isTimesheetInPeriod (SPEC V5 Wednesday rule: week_start + 2 days). */
-function isWeekInPeriodUtc(weekStart: string, period: UtilizationPeriodWindow): boolean {
-  const weekMs = parseUtcDateMs(weekStart);
-  const startMs = parseUtcDateMs(period.startDate);
-  const endMs = parseUtcDateMs(period.endDate);
-  if (weekMs === null || startMs === null || endMs === null) return false;
-  const wedMs = weekMs + 2 * MS_PER_DAY;
-  return wedMs >= startMs && wedMs <= endMs;
-}
-
 function createEmptySide(): AgingSideSummary {
   return {
     current: { count: 0, amountUsd: 0 },
@@ -247,7 +239,7 @@ export function computeTeamUtilization(
 
   const validTimesheets = timesheets.filter((ts) => VALID_LOGGED_STATUSES.has(ts.status));
   const inPeriodTimesheets = period
-    ? validTimesheets.filter((ts) => isWeekInPeriodUtc(ts.weekStart, period))
+    ? validTimesheets.filter((ts) => isTimesheetInPeriod(ts.weekStart, period))
     : validTimesheets;
   const scopedTimesheets =
     fallbackToAllWhenPeriodEmpty && inPeriodTimesheets.length === 0
