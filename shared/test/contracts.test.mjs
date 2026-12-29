@@ -1,17 +1,25 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  auditLogSchema,
   calculateWorkingDays,
+  changePasswordSchema,
   createLeaveRequestSchema,
+  creditNoteSchema,
   decideLeaveRequest,
   decideTimesheet,
   getTimesheetPeriodAnchorDate,
+  inviteUserSchema,
+  invoiceSchema,
   isBalanced,
   isDateInPeriod,
+  isoDateSchema,
   isTimesheetInPeriod,
+  journalEntrySchema,
   lockPayrollPeriod,
   submitLeaveRequest,
   submitTimesheet,
+  updateUserSchema,
   usdSchema,
   weekStartSchema,
 } from '../dist/index.js';
@@ -325,4 +333,139 @@ test('lockPayrollPeriod locks both approved leaves and approved timesheets and b
   });
   assert.equal(subTs.ok, false);
   assert.equal(subTs.code, 'PERIOD_LOCKED');
+});
+
+test('isoDateSchema rejects calendar-invalid dates and accepts valid leap dates', () => {
+  for (const valid of ['2026-01-01', '2026-12-31', '2024-02-29']) {
+    assert.equal(isoDateSchema.safeParse(valid).success, true, `expected ${valid} valid`);
+  }
+  for (const invalid of ['2026-02-31', '2025-02-29', '2026-04-31', '2026-13-01', '2026-00-10']) {
+    assert.equal(isoDateSchema.safeParse(invalid).success, false, `expected ${invalid} invalid`);
+  }
+});
+
+test('inviteUserSchema, updateUserSchema, and changePasswordSchema validate new fields', () => {
+  assert.equal(
+    inviteUserSchema.safeParse({
+      email: 'new.dev@acme.dev',
+      fullName: 'New Dev',
+      role: 'employee',
+      departmentId: null,
+      position: 'Engineer',
+      contractType: 'full_time',
+      hourlyRateUsd: 75.5,
+      annualLeaveBalance: 15,
+      temporaryPassword: 'TempPassword123!',
+    }).success,
+    true,
+  );
+  assert.equal(
+    inviteUserSchema.safeParse({
+      email: 'new.dev@acme.dev',
+      fullName: 'New Dev',
+      role: 'employee',
+      departmentId: null,
+      position: null,
+      temporaryPassword: 'short',
+    }).success,
+    false,
+  );
+  assert.equal(
+    updateUserSchema.safeParse({
+      hourlyRateUsd: 80,
+      annualLeaveBalance: 20,
+      status: 'active',
+    }).success,
+    true,
+  );
+  assert.equal(
+    updateUserSchema.safeParse({ annualLeaveBalance: 400 }).success,
+    false,
+  );
+  assert.equal(
+    changePasswordSchema.safeParse({
+      currentPassword: 'Password123!',
+      newPassword: 'NewPassword123!',
+    }).success,
+    true,
+  );
+  assert.equal(
+    changePasswordSchema.safeParse({ newPassword: 'NewPassword123!' }).success,
+    true,
+  );
+  assert.equal(
+    changePasswordSchema.safeParse({ newPassword: 'short' }).success,
+    false,
+  );
+});
+
+test('Phase 2 schemas validate paid/reversed invoices, credit notes, payment/credit_note JEs, and audit logs', () => {
+  assert.equal(creditNoteSchema.safeParse({ reason: 'Duplicate billing' }).success, true);
+  assert.equal(creditNoteSchema.safeParse({ reason: 'no' }).success, false);
+
+  const paidInvoice = {
+    id: '77777777-7777-4777-8777-777777777701',
+    invoiceNo: 'INV-2026-001',
+    direction: 'ar',
+    projectId: PRJ_ID,
+    offsetAccountId: '88888888-8888-4888-8888-888888888801',
+    counterparty: 'Northwind',
+    issueDate: '2026-12-01',
+    dueDate: '2026-12-31',
+    totalUsd: 12000,
+    status: 'paid',
+    journalEntryId: '99999999-9999-4999-8999-999999999901',
+    paidAt: '2026-12-10T10:00:00.123456Z',
+    paymentJournalEntryId: '99999999-9999-4999-8999-999999999902',
+    reversalJournalEntryId: null,
+    reversalReason: null,
+    createdAt: '2026-12-01T08:00:00Z',
+  };
+  assert.equal(invoiceSchema.safeParse(paidInvoice).success, true);
+  assert.equal(
+    invoiceSchema.safeParse({
+      ...paidInvoice,
+      status: 'reversed',
+      paidAt: null,
+      paymentJournalEntryId: null,
+      reversalJournalEntryId: '99999999-9999-4999-8999-999999999903',
+      reversalReason: 'Scope cancelled',
+    }).success,
+    true,
+  );
+
+  assert.equal(
+    journalEntrySchema.safeParse({
+      id: '99999999-9999-4999-8999-999999999902',
+      referenceNo: 'PAY-INV-2026-001',
+      entryDate: '2026-12-10',
+      description: 'Payment settlement',
+      sourceType: 'payment',
+      sourceId: paidInvoice.id,
+      status: 'posted',
+      lines: [
+        { accountId: '88888888-8888-4888-8888-888888888801', debitUsd: 100, creditUsd: 0 },
+        { accountId: '88888888-8888-4888-8888-888888888802', debitUsd: 0, creditUsd: 100 },
+      ],
+      createdAt: '2026-12-10T10:00:00Z',
+    }).success,
+    true,
+  );
+
+  assert.equal(
+    auditLogSchema.safeParse({
+      id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      actorId: HR_ID,
+      actorEmail: 'hr@acme.dev',
+      actorRole: 'hr',
+      action: 'payroll_period.lock',
+      entityType: 'payroll_period',
+      entityId: PERIOD_DEC_ID,
+      beforeData: { status: 'open' },
+      afterData: { status: 'locked' },
+      metadata: { lockedTimesheets: 2 },
+      createdAt: '2026-12-31T17:00:00.123456Z',
+    }).success,
+    true,
+  );
 });

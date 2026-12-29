@@ -1,10 +1,26 @@
 import { z } from 'zod';
 
-/** Entity id (UUID in Supabase). */
+/** Entity id (UUID). */
 export const idSchema = z.string().uuid();
 
-/** Calendar date `YYYY-MM-DD` (no time zone). */
-export const isoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD');
+/** Validate real calendar date `YYYY-MM-DD` (rejects rollovers like `2026-02-31`). */
+export function isValidIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split('-').map(Number);
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return (
+    !Number.isNaN(dt.getTime()) &&
+    dt.getUTCFullYear() === year &&
+    dt.getUTCMonth() === month - 1 &&
+    dt.getUTCDate() === day
+  );
+}
+
+/** Calendar date `YYYY-MM-DD` (no time zone, validated as real calendar date). */
+export const isoDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD')
+  .refine(isValidIsoDate, 'Invalid calendar date');
 
 /** Timestamp ISO-8601 string. */
 export const timestampSchema = z.string().datetime({ offset: true });
@@ -19,10 +35,14 @@ export const usdSchema = z
     'Max 2 decimal places',
   );
 
-/** Keyset pagination query (V9): cursor encodes `(created_at, id)`. */
+/** Alias for `usdSchema` for clarity in amount fields. */
+export const usdAmountSchema = usdSchema;
+
+/** Keyset pagination query (V9): cursor encodes `(created_at, id)` with optional server-side search `q`. */
 export const cursorQuerySchema = z.object({
   cursor: z.string().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
+  q: z.string().trim().min(1).max(100).optional(),
 });
 export type CursorQuery = z.infer<typeof cursorQuerySchema>;
 

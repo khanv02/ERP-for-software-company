@@ -10,6 +10,12 @@ export const loginSchema = z.object({
 });
 export type LoginInput = z.infer<typeof loginSchema>;
 
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1).optional(),
+  newPassword: z.string().min(8).max(72),
+});
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+
 export const CONTRACT_TYPES = ['full_time', 'probation', 'contractor'] as const;
 export const PROFILE_STATUSES = ['active', 'invited', 'inactive'] as const;
 
