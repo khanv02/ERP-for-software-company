@@ -18,7 +18,7 @@ export const transactions: {
   totalUsd: number;
 }[] = [
   { id: 1, recipient: 'AWS Cloud Services', category: 'electronics', date: '2026-12-01', totalUsd: 1850.0 },
-  { id: 2, recipient: 'Supabase Pro & Compute', category: 'electronics', date: '2026-12-02', totalUsd: 420.5 },
+  { id: 2, recipient: 'Managed PostgreSQL Compute', category: 'electronics', date: '2026-12-02', totalUsd: 420.5 },
   { id: 3, recipient: 'GitHub Enterprise Team', category: 'shopping', date: '2026-12-03', totalUsd: 640.0 },
   { id: 4, recipient: 'Team Sprint Lunch', category: 'food', date: '2026-12-04', totalUsd: 185.75 },
   { id: 5, recipient: 'Client Onsite Flight (SG)', category: 'travel', date: '2026-12-05', totalUsd: 790.0 },

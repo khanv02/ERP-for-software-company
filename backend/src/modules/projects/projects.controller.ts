@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -25,9 +26,9 @@ import {
   type UpdateProjectInput,
   type UpdateTimesheetInput,
 } from '@erp/shared';
-import type { AuthUser } from '../../common/auth.types.js';
-import { CurrentUser, Roles } from '../../common/decorators.js';
-import { ZodValidationPipe } from '../../common/zod-validation.pipe.js';
+import type { AuthUser } from '../../common/security/auth.types.js';
+import { CurrentUser, Roles } from '../../common/security/decorators.js';
+import { ZodValidationPipe } from '../../common/http/zod-validation.pipe.js';
 import { ProjectsService } from './projects.service.js';
 
 @Controller('projects')
@@ -92,6 +93,15 @@ export class TimesheetsController {
     @Body(new ZodValidationPipe(updateTimesheetSchema)) body: UpdateTimesheetInput,
   ) {
     return { data: await this.projectsService.updateTimesheet(user, id, body) };
+  }
+
+  @Delete(':id')
+  @HttpCode(HttpStatus.OK)
+  async remove(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ZodValidationPipe(idSchema)) id: string,
+  ) {
+    return { data: await this.projectsService.deleteTimesheet(user, id) };
   }
 
   @Post(':id/submit')

@@ -1,0 +1,97 @@
+erDiagram
+  users {
+    uuid id PK
+    text email UK
+    text password_hash
+  }
+  profiles {
+    uuid id PK
+    text role
+    text status
+    numeric hourly_rate_usd
+    numeric annual_leave_balance
+  }
+  departments {
+    uuid id PK
+    text code UK
+    text name
+  }
+  projects {
+    uuid id PK
+    text code UK
+    uuid pm_id FK
+    text status
+  }
+  timesheets {
+    uuid id PK
+    uuid employee_id FK
+    uuid project_id FK
+    date week_start
+    numeric hours
+    text status
+  }
+  leave_requests {
+    uuid id PK
+    uuid employee_id FK
+    text leave_type
+    numeric days
+    text status
+  }
+  payroll_periods {
+    uuid id PK
+    text period_key UK
+    text status
+  }
+  accounts {
+    uuid id PK
+    text code UK
+    text type
+    numeric balance_usd
+  }
+  invoices {
+    uuid id PK
+    text invoice_no UK
+    text direction
+    numeric total_usd
+    text status
+  }
+  journal_entries {
+    uuid id PK
+    text reference_no UK
+    text source_type
+    text status
+  }
+  journal_lines {
+    uuid id PK
+    uuid entry_id FK
+    uuid account_id FK
+    numeric debit_usd
+    numeric credit_usd
+  }
+  audit_logs {
+    uuid id PK
+    uuid actor_id FK
+    text action
+    text entity_type
+    jsonb after_data
+  }
+  company_settings {
+    boolean id PK
+    text company_name
+    text email_domain
+  }
+
+  users ||--|| profiles : "1:1 auth"
+  departments ||--o{ profiles : "members"
+  profiles ||--o{ projects : "pm_id"
+  profiles ||--o{ timesheets : "logs"
+  projects ||--o{ timesheets : "tracks"
+  payroll_periods ||--o{ timesheets : "locks"
+  profiles ||--o{ leave_requests : "submits"
+  payroll_periods ||--o{ leave_requests : "locks"
+  projects ||--o{ invoices : "optional"
+  accounts ||--o{ invoices : "offset"
+  invoices ||--o| journal_entries : "posts"
+  journal_entries ||--|{ journal_lines : "balanced"
+  accounts ||--o{ journal_lines : "balance"
+  profiles ||--o{ audit_logs : "actor"

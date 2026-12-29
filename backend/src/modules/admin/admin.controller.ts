@@ -12,34 +12,31 @@ import {
   Query,
 } from '@nestjs/common';
 import {
+  auditLogQuerySchema,
   companySettingsSchema,
   cursorQuerySchema,
   idSchema,
   inviteUserSchema,
   updateUserSchema,
+  type AuditLogQuery,
   type CompanySettings,
   type CursorQuery,
   type InviteUserInput,
   type UpdateUserInput,
 } from '@erp/shared';
-import type { AuthUser } from '../../common/auth.types.js';
-import { CurrentUser, Roles } from '../../common/decorators.js';
-import { ZodValidationPipe } from '../../common/zod-validation.pipe.js';
+import type { AuthUser } from '../../common/security/auth.types.js';
+import { AllowInvited, CurrentUser, Roles } from '../../common/security/decorators.js';
+import { ZodValidationPipe } from '../../common/http/zod-validation.pipe.js';
 import { AdminService } from './admin.service.js';
 
 @Controller('me')
 export class MeController {
   constructor(@Inject(AdminService) private readonly adminService: AdminService) {}
 
+  @AllowInvited()
   @Get()
   async getMe(@CurrentUser() user: AuthUser) {
     return { data: await this.adminService.getMe(user) };
-  }
-
-  @Post('activate')
-  @HttpCode(HttpStatus.OK)
-  async activate(@CurrentUser() user: AuthUser) {
-    return { data: await this.adminService.activateMe(user) };
   }
 }
 
@@ -60,9 +57,10 @@ export class UsersController {
   @HttpCode(HttpStatus.CREATED)
   @Roles('admin')
   async create(
+    @CurrentUser() user: AuthUser,
     @Body(new ZodValidationPipe(inviteUserSchema)) body: InviteUserInput,
   ) {
-    return { data: await this.adminService.inviteUser(body) };
+    return { data: await this.adminService.inviteUser(user, body) };
   }
 
   @Patch(':id')
@@ -92,5 +90,19 @@ export class CompanySettingsController {
     @Body(new ZodValidationPipe(companySettingsSchema)) body: CompanySettings,
   ) {
     return { data: await this.adminService.replaceCompanySettings(user, body) };
+  }
+}
+
+@Controller('audit-logs')
+@Roles('admin')
+export class AuditLogsController {
+  constructor(@Inject(AdminService) private readonly adminService: AdminService) {}
+
+  @Get()
+  async list(
+    @CurrentUser() user: AuthUser,
+    @Query(new ZodValidationPipe(auditLogQuerySchema)) query: AuditLogQuery,
+  ) {
+    return this.adminService.listAuditLogs(user, query);
   }
 }

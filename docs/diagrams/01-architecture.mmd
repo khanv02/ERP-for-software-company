@@ -1,0 +1,35 @@
+flowchart TD
+  subgraph FE["Frontend — Next.js 15 (:3000)"]
+    MW["middleware.ts\nSSR RBAC"]
+    UI["features/*-view\nPages & Modals"]
+    STORE["erp-store.tsx\nReact Query"]
+    APIC["api-client.ts\nFetch + Cookie"]
+    THEME["theme-context\nLight / Dark"]
+    UI --> STORE --> APIC
+  end
+
+  subgraph SH["@erp/shared (Single Source of Truth)"]
+    CONST["constants.ts\nRoles & Routes"]
+    ZOD["contracts/*.ts\nZod DTOs"]
+    RULES["hr-rules.ts\nDomain Rules"]
+  end
+
+  subgraph BE["Backend — NestJS 12 (:4000)"]
+    SETUP["app.setup.ts\nHelmet · Swagger"]
+    GUARDS["common/ Guards\nJWT · Roles · Throttle"]
+    MODS["7 Domain Modules\nauth · admin · hr\nprojects · tx · reports"]
+    INFRA["Infra Services\nDB · Redis · Audit"]
+    SETUP --> GUARDS --> MODS --> INFRA
+  end
+
+  subgraph DATA["Docker Services"]
+    PG[("PostgreSQL 16 (:5432)\n13 Tables · RLS · RPCs")]
+    RD[("Redis 7 (:6379)\nFX Cache · Revocation")]
+  end
+
+  FE -.->|"imports"| SH
+  BE -.->|"imports"| SH
+  MW -->|"/me check"| SETUP
+  APIC -->|"Cookie JWT"| SETUP
+  INFRA -->|"erp_app / erp_admin"| PG
+  INFRA -->|"ioredis"| RD

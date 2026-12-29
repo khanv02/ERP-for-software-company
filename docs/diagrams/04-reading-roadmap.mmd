@@ -1,0 +1,11 @@
+flowchart TD
+  P1["Pass 1: Data & Contracts (35 min)\ndb/migrations/0001..0003\nshared/src/constants + contracts"]
+  P2["Pass 2: Backend & Auth (45 min)\napp.setup · database.service\nredis · jwt-auth · auth.service"]
+  P3["Pass 3: Slice & Live Tests (45 min)\ntransactions.service · audit.service\nbackend/test/integration.test.mjs"]
+  P4["Pass 4: Frontend & Theme (30 min)\nmiddleware · api-client · erp-store\ntheme-context · globals.css"]
+  DONE["85% Codebase Mastery\nReady for Intern Interviews"]
+
+  P1 -->|"Tables, RLS & Zod DTOs"| P2
+  P2 -->|"Auth, Pools & Guards"| P3
+  P3 -->|"Full API + DB Rules"| P4
+  P4 --> DONE

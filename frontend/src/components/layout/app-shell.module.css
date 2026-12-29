@@ -13,8 +13,9 @@
   flex-direction: column;
   height: 100vh;
   overflow-y: auto;
-  background: var(--surface);
+  background: var(--sidebar-bg);
   border-radius: 0 24px 24px 0;
+  box-shadow: var(--sidebar-shadow);
 }
 
 .brand {
@@ -57,7 +58,6 @@
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  will-change: transform, opacity;
 }
 
 .navIndicator::before,
@@ -72,12 +72,12 @@
 
 .navIndicator::before {
   top: -28px;
-  background: radial-gradient(circle at 0 0, var(--surface) 27.5px, var(--bg) 28px);
+  background: radial-gradient(circle at 0 0, var(--sidebar-bg) 27.5px, var(--bg) 28px);
 }
 
 .navIndicator::after {
   bottom: -28px;
-  background: radial-gradient(circle at 0 100%, var(--surface) 27.5px, var(--bg) 28px);
+  background: radial-gradient(circle at 0 100%, var(--sidebar-bg) 27.5px, var(--bg) 28px);
 }
 
 .navItem {
@@ -91,20 +91,24 @@
   gap: 12px;
   height: 50px;
   padding: 0 16px 0 34px;
-  color: #dcdbf0;
+  color: var(--sidebar-text);
   font-size: 14px;
   font-weight: 500;
   text-decoration: none;
-  transition: color 0.2s ease;
+  transition: color 0.18s ease, transform 0.16s ease;
 }
 
 .navLink:hover {
-  color: #fff;
+  color: var(--sidebar-text-hover);
 }
 
 .navLinkActive {
-  color: #fff;
+  color: var(--sidebar-text-active);
   font-weight: 600;
+}
+
+.navLinkActive:hover {
+  color: var(--sidebar-text-active);
 }
 
 .sidebarFooter {
@@ -125,18 +129,23 @@
   padding: 10px 18px;
   border: 0;
   border-radius: 8px;
-  background: #fff;
-  color: #2d2c48;
+  background: var(--sidebar-logout-bg);
+  color: var(--sidebar-logout-text);
   font: inherit;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-  transition: background 0.15s ease;
+  box-shadow: var(--sidebar-logout-shadow);
+  transition: background-color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
 }
 
 .logout:hover {
-  background: #ececf5;
+  background: var(--sidebar-logout-hover);
+  transform: translateY(-1px);
+}
+
+.logout:active {
+  transform: scale(0.97);
 }
 
 /* ---------- Main ---------- */
@@ -180,6 +189,7 @@
 .company {
   margin: 0;
   justify-self: start;
+  color: var(--text);
   font-size: 18px;
   font-weight: 700;
   letter-spacing: -0.01em;
@@ -190,29 +200,112 @@
   position: relative;
   width: 100%;
   justify-self: center;
-  color: #8ea6e8;
+  color: var(--input-icon);
+}
+
+.searchLabel {
+  position: relative;
+  display: block;
+  width: 100%;
+}
+
+.searchDropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  right: 0;
+  z-index: 60;
+  max-height: 360px;
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow-lg, 0 14px 34px rgba(15, 23, 42, 0.22));
+}
+
+.searchEmpty {
+  margin: 0;
+  padding: 12px 10px;
+  color: var(--text-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.searchItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.searchItem:hover,
+.searchItemActive {
+  background: var(--surface-hover);
+}
+
+.searchItemMain {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.searchItemTitle {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.searchItemSub {
+  color: var(--text-muted);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.searchItemTag {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: 11px;
+  white-space: nowrap;
 }
 
 .search input {
   width: 100%;
   height: 36px;
   padding: 0 38px 0 16px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--input-border);
   border-radius: 999px;
   outline: none;
-  background: #4e4d77;
+  background: var(--input-search-bg);
   color: var(--text);
   font: inherit;
   font-size: 13px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .search input::placeholder {
-  color: #9e9dc2;
+  color: var(--input-placeholder);
 }
 
 .search input:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(10, 124, 255, 0.35);
+  box-shadow: 0 0 0 3px var(--accent-ring);
 }
 
 .search svg {
@@ -227,16 +320,17 @@
   display: flex;
   align-items: center;
   justify-self: end;
-  gap: 14px;
+  gap: 12px;
 }
 
 .langSwitch {
   display: inline-flex;
   align-items: center;
   padding: 3px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--surface);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
 .langBtn {
@@ -252,16 +346,60 @@
   font-weight: 600;
   letter-spacing: 0.03em;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.14s ease;
 }
 
 .langBtn:hover {
   color: var(--text);
 }
 
+.langBtn:active {
+  transform: scale(0.95);
+}
+
 .langBtnActive {
   background: var(--accent);
-  color: #fff;
+  color: #ffffff;
+}
+
+.langBtnActive:hover {
+  color: #ffffff;
+}
+
+.themeToggleBtn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+  transition:
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease,
+    transform 0.14s ease;
+}
+
+.themeToggleBtn:hover {
+  background: var(--surface-hover);
+  border-color: var(--accent-border);
+  color: var(--accent-text);
+}
+
+.themeToggleBtn:active {
+  transform: scale(0.94);
+}
+
+.themeIconWrap {
+  display: grid;
+  place-items: center;
+  line-height: 0;
 }
 
 .devModePill {
@@ -270,28 +408,28 @@
   gap: 7px;
   height: 30px;
   padding: 0 12px;
-  border: 1px solid rgba(52, 211, 153, 0.45);
+  border: 1px solid var(--dev-pill-border);
   border-radius: 999px;
-  background: rgba(52, 211, 153, 0.14);
-  color: #6ee7b7;
+  background: var(--dev-pill-bg);
+  color: var(--dev-pill-text);
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
   text-decoration: none;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.14s ease;
 }
 
 .devModePill:hover {
-  background: rgba(52, 211, 153, 0.24);
-  border-color: rgba(52, 211, 153, 0.75);
+  background: var(--dev-pill-hover-bg);
+  transform: translateY(-1px);
 }
 
 .devModeDot {
   width: 7px;
   height: 7px;
   border-radius: 999px;
-  background: #34d399;
-  box-shadow: 0 0 8px #34d399;
+  background: var(--dev-dot);
+  box-shadow: 0 0 8px var(--dev-dot);
   animation: devPulse 2s ease-in-out infinite;
 }
 
@@ -307,12 +445,6 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .devModeDot {
-    animation: none;
-  }
-}
-
 .iconButton {
   position: relative;
   display: grid;
@@ -325,10 +457,15 @@
   background: none;
   color: var(--text);
   cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.14s ease;
 }
 
 .iconButton:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--icon-hover-bg);
+}
+
+.iconButton:active {
+  transform: scale(0.94);
 }
 
 .hasBadge::after {
@@ -339,7 +476,7 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #f04438;
+  background: var(--unread-dot);
 }
 
 .user {
@@ -359,21 +496,29 @@
   align-items: center;
   gap: 10px;
   padding: 5px 10px 5px 6px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--trigger-border);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.04);
-  color: inherit;
+  background: var(--trigger-bg);
+  color: var(--text);
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+  transition:
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    box-shadow 0.18s ease,
+    transform 0.14s ease;
 }
 
 .userTrigger:hover,
 .userTriggerOpen {
-  background: rgba(255, 255, 255, 0.09);
-  border-color: rgba(103, 213, 240, 0.35);
-  box-shadow: 0 6px 20px rgba(10, 9, 26, 0.22);
+  background: var(--trigger-hover-bg);
+  border-color: var(--trigger-hover-border);
+  box-shadow: var(--shadow-card);
+}
+
+.userTrigger:active {
+  transform: scale(0.98);
 }
 
 .avatar {
@@ -386,16 +531,16 @@
   color: #1f1e38;
   font-size: 14px;
   font-weight: 700;
-  transition: background 0.22s ease;
+  transition: background-color 0.22s ease;
 }
 
 .avatarPop {
-  animation: avatarPop 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: avatarPop 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes avatarPop {
   0% {
-    transform: scale(0.82);
+    transform: scale(0.84);
   }
   100% {
     transform: scale(1);
@@ -412,24 +557,25 @@
   margin: 0;
   font-size: 13.5px;
   font-weight: 600;
+  color: var(--text);
   white-space: nowrap;
 }
 
 .userRole {
   margin: 0;
   font-size: 11.5px;
-  color: #cfcde6;
+  color: var(--text-muted);
 }
 
 .roleChevron {
   margin-left: 2px;
-  color: #b7b5d8;
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), color 0.18s ease;
+  color: var(--text-muted);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), color 0.18s ease;
 }
 
 .roleChevronOpen {
   transform: rotate(180deg);
-  color: #67d5f0;
+  color: var(--accent-text);
 }
 
 .roleMenu {
@@ -442,11 +588,11 @@
   gap: 4px;
   min-width: 224px;
   padding: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--border);
   border-radius: 16px;
-  background: rgba(34, 33, 60, 0.96);
+  background: var(--surface-popover);
   backdrop-filter: blur(12px);
-  box-shadow: 0 18px 44px rgba(8, 7, 22, 0.45);
+  box-shadow: var(--shadow-popover);
   opacity: 0;
   transform: translateY(-6px) scale(0.97);
   transform-origin: top right;
@@ -478,15 +624,15 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background 0.15s ease, transform 0.15s ease;
+  transition: background-color 0.15s ease, transform 0.14s ease;
 }
 
 .roleOption:hover {
-  background: rgba(255, 255, 255, 0.07);
+  background: var(--surface-hover);
 }
 
 .roleOptionActive {
-  background: rgba(103, 213, 240, 0.14);
+  background: var(--accent-soft);
 }
 
 .roleOptionAvatar {
@@ -512,26 +658,17 @@
 .roleOptionName {
   font-size: 13px;
   font-weight: 600;
-  color: #ffffff;
+  color: var(--text);
 }
 
 .roleOptionLabel {
   font-size: 11px;
-  color: #b7b5d8;
+  color: var(--text-muted);
 }
 
 .roleCheck {
-  color: #67d5f0;
+  color: var(--accent-text);
   flex-shrink: 0;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .avatarPop,
-  .roleChevron,
-  .roleMenu {
-    animation: none;
-    transition: none;
-  }
 }
 
 /* ---------- Topbar Mail & Notifications Popovers ---------- */
@@ -546,10 +683,11 @@
   z-index: 40;
   width: 290px;
   padding: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid var(--border);
   border-radius: 16px;
-  background: #2f2e52;
-  box-shadow: 0 18px 40px rgba(8, 7, 24, 0.45);
+  background: var(--surface-popover);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--shadow-popover);
 }
 
 .popoverHeader {
@@ -565,10 +703,15 @@
 .popoverMarkBtn {
   border: 0;
   background: transparent;
-  color: #67d5f0;
+  color: var(--accent-text);
   font: inherit;
   font-size: 11.5px;
+  font-weight: 600;
   cursor: pointer;
+}
+
+.popoverMarkBtn:hover {
+  text-decoration: underline;
 }
 
 .popoverList {
@@ -586,17 +729,17 @@
   gap: 2px;
   padding: 9px 10px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--surface-subtle);
   text-decoration: none;
-  transition: background 0.15s ease;
+  transition: background-color 0.15s ease;
 }
 
 .popoverItem:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--surface-hover);
 }
 
 .popoverItemUnread {
-  border-left: 3px solid #67d5f0;
+  border-left: 3px solid var(--accent-text);
 }
 
 .popoverItemTitle {
@@ -615,6 +758,23 @@
   font-size: 12.5px;
   color: var(--text-muted);
   text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .devModeDot,
+  .avatarPop {
+    animation: none;
+  }
+  .roleChevron,
+  .roleMenu,
+  .logout,
+  .themeToggleBtn,
+  .iconButton,
+  .langBtn,
+  .userTrigger,
+  .devModePill {
+    transition: none;
+  }
 }
 
 /* ---------- Responsive Shell & Topbar ---------- */
@@ -646,7 +806,7 @@
     padding: 10px 16px;
     border-radius: 0 0 18px 18px;
     overflow: visible;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.2);
   }
 
   .brand {
@@ -690,6 +850,7 @@
 
   .navLinkActive {
     background: var(--bg);
+    color: var(--sidebar-text-active);
   }
 
   .sidebarFooter {

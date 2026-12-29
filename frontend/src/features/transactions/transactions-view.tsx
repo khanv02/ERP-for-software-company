@@ -5,26 +5,36 @@ import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import {
   ArrowUpDown,
+  Banknote,
   Check,
   Download,
   List,
   Pencil,
   Plus,
+  Printer,
+  RotateCcw,
   Search,
   Settings,
-  Upload,
 } from 'lucide-react';
 import { Pagination } from '@/components/ui/pagination';
+import { invoiceStatusTone } from '@/components/ui/status-badge';
 import dataStyles from '@/components/ui/data-page.module.css';
 import { useCompanySettings } from '@/lib/company-settings';
 import { downloadCsv } from '@/lib/csv';
 import { useCurrency } from '@/lib/currency-context';
-import { useErpStore } from '@/lib/erp-store';
+import {
+  mapApiInvoices,
+  mapApiJournalEntries,
+  useErpStore,
+  type StoreInvoice,
+} from '@/lib/erp-store';
 import { useLanguage } from '@/lib/i18n';
 import { paginate } from '@/lib/paginate';
 import { useRole } from '@/lib/role-context';
+import { useServerSearch } from '@/lib/use-query-search';
+import { fetchInvoices, fetchJournalEntries } from './api';
 import { corporateCard } from './mock-data';
-import { InvoiceModal, JournalEntryModal } from './transaction-modals';
+import { CreditNoteModal, InvoiceModal, JournalEntryModal } from './transaction-modals';
 import styles from './transactions.module.css';
 
 const PAGE_SIZE = 5;
@@ -36,7 +46,7 @@ type ModalKind = 'journal' | 'invoice' | null;
 export function TransactionsView() {
   const { locale, t } = useLanguage();
   const { formatMoney } = useCurrency();
-  const { isDevAuth } = useRole();
+  const { role, isDevAuth } = useRole();
   const { settings } = useCompanySettings();
   const {
     accounts,
@@ -48,14 +58,30 @@ export function TransactionsView() {
     createJournalEntry,
     createInvoice,
     approveInvoice,
+    payInvoice,
+    reverseInvoice,
   } = useErpStore();
   const paymentRef = useRef<HTMLElement>(null);
-  const [query, setQuery] = useState('');
-  const [expandedId, setExpandedId] = useState<number | null>(1);
+  const { query, setQuery, serverData: searchedData } = useServerSearch({
+    queryKey: 'transactions',
+    enabled: !isDevAuth,
+    fetcher: async (q) => {
+      const [journalsRes, invoicesRes] = await Promise.all([
+        fetchJournalEntries(undefined, 50, q),
+        fetchInvoices(undefined, 50, q),
+      ]);
+      return { journals: journalsRes.data, invoices: invoicesRes.data };
+    },
+  });
+  const [expandedId, setExpandedId] = useState<string | number | null>(isDevAuth ? 1 : null);
   const [journalPage, setJournalPage] = useState(1);
   const [invoicePage, setInvoicePage] = useState(1);
   const [modal, setModal] = useState<ModalKind>(null);
-  const [approvingId, setApprovingId] = useState<number | null>(null);
+  const [busyInvoiceId, setBusyInvoiceId] = useState<string | number | null>(null);
+  const [reversingInvoice, setReversingInvoice] = useState<StoreInvoice | null>(null);
+  const [invoiceError, setInvoiceError] = useState<string | null>(null);
+
+  const canManageInvoices = role === 'admin' || role === 'finance';
 
   const dateFormat = new Intl.DateTimeFormat(locale === 'vi' ? 'vi-VN' : 'en-GB', {
     day: '2-digit',
@@ -64,9 +90,17 @@ export function TransactionsView() {
     timeZone: 'UTC',
   });
 
+  const accountLabelMap = useMemo(
+    () => new Map(accounts.map((a) => [a.id, { code: a.code, name: a.nameEn }])),
+    [accounts],
+  );
+
   const filteredEntries = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return entries;
+    if (!isDevAuth && searchedData) {
+      return mapApiJournalEntries(searchedData.journals, accountLabelMap);
+    }
     return entries.filter((entry) => {
       const desc = locale === 'vi' ? entry.descriptionVi : entry.descriptionEn;
       return (
@@ -75,7 +109,21 @@ export function TransactionsView() {
         entry.status.toLowerCase().includes(q)
       );
     });
-  }, [entries, locale, query]);
+  }, [accountLabelMap, entries, isDevAuth, locale, query, searchedData]);
+
+  const filteredInvoices = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return invoices;
+    if (!isDevAuth && searchedData) {
+      return mapApiInvoices(searchedData.invoices);
+    }
+    return invoices.filter(
+      (inv) =>
+        inv.recipient.toLowerCase().includes(q) ||
+        (inv.direction ?? '').toLowerCase().includes(q) ||
+        inv.status.toLowerCase().includes(q),
+    );
+  }, [invoices, isDevAuth, query, searchedData]);
 
   const {
     items: paginatedEntries,
@@ -88,7 +136,7 @@ export function TransactionsView() {
     items: paginatedInvoices,
     page: currentInvoicePage,
     totalPages: invoiceTotalPages,
-  } = paginate(invoices, invoicePage, PAGE_SIZE);
+  } = paginate(filteredInvoices, invoicePage, PAGE_SIZE);
 
   const limitPercent = Math.min(
     100,
@@ -168,11 +216,10 @@ export function TransactionsView() {
             <button
               type="button"
               className={styles.cyanBtn}
-              disabled
-              title={t.common.comingSoon}
+              onClick={() => window.print()}
             >
-              <span>{t.common.export}</span>
-              <Upload size={15} aria-hidden />
+              <span>{locale === 'vi' ? 'In / PDF' : 'Print / PDF'}</span>
+              <Printer size={15} aria-hidden />
             </button>
             <label className={styles.search}>
               <span className="sr-only">{t.common.searchPlaceholder}</span>
@@ -182,6 +229,7 @@ export function TransactionsView() {
                 onChange={(e) => {
                   setQuery(e.target.value);
                   setJournalPage(1);
+                  setInvoicePage(1);
                 }}
                 placeholder={t.common.searchPlaceholder}
               />
@@ -263,7 +311,23 @@ export function TransactionsView() {
                         <td className={styles.tabular}>
                           {dateFormat.format(new Date(entry.date))}
                         </td>
-                        <td className={styles.refCode}>{entry.referenceNo}</td>
+                        <td className={styles.refCode}>
+                          {entry.referenceNo}
+                          {entry.sourceType && (
+                            <span
+                              className={`${dataStyles.badge} ${
+                                entry.sourceType === 'payment'
+                                  ? dataStyles.badgeGreen
+                                  : entry.sourceType === 'credit_note'
+                                    ? dataStyles.badgeRed
+                                    : dataStyles.badgeIndigo
+                              }`}
+                              style={{ marginLeft: 8, fontSize: 10.5, padding: '1px 7px' }}
+                            >
+                              {t.transactionsPage.sourceTypes[entry.sourceType]}
+                            </span>
+                          )}
+                        </td>
                         <td>{desc}</td>
                         <td className={`${styles.alignRight} ${styles.tabular}`}>
                           {formatMoney(entry.amount, false)}
@@ -312,8 +376,8 @@ export function TransactionsView() {
                                   </tr>
                                 </thead>
                                 <tbody>
-                                  {entry.lines.map((line) => (
-                                    <tr key={line.accountEn}>
+                                  {entry.lines.map((line, lineIdx) => (
+                                    <tr key={`${line.accountId ?? line.accountEn}-${lineIdx}`}>
                                       <td>
                                         {locale === 'vi' ? line.accountVi : line.accountEn}
                                       </td>
@@ -369,6 +433,11 @@ export function TransactionsView() {
               <span>{locale === 'vi' ? 'Tạo hóa đơn' : 'New Invoice'}</span>
             </button>
           </div>
+          {invoiceError && (
+            <p className={dataStyles.formError} role="alert" style={{ marginBottom: 10 }}>
+              {invoiceError}
+            </p>
+          )}
           <div className={styles.tableWrap}>
             <table className={styles.invoiceTable}>
               <thead>
@@ -377,52 +446,115 @@ export function TransactionsView() {
                   <th>{t.dashboard.type}</th>
                   <th>{t.dashboard.date}</th>
                   <th className={styles.alignRight}>{t.dashboard.total}</th>
+                  <th>{t.common.status}</th>
                   <th className={styles.alignRight}>{t.common.actions}</th>
                 </tr>
               </thead>
               <tbody>
-                {paginatedInvoices.map((inv) => (
-                  <tr key={inv.id}>
-                    <td className={styles.recipient}>{inv.recipient}</td>
-                    <td>
-                      {inv.direction
-                        ? inv.direction === 'ar'
-                          ? locale === 'vi'
-                            ? 'AR · Phải thu'
-                            : 'AR · Receivable'
-                          : locale === 'vi'
-                            ? 'AP · Phải trả'
-                            : 'AP · Payable'
-                        : t.dashboard.categories[inv.category]}
-                    </td>
-                    <td className={styles.tabular}>
-                      {dateFormat.format(new Date(inv.date))}
-                    </td>
-                    <td className={`${styles.alignRight} ${styles.amount} ${styles.tabular}`}>
-                      {formatMoney(inv.totalUsd, false)}
-                    </td>
-                    <td className={styles.alignRight}>
-                      {inv.status === 'submitted' ? (
-                        <button
-                          type="button"
-                          disabled={approvingId === inv.id}
-                          className={`${dataStyles.actionBtn} ${dataStyles.approveBtn}`}
-                          onClick={() => {
-                            setApprovingId(inv.id);
-                            void approveInvoice(inv.id).finally(() => setApprovingId(null));
-                          }}
+                {paginatedInvoices.map((inv) => {
+                  const isBusy = busyInvoiceId === inv.id;
+                  return (
+                    <tr key={inv.id}>
+                      <td className={styles.recipient}>{inv.recipient}</td>
+                      <td>
+                        {inv.direction
+                          ? inv.direction === 'ar'
+                            ? locale === 'vi'
+                              ? 'AR · Phải thu'
+                              : 'AR · Receivable'
+                            : locale === 'vi'
+                              ? 'AP · Phải trả'
+                              : 'AP · Payable'
+                          : t.dashboard.categories[inv.category]}
+                      </td>
+                      <td className={styles.tabular}>
+                        {dateFormat.format(new Date(inv.date))}
+                      </td>
+                      <td className={`${styles.alignRight} ${styles.amount} ${styles.tabular}`}>
+                        {formatMoney(inv.totalUsd, false)}
+                      </td>
+                      <td>
+                        <span
+                          className={`${dataStyles.badge} ${invoiceStatusTone[inv.status]}`}
+                          title={inv.reversalReason ?? undefined}
                         >
-                          <Check size={13} aria-hidden />{' '}
-                          {locale === 'vi' ? 'Duyệt' : 'Approve'}
-                        </button>
-                      ) : (
-                        <span className={`${dataStyles.badge} ${dataStyles.badgeGreen}`}>
-                          {locale === 'vi' ? 'Đã hạch toán' : 'Posted'}
+                          {t.transactionsPage.invoiceStatuses[inv.status]}
                         </span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                        {inv.status === 'paid' && inv.paidAt && (
+                          <div className={`${dataStyles.metaSubtext} ${styles.tabular}`}>
+                            {t.transactionsPage.paidOn}: {dateFormat.format(new Date(inv.paidAt))}
+                          </div>
+                        )}
+                        {inv.status === 'reversed' && inv.reversalReason && (
+                          <div className={dataStyles.reasonNote} title={inv.reversalReason}>
+                            {t.transactionsPage.reversedReason}: {inv.reversalReason}
+                          </div>
+                        )}
+                      </td>
+                      <td className={styles.alignRight}>
+                        {inv.status === 'submitted' && canManageInvoices ? (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            className={`${dataStyles.actionBtn} ${dataStyles.approveBtn}`}
+                            onClick={async () => {
+                              setInvoiceError(null);
+                              setBusyInvoiceId(inv.id);
+                              try {
+                                const res = await approveInvoice(inv.id);
+                                if (!res.ok && res.message) {
+                                  setInvoiceError(res.message);
+                                }
+                              } finally {
+                                setBusyInvoiceId(null);
+                              }
+                            }}
+                          >
+                            <Check size={13} aria-hidden />{' '}
+                            {locale === 'vi' ? 'Duyệt' : 'Approve'}
+                          </button>
+                        ) : inv.status === 'approved' && canManageInvoices ? (
+                          <div className={dataStyles.actionGroup}>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              className={`${dataStyles.actionBtn} ${dataStyles.approveBtn}`}
+                              onClick={async () => {
+                                setInvoiceError(null);
+                                setBusyInvoiceId(inv.id);
+                                try {
+                                  const res = await payInvoice(inv.id);
+                                  if (!res.ok && res.message) {
+                                    setInvoiceError(res.message);
+                                  }
+                                } finally {
+                                  setBusyInvoiceId(null);
+                                }
+                              }}
+                            >
+                              <Banknote size={13} aria-hidden />{' '}
+                              {t.transactionsPage.markPaid}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              className={`${dataStyles.actionBtn} ${dataStyles.rejectBtn}`}
+                              onClick={() => {
+                                setInvoiceError(null);
+                                setReversingInvoice(inv);
+                              }}
+                            >
+                              <RotateCcw size={13} aria-hidden />{' '}
+                              {t.transactionsPage.creditNote}
+                            </button>
+                          </div>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -532,11 +664,12 @@ export function TransactionsView() {
           accounts={accounts}
           onClose={() => setModal(null)}
           onCreated={async (input) => {
-            const nextId = await createJournalEntry(input);
-            if (nextId !== null) {
-              setExpandedId(nextId);
+            const res = await createJournalEntry(input);
+            if (res.ok) {
+              setExpandedId(res.data);
               setJournalPage(1);
             }
+            return res;
           }}
         />
       )}
@@ -546,9 +679,21 @@ export function TransactionsView() {
           accounts={accounts}
           onClose={() => setModal(null)}
           onCreated={async (input) => {
-            await createInvoice(input);
-            setInvoicePage(1);
+            const res = await createInvoice(input);
+            if (res.ok) {
+              setInvoicePage(1);
+            }
+            return res;
           }}
+        />
+      )}
+
+      {reversingInvoice && (
+        <CreditNoteModal
+          invoiceLabel={reversingInvoice.recipient}
+          amountFormatted={formatMoney(reversingInvoice.totalUsd, false)}
+          onClose={() => setReversingInvoice(null)}
+          onConfirm={(reason) => reverseInvoice(reversingInvoice.id, reason)}
         />
       )}
     </div>

@@ -1,0 +1,619 @@
+import 'reflect-metadata';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { NestFactory } from '@nestjs/core';
+import { Redis } from 'ioredis';
+import pg from 'pg';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const ROOT_DIR = resolve(__dirname, '../..');
+
+if (!process.env.DATABASE_URL) {
+  for (const candidate of [resolve(ROOT_DIR, '.env'), resolve(process.cwd(), '.env')]) {
+    if (existsSync(candidate)) {
+      process.loadEnvFile(candidate);
+      break;
+    }
+  }
+}
+
+process.env.THROTTLE_ENABLED = 'false';
+
+const { AppModule } = await import('../dist/app.module.js');
+const { configureApp } = await import('../dist/app.setup.js');
+
+const { Client } = pg;
+
+let app;
+let baseUrl;
+let revokedTestUserId = null;
+
+async function api(path, options = {}) {
+  const res = await fetch(`${baseUrl}${path}`, options);
+  const text = await res.text();
+  let json = null;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = text;
+  }
+  return { status: res.status, headers: res.headers, json, text };
+}
+
+async function loginAs(email, password = 'Password123!') {
+  const res = await api('/api/v1/auth/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  });
+  assert.equal(res.status, 200, `Login failed for ${email}: ${res.text}`);
+  const setCookie = res.headers.get('set-cookie') || '';
+  assert.ok(setCookie.includes('erp_session='), 'Expected erp_session cookie');
+  assert.ok(setCookie.includes('HttpOnly'), 'Expected HttpOnly flag on erp_session cookie');
+  return {
+    cookie: setCookie.split(';')[0],
+    user: res.json.data.user,
+    requiresPasswordChange: res.json.data.requiresPasswordChange,
+  };
+}
+
+function authHeaders(cookie) {
+  return { cookie, 'content-type': 'application/json' };
+}
+
+describe('ERP Backend Phase 2 Integration Suite (PostgreSQL 16 + Redis 7)', () => {
+  before(async () => {
+    app = await NestFactory.create(AppModule, { logger: ['error', 'warn'] });
+    configureApp(app);
+    await app.listen(0, '127.0.0.1');
+    const addr = app.getHttpServer().address();
+    baseUrl = `http://127.0.0.1:${addr.port}`;
+  });
+
+  after(async () => {
+    if (app) {
+      await app.close();
+    }
+
+    // Clean any test revocation key from Redis
+    if (process.env.REDIS_URL && revokedTestUserId) {
+      const redis = new Redis(process.env.REDIS_URL, { lazyConnect: true, connectTimeout: 2000 });
+      try {
+        await redis.connect();
+        await redis.del(`revoked:user:${revokedTestUserId}`);
+        await redis.quit();
+      } catch {
+        redis.disconnect();
+      }
+    }
+
+    // Reset PostgreSQL back to pristine migrated & seeded state
+    if (process.env.DATABASE_ADMIN_URL) {
+      const client = new Client({ connectionString: process.env.DATABASE_ADMIN_URL });
+      await client.connect();
+      try {
+        await client.query('DROP SCHEMA IF EXISTS public, private CASCADE; CREATE SCHEMA public;');
+      } finally {
+        await client.end();
+      }
+      execFileSync(process.execPath, [resolve(ROOT_DIR, 'db/migrate.mjs'), '--seed'], {
+        cwd: ROOT_DIR,
+        env: process.env,
+        stdio: 'pipe',
+      });
+    }
+  });
+
+  it('exposes /health (postgres + redis up) and OpenAPI Swagger at /api/docs', async () => {
+    const health = await api('/health');
+    assert.equal(health.status, 200);
+    assert.equal(health.json.status, 'ok');
+    assert.equal(health.json.checks.postgres, 'up');
+    assert.equal(health.json.checks.redis, 'up');
+
+    const docsHtml = await api('/api/docs');
+    assert.equal(docsHtml.status, 200);
+    assert.ok(docsHtml.text.toLowerCase().includes('swagger'));
+
+    const docsJson = await api('/api/docs-json');
+    assert.equal(docsJson.status, 200);
+    assert.equal(docsJson.json.info.title, 'ERP for Software Companies API');
+  });
+
+  it('authenticates all 5 roles, enforces RBAC & RLS isolation, and clears cookie on logout', async () => {
+    const roles = [
+      ['admin@acme.dev', 'admin'],
+      ['hr@acme.dev', 'hr'],
+      ['finance@acme.dev', 'finance'],
+      ['pm@acme.dev', 'pm'],
+      ['employee@acme.dev', 'employee'],
+    ];
+
+    const sessions = {};
+    for (const [email, expectedRole] of roles) {
+      const s = await loginAs(email);
+      assert.equal(s.user.role, expectedRole);
+      assert.equal(s.requiresPasswordChange, false);
+
+      const me = await api('/api/v1/me', { headers: authHeaders(s.cookie) });
+      assert.equal(me.status, 200);
+      assert.equal(me.json.data.role, expectedRole);
+      sessions[expectedRole] = s;
+    }
+
+    // Employee RBAC denials
+    for (const restricted of ['/api/v1/users', '/api/v1/invoices', '/api/v1/accounts', '/api/v1/audit-logs']) {
+      const res = await api(restricted, { headers: authHeaders(sessions.employee.cookie) });
+      assert.equal(res.status, 403, `Expected 403 for employee on ${restricted}`);
+    }
+
+    // PM RLS isolation
+    const pmProjects = await api('/api/v1/projects', { headers: authHeaders(sessions.pm.cookie) });
+    assert.equal(pmProjects.status, 200);
+    const codes = pmProjects.json.data.map((p) => p.code).sort();
+    assert.deepEqual(codes, ['PRJ-CORE', 'PRJ-FIN']);
+
+    const pmHours = await api('/api/v1/reports?kind=project_hours', {
+      headers: authHeaders(sessions.pm.cookie),
+    });
+    assert.equal(pmHours.status, 200);
+    for (const row of pmHours.json.data) {
+      assert.equal(row.label.includes('Unknown'), false);
+      assert.equal(row.label.includes('PRJ-AI'), false);
+    }
+
+    // Logout clears cookie and immediately revokes JWT in Redis
+    const logout = await api('/api/v1/auth/logout', {
+      method: 'POST',
+      headers: authHeaders(sessions.employee.cookie),
+    });
+    assert.equal(logout.status, 200);
+    assert.equal(logout.json.data.ok, true);
+    const clearCookie = logout.headers.get('set-cookie') || '';
+    assert.ok(clearCookie.includes('erp_session=;'));
+
+    const afterLogout = await api('/api/v1/me', { headers: authHeaders(sessions.employee.cookie) });
+    assert.equal(afterLogout.status, 401);
+    assert.equal(afterLogout.json.error.code, 'SESSION_REVOKED');
+
+    // Global & server-side search respects RLS + unaccent/trgm indexes
+    const pmSearch = await api('/api/v1/search?q=PRJ-CORE', {
+      headers: authHeaders(sessions.pm.cookie),
+    });
+    assert.equal(pmSearch.status, 200, pmSearch.text);
+    assert.ok(pmSearch.json.data.some((h) => h.entityType === 'project' && h.title.includes('PRJ-CORE')));
+
+    const finInvSearch = await api('/api/v1/invoices?q=INV-2026', {
+      headers: authHeaders(sessions.finance.cookie),
+    });
+    assert.equal(finInvSearch.status, 200, finInvSearch.text);
+    assert.ok(finInvSearch.json.data.length >= 1);
+  });
+
+  it('instantly revokes active JWT sessions via Redis when Admin deactivates a user', async () => {
+    const admin = await loginAs('admin@acme.dev');
+
+    const created = await api('/api/v1/users', {
+      method: 'POST',
+      headers: authHeaders(admin.cookie),
+      body: JSON.stringify({
+        email: 'revoke.test@acme.dev',
+        fullName: 'Revoke Test User',
+        role: 'employee',
+        departmentId: null,
+        position: 'QA Engineer',
+        contractType: 'full_time',
+        hourlyRateUsd: 65,
+        annualLeaveBalance: 12,
+        password: 'TempPassword123!',
+      }),
+    });
+    assert.equal(created.status, 201, created.text);
+    revokedTestUserId = created.json.data.id;
+
+    const testUser = await loginAs('revoke.test@acme.dev', 'TempPassword123!');
+    const beforeDeactivate = await api('/api/v1/me', { headers: authHeaders(testUser.cookie) });
+    assert.equal(beforeDeactivate.status, 200);
+
+    // Admin deactivates the user -> Redis revocation key set immediately
+    const deactivated = await api(`/api/v1/users/${revokedTestUserId}`, {
+      method: 'PATCH',
+      headers: authHeaders(admin.cookie),
+      body: JSON.stringify({ status: 'inactive' }),
+    });
+    assert.equal(deactivated.status, 200);
+    assert.equal(deactivated.json.data.status, 'inactive');
+
+    // Existing valid JWT must be rejected immediately with 401 SESSION_REVOKED
+    const afterDeactivate = await api('/api/v1/me', { headers: authHeaders(testUser.cookie) });
+    assert.equal(afterDeactivate.status, 401);
+    assert.equal(afterDeactivate.json.error.code, 'SESSION_REVOKED');
+
+    // Reactivate & change role, then re-login immediately (same second!) -> iatMs >= revokedBefore -> 200
+    const reactivated = await api(`/api/v1/users/${revokedTestUserId}`, {
+      method: 'PATCH',
+      headers: authHeaders(admin.cookie),
+      body: JSON.stringify({ status: 'active', role: 'hr' }),
+    });
+    assert.equal(reactivated.status, 200);
+
+    const relogin = await loginAs('revoke.test@acme.dev', 'TempPassword123!');
+    const reloginMe = await api('/api/v1/me', { headers: authHeaders(relogin.cookie) });
+    assert.equal(reloginMe.status, 200, `Expected same-second re-login to succeed: ${reloginMe.text}`);
+    assert.equal(reloginMe.json.data.role, 'hr');
+
+    // Change password -> previous cookie revoked immediately (same second!) while new cookie works immediately
+    const changed = await api('/api/v1/auth/change-password', {
+      method: 'POST',
+      headers: authHeaders(relogin.cookie),
+      body: JSON.stringify({ currentPassword: 'TempPassword123!', newPassword: 'NewPassword456!' }),
+    });
+    assert.equal(changed.status, 200, changed.text);
+    const newCookie = (changed.headers.get('set-cookie') || '').split(';')[0];
+
+    const oldCookieCheck = await api('/api/v1/me', { headers: authHeaders(relogin.cookie) });
+    assert.equal(oldCookieCheck.status, 401);
+    assert.equal(oldCookieCheck.json.error.code, 'SESSION_REVOKED');
+
+    const newCookieCheck = await api('/api/v1/me', { headers: authHeaders(newCookie) });
+    assert.equal(newCookieCheck.status, 200, newCookieCheck.text);
+
+    // Removed activation bypass route returns 404
+    const activateBypass = await api('/api/v1/me/activate', {
+      method: 'POST',
+      headers: authHeaders(newCookie),
+    });
+    assert.equal(activateBypass.status, 404);
+  });
+
+  it('handles invoice approve (idempotent) -> pay (idempotent) -> credit note reversal & preserves Trial Balance', async () => {
+    const admin = await loginAs('admin@acme.dev');
+    const finance = await loginAs('finance@acme.dev');
+
+    const invList = await api('/api/v1/invoices?limit=50', { headers: authHeaders(finance.cookie) });
+    assert.equal(invList.status, 200);
+    const inv002 = invList.json.data.find((i) => i.invoiceNo === 'INV-2026-002');
+    assert.ok(inv002, 'Expected seeded INV-2026-002');
+    assert.equal(inv002.status, 'submitted');
+
+    // Approve INV-2026-002 (created by Admin -> Finance can approve)
+    const approved1 = await api(`/api/v1/invoices/${inv002.id}/approve`, {
+      method: 'POST',
+      headers: authHeaders(finance.cookie),
+    });
+    assert.equal(approved1.status, 200, approved1.text);
+    assert.equal(approved1.json.data.status, 'approved');
+    assert.ok(approved1.json.data.journalEntryId);
+
+    // Idempotent re-approve
+    const approved2 = await api(`/api/v1/invoices/${inv002.id}/approve`, {
+      method: 'POST',
+      headers: authHeaders(finance.cookie),
+    });
+    assert.equal(approved2.status, 200);
+    assert.equal(approved2.json.data.journalEntryId, approved1.json.data.journalEntryId);
+
+    // Pay INV-2026-002 (Dr Cash / Cr AR)
+    const paid1 = await api(`/api/v1/invoices/${inv002.id}/pay`, {
+      method: 'POST',
+      headers: authHeaders(finance.cookie),
+    });
+    assert.equal(paid1.status, 200, paid1.text);
+    assert.equal(paid1.json.data.status, 'paid');
+    assert.ok(paid1.json.data.paidAt);
+    assert.ok(paid1.json.data.paymentJournalEntryId);
+
+    // Idempotent re-pay
+    const paid2 = await api(`/api/v1/invoices/${inv002.id}/pay`, {
+      method: 'POST',
+      headers: authHeaders(finance.cookie),
+    });
+    assert.equal(paid2.status, 200);
+    assert.equal(paid2.json.data.paymentJournalEntryId, paid1.json.data.paymentJournalEntryId);
+
+    // Create a second AR invoice as Admin, approve as Finance, then issue a credit note reversal
+    const accts = await api('/api/v1/accounts?limit=50', { headers: authHeaders(admin.cookie) });
+    const revAcct = accts.json.data.find((a) => a.type === 'revenue' && a.isActive);
+    assert.ok(revAcct);
+
+    const revInv = await api('/api/v1/invoices', {
+      method: 'POST',
+      headers: authHeaders(admin.cookie),
+      body: JSON.stringify({
+        invoiceNo: 'INV-INT-REV-001',
+        direction: 'ar',
+        projectId: null,
+        offsetAccountId: revAcct.id,
+        counterparty: 'Reversal Client LLC',
+        issueDate: '2026-12-10',
+        dueDate: '2026-12-30',
+        totalUsd: 5000,
+      }),
+    });
+    assert.equal(revInv.status, 201, revInv.text);
+
+    const revApproved = await api(`/api/v1/invoices/${revInv.json.data.id}/approve`, {
+      method: 'POST',
+      headers: authHeaders(finance.cookie),
+    });
+    assert.equal(revApproved.status, 200, revApproved.text);
+
+    const reversed1 = await api(`/api/v1/invoices/${revInv.json.data.id}/credit-note`, {
+      method: 'POST',
+      headers: authHeaders(finance.cookie),
+      body: JSON.stringify({ reason: 'Duplicate billing error' }),
+    });
+    assert.equal(reversed1.status, 200, reversed1.text);
+    assert.equal(reversed1.json.data.status, 'reversed');
+    assert.ok(reversed1.json.data.reversalJournalEntryId);
+    assert.equal(reversed1.json.data.reversalReason, 'Duplicate billing error');
+
+    // Idempotent re-reverse
+    const reversed2 = await api(`/api/v1/invoices/${revInv.json.data.id}/credit-note`, {
+      method: 'POST',
+      headers: authHeaders(finance.cookie),
+      body: JSON.stringify({ reason: 'Duplicate billing error' }),
+    });
+    assert.equal(reversed2.status, 200);
+    assert.equal(
+      reversed2.json.data.reversalJournalEntryId,
+      reversed1.json.data.reversalJournalEntryId,
+    );
+
+    // Verify Postgres Trial Balance & Accounting Equation directly
+    const client = new Client({ connectionString: process.env.DATABASE_ADMIN_URL });
+    await client.connect();
+    try {
+      const tb = await client.query(
+        'SELECT sum(debit_usd) AS debit, sum(credit_usd) AS credit FROM public.journal_lines',
+      );
+      assert.equal(Number(tb.rows[0].debit), Number(tb.rows[0].credit));
+
+      const eq = await client.query(`
+        SELECT
+          sum(CASE WHEN type = 'asset' THEN balance_usd ELSE 0 END) AS assets,
+          sum(CASE WHEN type = 'liability' THEN balance_usd ELSE 0 END) AS liabilities,
+          sum(CASE WHEN type = 'equity' THEN balance_usd ELSE 0 END) AS equity,
+          sum(CASE WHEN type = 'revenue' THEN balance_usd ELSE 0 END) AS revenue,
+          sum(CASE WHEN type = 'expense' THEN balance_usd ELSE 0 END) AS expense
+        FROM public.accounts
+      `);
+      const r = eq.rows[0];
+      const lhs = Number(r.assets);
+      const rhs = Number(r.liabilities) + Number(r.equity) + Number(r.revenue) - Number(r.expense);
+      assert.equal(Number(lhs.toFixed(2)), Number(rhs.toFixed(2)));
+    } finally {
+      await client.end();
+    }
+  });
+
+  it('supports draft deletion and rejected item revision + resubmission for timesheets and leave requests', async () => {
+    const emp = await loginAs('employee@acme.dev');
+    const pm = await loginAs('pm@acme.dev');
+    const hr = await loginAs('hr@acme.dev');
+
+    // Pick an active project owned by pm@acme.dev (PRJ-CORE)
+    const projects = await api('/api/v1/projects', { headers: authHeaders(pm.cookie) });
+    const coreProject = projects.json.data.find((p) => p.code === 'PRJ-CORE');
+    assert.ok(coreProject);
+
+    // 1) Timesheet draft delete (future open week: 2027-01-11 Monday)
+    const tsDraft = await api('/api/v1/timesheets', {
+      method: 'POST',
+      headers: authHeaders(emp.cookie),
+      body: JSON.stringify({
+        projectId: coreProject.id,
+        weekStart: '2027-01-11',
+        hours: 8,
+        note: 'Temporary draft to delete',
+      }),
+    });
+    assert.equal(tsDraft.status, 201, tsDraft.text);
+
+    const tsDeleted = await api(`/api/v1/timesheets/${tsDraft.json.data.id}`, {
+      method: 'DELETE',
+      headers: authHeaders(emp.cookie),
+    });
+    assert.equal(tsDeleted.status, 200, tsDeleted.text);
+    assert.deepEqual(tsDeleted.json.data, { id: tsDraft.json.data.id, deleted: true });
+
+    // 2) Timesheet reject -> edit -> resubmit (future open week: 2027-01-18 Monday)
+    const tsForReject = await api('/api/v1/timesheets', {
+      method: 'POST',
+      headers: authHeaders(emp.cookie),
+      body: JSON.stringify({
+        projectId: coreProject.id,
+        weekStart: '2027-01-18',
+        hours: 16,
+        note: 'Initial entry',
+      }),
+    });
+    assert.equal(tsForReject.status, 201, tsForReject.text);
+
+    const tsSubmitted = await api(`/api/v1/timesheets/${tsForReject.json.data.id}/submit`, {
+      method: 'POST',
+      headers: authHeaders(emp.cookie),
+    });
+    assert.equal(tsSubmitted.status, 200);
+
+    const tsRejected = await api(`/api/v1/timesheets/${tsForReject.json.data.id}/reject`, {
+      method: 'POST',
+      headers: authHeaders(pm.cookie),
+      body: JSON.stringify({ reason: 'Please add task details' }),
+    });
+    assert.equal(tsRejected.status, 200, tsRejected.text);
+    assert.equal(tsRejected.json.data.status, 'rejected');
+    assert.equal(tsRejected.json.data.rejectionReason, 'Please add task details');
+
+    const tsEdited = await api(`/api/v1/timesheets/${tsForReject.json.data.id}`, {
+      method: 'PATCH',
+      headers: authHeaders(emp.cookie),
+      body: JSON.stringify({ hours: 20, note: 'Added sprint task breakdown' }),
+    });
+    assert.equal(tsEdited.status, 200, tsEdited.text);
+    assert.equal(tsEdited.json.data.status, 'draft');
+    assert.equal(tsEdited.json.data.hours, 20);
+    assert.equal(tsEdited.json.data.rejectionReason, null);
+
+    const tsResubmitted = await api(`/api/v1/timesheets/${tsForReject.json.data.id}/submit`, {
+      method: 'POST',
+      headers: authHeaders(emp.cookie),
+    });
+    assert.equal(tsResubmitted.status, 200, tsResubmitted.text);
+    assert.equal(tsResubmitted.json.data.status, 'submitted');
+    assert.equal(tsResubmitted.json.data.rejectionReason, null);
+
+    // 3) Leave request draft delete (2027-01-12 Tuesday)
+    const leaveDraft = await api('/api/v1/leave-requests', {
+      method: 'POST',
+      headers: authHeaders(emp.cookie),
+      body: JSON.stringify({
+        leaveType: 'annual',
+        startDate: '2027-01-12',
+        endDate: '2027-01-12',
+        days: 1,
+        reason: 'Draft leave to delete',
+      }),
+    });
+    assert.equal(leaveDraft.status, 201, leaveDraft.text);
+
+    const leaveDeleted = await api(`/api/v1/leave-requests/${leaveDraft.json.data.id}`, {
+      method: 'DELETE',
+      headers: authHeaders(emp.cookie),
+    });
+    assert.equal(leaveDeleted.status, 200, leaveDeleted.text);
+    assert.deepEqual(leaveDeleted.json.data, { id: leaveDraft.json.data.id, deleted: true });
+
+    // 4) Leave request reject -> edit -> resubmit (2027-01-14 Thursday)
+    const leaveForReject = await api('/api/v1/leave-requests', {
+      method: 'POST',
+      headers: authHeaders(emp.cookie),
+      body: JSON.stringify({
+        leaveType: 'annual',
+        startDate: '2027-01-14',
+        endDate: '2027-01-14',
+        days: 1,
+        reason: 'Personal errand',
+      }),
+    });
+    assert.equal(leaveForReject.status, 201, leaveForReject.text);
+
+    const leaveSubmitted = await api(`/api/v1/leave-requests/${leaveForReject.json.data.id}/submit`, {
+      method: 'POST',
+      headers: authHeaders(emp.cookie),
+    });
+    assert.equal(leaveSubmitted.status, 200);
+
+    const leaveRejected = await api(`/api/v1/leave-requests/${leaveForReject.json.data.id}/reject`, {
+      method: 'POST',
+      headers: authHeaders(hr.cookie),
+      body: JSON.stringify({ reason: 'Half day only please' }),
+    });
+    assert.equal(leaveRejected.status, 200, leaveRejected.text);
+    assert.equal(leaveRejected.json.data.status, 'rejected');
+
+    const leaveEdited = await api(`/api/v1/leave-requests/${leaveForReject.json.data.id}`, {
+      method: 'PATCH',
+      headers: authHeaders(emp.cookie),
+      body: JSON.stringify({ days: 0.5, reason: 'Half day errand' }),
+    });
+    assert.equal(leaveEdited.status, 200, leaveEdited.text);
+    assert.equal(leaveEdited.json.data.status, 'draft');
+    assert.equal(leaveEdited.json.data.days, 0.5);
+    assert.equal(leaveEdited.json.data.rejectionReason, null);
+
+    const leaveResubmitted = await api(
+      `/api/v1/leave-requests/${leaveForReject.json.data.id}/submit`,
+      {
+        method: 'POST',
+        headers: authHeaders(emp.cookie),
+      },
+    );
+    assert.equal(leaveResubmitted.status, 200, leaveResubmitted.text);
+    assert.equal(leaveResubmitted.json.data.status, 'submitted');
+    assert.equal(leaveResubmitted.json.data.rejectionReason, null);
+
+    // 5) Admin is blocked from deleting an approved leave request (protects annual leave balance)
+    const admin = await loginAs('admin@acme.dev');
+    const leaveApproved = await api(
+      `/api/v1/leave-requests/${leaveForReject.json.data.id}/approve`,
+      {
+        method: 'POST',
+        headers: authHeaders(hr.cookie),
+      },
+    );
+    assert.equal(leaveApproved.status, 200, leaveApproved.text);
+
+    const adminDeleteApproved = await api(
+      `/api/v1/leave-requests/${leaveForReject.json.data.id}`,
+      {
+        method: 'DELETE',
+        headers: authHeaders(admin.cookie),
+      },
+    );
+    assert.equal(adminDeleteApproved.status, 409);
+    assert.equal(adminDeleteApproved.json.error.code, 'INVALID_STATUS');
+  });
+
+  it('records immutable audit_logs readable only by Admin and enforced by PostgreSQL trigger', async () => {
+    const admin = await loginAs('admin@acme.dev');
+    const emp = await loginAs('employee@acme.dev');
+
+    const empDenied = await api('/api/v1/audit-logs', { headers: authHeaders(emp.cookie) });
+    assert.equal(empDenied.status, 403);
+
+    const allLogs = await api('/api/v1/audit-logs?limit=50', {
+      headers: authHeaders(admin.cookie),
+    });
+    assert.equal(allLogs.status, 200, allLogs.text);
+    assert.ok(allLogs.json.data.length >= 10);
+
+    const actions = new Set(allLogs.json.data.map((l) => l.action));
+    for (const expectedAction of [
+      'auth.login',
+      'user.create',
+      'user.update',
+      'invoice.approve',
+      'invoice.pay',
+      'invoice.credit_note',
+      'timesheet.delete',
+      'timesheet.reject',
+      'leave.delete',
+      'leave.reject',
+    ]) {
+      assert.ok(actions.has(expectedAction), `Expected audit log action ${expectedAction}`);
+    }
+
+    // Filter query + verify idempotent repeat pay did not create duplicate audit log
+    const filtered = await api('/api/v1/audit-logs?entityType=invoice&action=invoice.pay', {
+      headers: authHeaders(admin.cookie),
+    });
+    assert.equal(filtered.status, 200);
+    assert.equal(filtered.json.data.length, 1);
+    for (const row of filtered.json.data) {
+      assert.equal(row.entityType, 'invoice');
+      assert.equal(row.action, 'invoice.pay');
+    }
+
+    // PostgreSQL immutability trigger rejects UPDATE and DELETE on public.audit_logs
+    const sampleId = allLogs.json.data[0].id;
+    const client = new Client({ connectionString: process.env.DATABASE_ADMIN_URL });
+    await client.connect();
+    try {
+      await assert.rejects(
+        () => client.query("UPDATE public.audit_logs SET action = 'tampered' WHERE id = $1", [sampleId]),
+        (err) => err.code === 'P0001' && err.hint === 'AUDIT_LOG_IMMUTABLE',
+      );
+      await assert.rejects(
+        () => client.query('DELETE FROM public.audit_logs WHERE id = $1', [sampleId]),
+        (err) => err.code === 'P0001' && err.hint === 'AUDIT_LOG_IMMUTABLE',
+      );
+    } finally {
+      await client.end();
+    }
+  });
+});

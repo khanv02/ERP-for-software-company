@@ -4,13 +4,15 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
-import { Bell, Check, ChevronDown, Mail, Search } from 'lucide-react';
+import { Bell, Check, ChevronDown, Mail, Moon, Sun } from 'lucide-react';
 import { CURRENCY_CODES, ROLES, type UserRole } from '@erp/shared';
 import { useCompanySettings } from '@/lib/company-settings';
 import { useCurrency } from '@/lib/currency-context';
 import { useErpStore } from '@/lib/erp-store';
 import { useLanguage, type Locale } from '@/lib/i18n';
 import { ROLE_PROFILES, useRole } from '@/lib/role-context';
+import { useTheme } from '@/lib/theme-context';
+import { GlobalSearch } from './global-search';
 import styles from './app-shell.module.css';
 
 gsap.registerPlugin(useGSAP);
@@ -32,11 +34,13 @@ export function Topbar() {
   const { settings } = useCompanySettings();
   const { role, setRole, profile, isDevAuth } = useRole();
   const { leaveRequests, timesheets, invoices, payrollPeriods } = useErpStore();
+  const { theme, toggleTheme } = useTheme();
 
   const [openPopover, setOpenPopover] = useState<OpenPopover>(null);
   const [readIds, setReadIds] = useState<Set<string>>(() => new Set());
   const actionsRef = useRef<HTMLDivElement>(null);
   const prevLocaleRef = useRef(locale);
+  const prevThemeRef = useRef(theme);
 
   useGSAP(
     () => {
@@ -45,27 +49,27 @@ export function Topbar() {
       mm.add('(prefers-reduced-motion: no-preference)', () => {
         gsap.fromTo(
           '[data-popover-panel]',
-          { opacity: 0, y: -8, scale: 0.96 },
+          { opacity: 0, y: -8, scale: 0.96, willChange: 'transform, opacity' },
           {
             opacity: 1,
             y: 0,
             scale: 1,
-            duration: 0.22,
+            duration: 0.2,
             ease: 'power2.out',
-            clearProps: 'transform,opacity',
+            clearProps: 'transform,opacity,willChange',
           },
         );
         gsap.fromTo(
           '[data-popover-item]',
-          { opacity: 0, y: 6 },
+          { opacity: 0, y: 6, willChange: 'transform, opacity' },
           {
             opacity: 1,
             y: 0,
-            duration: 0.2,
-            stagger: 0.04,
-            delay: 0.04,
+            duration: 0.18,
+            stagger: 0.03,
+            delay: 0.03,
             ease: 'power2.out',
-            clearProps: 'transform,opacity',
+            clearProps: 'transform,opacity,willChange',
           },
         );
       });
@@ -81,18 +85,41 @@ export function Topbar() {
       mm.add('(prefers-reduced-motion: no-preference)', () => {
         gsap.fromTo(
           '[data-lang-active="true"]',
-          { scale: 0.88, opacity: 0.7 },
+          { scale: 0.88, opacity: 0.7, willChange: 'transform, opacity' },
           {
             scale: 1,
             opacity: 1,
-            duration: 0.22,
+            duration: 0.2,
             ease: 'back.out(2)',
-            clearProps: 'transform,opacity',
+            clearProps: 'transform,opacity,willChange',
           },
         );
       });
     },
     { scope: actionsRef, dependencies: [locale] },
+  );
+
+  useGSAP(
+    () => {
+      if (prevThemeRef.current === theme) return;
+      prevThemeRef.current = theme;
+      const mm = gsap.matchMedia();
+      mm.add('(prefers-reduced-motion: no-preference)', () => {
+        gsap.fromTo(
+          '[data-theme-icon]',
+          { rotate: -70, scale: 0.65, opacity: 0.4, willChange: 'transform, opacity' },
+          {
+            rotate: 0,
+            scale: 1,
+            opacity: 1,
+            duration: 0.28,
+            ease: 'back.out(1.8)',
+            clearProps: 'transform,opacity,willChange',
+          },
+        );
+      });
+    },
+    { scope: actionsRef, dependencies: [theme] },
   );
 
   useEffect(() => {
@@ -225,20 +252,20 @@ export function Topbar() {
   };
 
   const roleMenuOpen = openPopover === 'role';
+  const isClassicLight = theme === 'classic-light';
+  const themeToggleLabel = isClassicLight
+    ? locale === 'vi'
+      ? 'Chuyển sang giao diện Tối Indigo'
+      : 'Switch to Dark Indigo theme'
+    : locale === 'vi'
+      ? 'Chuyển sang giao diện Sáng Cổ điển'
+      : 'Switch to Classic Light theme';
 
   return (
     <header className={styles.topbar}>
       <h1 className={styles.company}>{settings.companyName || t.topbar.company}</h1>
 
-      <label className={styles.search} title={t.common.comingSoon}>
-        <span className="sr-only">{t.topbar.searchLabel}</span>
-        <input
-          type="search"
-          placeholder={`${t.topbar.searchPlaceholder} (${t.common.comingSoon})`}
-          disabled
-        />
-        <Search size={16} aria-hidden />
-      </label>
+      <GlobalSearch />
 
       <div ref={actionsRef} className={styles.actions}>
         {isDevAuth && (
@@ -284,6 +311,19 @@ export function Topbar() {
             </button>
           ))}
         </div>
+
+        <button
+          type="button"
+          className={styles.themeToggleBtn}
+          onClick={toggleTheme}
+          aria-label={themeToggleLabel}
+          title={themeToggleLabel}
+          aria-pressed={!isClassicLight}
+        >
+          <span className={styles.themeIconWrap} data-theme-icon>
+            {isClassicLight ? <Moon size={17} aria-hidden /> : <Sun size={17} aria-hidden />}
+          </span>
+        </button>
 
         <div className={styles.popoverWrap}>
           <button
@@ -341,6 +381,19 @@ export function Topbar() {
             </div>
           )}
         </div>
+
+        <button
+          type="button"
+          className={styles.themeToggleBtn}
+          onClick={toggleTheme}
+          aria-label={themeToggleLabel}
+          title={themeToggleLabel}
+          aria-pressed={!isClassicLight}
+        >
+          <span className={styles.themeIconWrap} data-theme-icon>
+            {isClassicLight ? <Moon size={17} aria-hidden /> : <Sun size={17} aria-hidden />}
+          </span>
+        </button>
 
         <div className={styles.popoverWrap}>
           <button

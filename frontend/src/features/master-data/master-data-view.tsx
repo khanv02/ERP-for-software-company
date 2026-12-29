@@ -12,29 +12,43 @@ import { Modal } from '@/components/ui/modal';
 import { Pagination } from '@/components/ui/pagination';
 import styles from '@/components/ui/data-page.module.css';
 import { useCurrency } from '@/lib/currency-context';
-import { useErpStore } from '@/lib/erp-store';
+import { mapApiAccounts, mapApiDepartments, useErpStore } from '@/lib/erp-store';
 import { useLanguage } from '@/lib/i18n';
 import { paginate } from '@/lib/paginate';
 import { ACCOUNT_TYPE_LABELS } from './mock-data';
 import { useRole } from '@/lib/role-context';
+import { useServerSearch } from '@/lib/use-query-search';
+import { fetchAccounts, fetchDepartments } from './api';
 
 const PAGE_SIZE = 5;
 
 export function MasterDataView() {
   const { locale, t } = useLanguage();
   const { formatMoney } = useCurrency();
-  const { role } = useRole();
+  const { role, isDevAuth } = useRole();
   const { accounts, departments, hasMore, loadingMore, loadMore, createAccount, createDepartment } =
     useErpStore();
   const [tab, setTab] = useState<'accounts' | 'departments'>('accounts');
-  const [query, setQuery] = useState('');
+  const { query, setQuery, serverData: searchedRows } = useServerSearch({
+    queryKey: `master-data-${tab}`,
+    enabled: !isDevAuth,
+    onTabParam: (nextTab) => {
+      if (nextTab === 'accounts' || nextTab === 'departments') {
+        setTab(nextTab);
+        setPage(1);
+      }
+    },
+    fetcher: async (q) =>
+      tab === 'accounts'
+        ? mapApiAccounts((await fetchAccounts(undefined, 50, q)).data)
+        : mapApiDepartments((await fetchDepartments(undefined, 50, q)).data),
+  });
   const [page, setPage] = useState(1);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [accountType, setAccountType] = useState<Account['type']>('expense');
-  const [openingBalance, setOpeningBalance] = useState('0');
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -46,11 +60,12 @@ export function MasterDataView() {
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return rows;
+    if (!isDevAuth && searchedRows) return searchedRows;
     return rows.filter((r) => {
       const displayName = locale === 'vi' ? r.nameVi : r.nameEn;
       return r.code.toLowerCase().includes(q) || displayName.toLowerCase().includes(q);
     });
-  }, [locale, query, rows]);
+  }, [isDevAuth, locale, query, rows, searchedRows]);
 
   const { items: paginated, page: currentPage, totalPages } = paginate(
     filtered,
@@ -62,7 +77,6 @@ export function MasterDataView() {
     setCode('');
     setName('');
     setAccountType('expense');
-    setOpeningBalance('0');
     setFormError(null);
     setModalOpen(true);
   };
@@ -78,7 +92,7 @@ export function MasterDataView() {
         type: accountType,
         systemCode: null,
         isActive: true,
-        openingBalanceUsd: Number(openingBalance),
+        openingBalanceUsd: 0,
       });
       if (!parsed.success) {
         setFormError(parsed.error.issues[0]?.message ?? 'Invalid account');
@@ -313,7 +327,7 @@ export function MasterDataView() {
 
             {tab === 'accounts' && (
               <>
-                <label className={styles.formField}>
+                <label className={`${styles.formField} ${styles.formFieldFull}`}>
                   <span className={styles.formLabel}>{t.masterDataPage.category}</span>
                   <select
                     className={styles.formInput}
@@ -330,20 +344,11 @@ export function MasterDataView() {
                   </select>
                 </label>
 
-                <label className={styles.formField}>
-                  <span className={styles.formLabel}>
-                    {locale === 'vi' ? 'Số dư đầu kỳ (USD)' : 'Opening Balance (USD)'}
-                  </span>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    className={styles.formInput}
-                    value={openingBalance}
-                    onChange={(e) => setOpeningBalance(e.target.value)}
-                    required
-                  />
-                </label>
+                <p className={`${styles.metaSubtext} ${styles.formFieldFull}`} style={{ margin: 0 }}>
+                  {locale === 'vi'
+                    ? 'Tài khoản mới bắt đầu với số dư $0.00. Mọi số dư đầu kỳ được hạch toán qua Bút toán kép cân bằng (Nợ = Có).'
+                    : 'New accounts open at $0.00. Record opening balances via balanced Journal Entries to keep the Trial Balance in sync.'}
+                </p>
               </>
             )}
           </div>

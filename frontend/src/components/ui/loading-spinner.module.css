@@ -20,7 +20,7 @@
   align-items: center;
   justify-content: center;
   gap: 14px;
-  background: rgba(59, 58, 92, 0.72);
+  background: var(--overlay-bg);
   backdrop-filter: blur(4px);
   animation: fadeIn 0.16s ease-out both;
 }
@@ -50,7 +50,7 @@
   margin: 0;
   font-size: 13px;
   font-weight: 500;
-  color: #dcdbf0;
+  color: var(--text-secondary);
   letter-spacing: 0.02em;
 }
 
@@ -84,6 +84,12 @@
   }
   to {
     opacity: 1;
+  }
+}
+
+@media (max-width: 1024px) {
+  .overlay {
+    left: 0;
   }
 }
 

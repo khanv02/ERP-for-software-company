@@ -22,6 +22,18 @@ export const APPROVAL_STATUSES = [
 
 export type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
 
+export const INVOICE_STATUSES = [
+  'draft',
+  'submitted',
+  'approved',
+  'rejected',
+  'locked',
+  'paid',
+  'reversed',
+] as const;
+
+export type InvoiceStatus = (typeof INVOICE_STATUSES)[number];
+
 export const APP_ROUTES = [
   '/dashboard',
   '/admin',

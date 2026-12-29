@@ -3,16 +3,30 @@
   display: grid;
   place-items: center;
   padding: 24px;
-  background: radial-gradient(circle at top right, #2b4e86 0%, var(--bg) 52%);
+  background: var(--bg-radial);
 }
 
 .card {
   width: 100%;
   max-width: 420px;
   padding: 32px;
+  border: var(--card-border);
   border-radius: 20px;
   background: var(--surface);
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.28);
+  color: var(--text);
+  box-shadow: var(--shadow-modal);
+  animation: loginCardIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes loginCardIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .brandRow {
@@ -24,8 +38,10 @@
 
 .title {
   margin: 0;
+  color: var(--text);
   font-size: 22px;
   font-weight: 700;
+  letter-spacing: -0.015em;
 }
 
 .subtitle {
@@ -51,26 +67,31 @@
 .label {
   font-size: 13px;
   font-weight: 500;
-  color: #dcdbf0;
+  color: var(--text-secondary);
 }
 
 .input,
 .select {
   height: 40px;
   padding: 0 14px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid var(--input-border);
   border-radius: 10px;
-  background: #3d3c60;
+  background: var(--input-bg);
   color: var(--text);
   font: inherit;
   font-size: 14px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.input::placeholder {
+  color: var(--input-placeholder);
 }
 
 .input:focus,
 .select:focus {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(10, 124, 255, 0.3);
+  box-shadow: 0 0 0 3px var(--accent-ring);
 }
 
 .submitBtn {
@@ -79,15 +100,22 @@
   border: 0;
   border-radius: 10px;
   background: var(--accent);
-  color: #fff;
+  color: #ffffff;
   font: inherit;
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
+  box-shadow: var(--primary-btn-shadow);
+  transition: background-color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
 }
 
 .submitBtn:hover:not(:disabled) {
-  filter: brightness(1.08);
+  background: var(--accent-hover);
+  transform: translateY(-1px);
+}
+
+.submitBtn:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 .submitBtn:disabled {
@@ -98,16 +126,18 @@
 .error {
   margin: 0;
   padding: 10px 12px;
+  border: 1px solid var(--error-border);
   border-radius: 10px;
-  background: rgba(240, 68, 56, 0.18);
-  color: #fecaca;
+  background: var(--error-bg);
+  color: var(--error-text);
   font-size: 13px;
+  font-weight: 500;
 }
 
 .devBox {
   margin-top: 22px;
   padding-top: 18px;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-top: 1px solid var(--border);
 }
 
 .devBadge {
@@ -115,8 +145,8 @@
   margin-bottom: 8px;
   padding: 2px 8px;
   border-radius: 999px;
-  background: rgba(103, 213, 240, 0.18);
-  color: #67d5f0;
+  background: var(--accent-soft);
+  color: var(--accent-text);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -135,25 +165,34 @@
   gap: 6px;
   height: 36px;
   padding: 0 10px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid var(--input-border);
   border-radius: 10px;
-  background: #3d3c60;
-  color: #dcdbf0;
+  background: var(--input-bg);
+  color: var(--text-secondary);
   font: inherit;
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    color 0.15s ease,
+    transform 0.14s ease;
 }
 
 .roleTab:hover {
-  border-color: rgba(255, 255, 255, 0.35);
+  border-color: var(--accent-border);
+  background: var(--surface-hover);
+}
+
+.roleTab:active {
+  transform: scale(0.97);
 }
 
 .roleTabActive {
   border-color: var(--accent);
-  background: rgba(10, 124, 255, 0.22);
-  color: #fff;
+  background: var(--accent-soft);
+  color: var(--text);
   font-weight: 600;
 }
 
@@ -177,16 +216,21 @@
   margin-top: 10px;
   border: 0;
   border-radius: 10px;
-  background: #67d5f0;
-  color: #1e2440;
+  background: var(--primary-btn-bg);
+  color: var(--primary-btn-text);
   font: inherit;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
+  transition: background-color 0.16s ease, transform 0.14s ease;
 }
 
 .devBtn:hover {
-  filter: brightness(1.06);
+  background: var(--primary-btn-hover);
+}
+
+.devBtn:active {
+  transform: scale(0.98);
 }
 
 .footnote {
@@ -194,4 +238,114 @@
   color: var(--text-muted);
   font-size: 12px;
   text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    animation: none;
+  }
+  .submitBtn,
+  .roleTab,
+  .devBtn,
+  .demoPill {
+    transition: none;
+  }
+}
+
+.demoSection {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.demoHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.demoBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.demoHint {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.demoGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.demoPill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--input-border);
+  border-radius: 10px;
+  background: var(--input-bg);
+  color: var(--text-secondary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    color 0.15s ease,
+    transform 0.14s ease;
+}
+
+.demoPill:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.demoPill:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.demoPill:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.demoPillActive {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.demoPillText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.demoPillLabel {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.2;
+}
+
+.demoPillEmail {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

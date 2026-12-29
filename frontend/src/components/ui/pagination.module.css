@@ -22,16 +22,21 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.14s ease;
 }
 
 .arrow {
-  color: #f59e0b;
+  color: var(--pagination-accent);
 }
 
 .arrow:hover:not(:disabled),
 .pageBtn:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--icon-hover-bg);
+}
+
+.arrow:active:not(:disabled),
+.pageBtn:active {
+  transform: scale(0.94);
 }
 
 .arrow:disabled {
@@ -40,7 +45,8 @@
 }
 
 .pageBtnActive {
-  color: #f59e0b;
+  color: var(--pagination-accent);
+  background: var(--pagination-accent-hover);
 }
 
 .ellipsis {
@@ -53,19 +59,23 @@
   height: 28px;
   padding: 0 12px;
   margin-left: 8px;
-  border: 1px solid rgba(245, 158, 11, 0.4);
+  border: 1px solid var(--pagination-accent-border);
   border-radius: 6px;
   background: transparent;
-  color: #f59e0b;
+  color: var(--pagination-accent);
   font: inherit;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.15s ease;
+  transition: background-color 0.15s ease, transform 0.14s ease;
 }
 
 .loadMoreBtn:hover:not(:disabled) {
-  background: rgba(245, 158, 11, 0.12);
+  background: var(--pagination-accent-hover);
+}
+
+.loadMoreBtn:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .loadMoreBtn:disabled {

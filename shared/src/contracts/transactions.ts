@@ -1,8 +1,10 @@
 import { z } from 'zod';
+import { INVOICE_STATUSES } from '../constants.js';
 import { idSchema, isoDateSchema, timestampSchema, usdSchema } from './common.js';
-import { approvalStatusSchema } from './hr.js';
 
 export const INVOICE_DIRECTIONS = ['ar', 'ap'] as const;
+
+export const invoiceStatusSchema = z.enum(INVOICE_STATUSES);
 
 export const invoiceSchema = z.object({
   id: idSchema,
@@ -14,14 +16,27 @@ export const invoiceSchema = z.object({
   issueDate: isoDateSchema,
   dueDate: isoDateSchema,
   totalUsd: usdSchema,
-  status: approvalStatusSchema,
+  status: invoiceStatusSchema,
   journalEntryId: idSchema.nullable(),
+  paidAt: timestampSchema.nullable().optional(),
+  paymentJournalEntryId: idSchema.nullable().optional(),
+  reversalJournalEntryId: idSchema.nullable().optional(),
+  reversalReason: z.string().nullable().optional(),
   createdAt: timestampSchema,
 });
 export type Invoice = z.infer<typeof invoiceSchema>;
 
 export const createInvoiceSchema = invoiceSchema
-  .omit({ id: true, status: true, journalEntryId: true, createdAt: true })
+  .omit({
+    id: true,
+    status: true,
+    journalEntryId: true,
+    paidAt: true,
+    paymentJournalEntryId: true,
+    reversalJournalEntryId: true,
+    reversalReason: true,
+    createdAt: true,
+  })
   .refine((v) => v.totalUsd > 0, { message: 'totalUsd must be > 0', path: ['totalUsd'] })
   .refine((v) => v.dueDate >= v.issueDate, {
     message: 'dueDate must be on or after issueDate',
@@ -30,9 +45,24 @@ export const createInvoiceSchema = invoiceSchema
 export type CreateInvoiceInput = z.infer<typeof createInvoiceSchema>;
 
 export const updateInvoiceSchema = invoiceSchema
-  .omit({ id: true, status: true, journalEntryId: true, createdAt: true })
+  .omit({
+    id: true,
+    status: true,
+    journalEntryId: true,
+    paidAt: true,
+    paymentJournalEntryId: true,
+    reversalJournalEntryId: true,
+    reversalReason: true,
+    createdAt: true,
+  })
   .partial();
 export type UpdateInvoiceInput = z.infer<typeof updateInvoiceSchema>;
+
+/** POST /api/v1/invoices/:id/credit-note */
+export const creditNoteSchema = z.object({
+  reason: z.string().trim().min(3).max(500),
+});
+export type CreditNoteInput = z.infer<typeof creditNoteSchema>;
 
 /** Exactly one side positive per line (V6 row CHECK). */
 export const journalLineSchema = z
@@ -55,7 +85,13 @@ export function isBalanced(lines: Pick<JournalLine, 'debitUsd' | 'creditUsd'>[])
   return lines.length >= 2 && debit === credit;
 }
 
-export const JOURNAL_SOURCE_TYPES = ['manual', 'invoice', 'payroll'] as const;
+export const JOURNAL_SOURCE_TYPES = [
+  'manual',
+  'invoice',
+  'payroll',
+  'payment',
+  'credit_note',
+] as const;
 export const JOURNAL_STATUSES = ['draft', 'posted', 'locked'] as const;
 
 export const journalEntrySchema = z.object({

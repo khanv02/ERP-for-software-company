@@ -10,6 +10,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   ROLE_ROUTES,
@@ -21,7 +22,7 @@ import {
   type UserRole,
 } from '@erp/shared';
 import { fetchMe } from '@/features/admin/api';
-import { createBrowserSupabaseClient, isSupabaseConfigured } from './supabase';
+import { logoutApi } from './api-client';
 
 export interface RoleProfile {
   profileId: string;
@@ -89,12 +90,13 @@ interface RoleContextValue {
   authLoading: boolean;
   authSessionKey: number;
   setDevMode: (enabled: boolean) => void;
+  refreshSession: () => Promise<Profile | null>;
+  logout: () => Promise<void>;
 }
 
 const STORAGE_KEY = 'erp-dev-role';
 const DEV_MODE_KEY = 'erp-dev-mode';
 const DEV_MODE_COOKIE = 'erp-dev-mode';
-const SUPABASE_READY = isSupabaseConfigured();
 const IS_DEV_RUNTIME = process.env.NODE_ENV !== 'production';
 
 function hasDevModeCookie(): boolean {
@@ -107,17 +109,79 @@ function writeDevModeCookie(enabled: boolean): void {
     : `${DEV_MODE_COOKIE}=; path=/; max-age=0; SameSite=Lax`;
 }
 
+function toRoleProfile(data: Profile): RoleProfile {
+  const base = ROLE_PROFILES[data.role];
+  return {
+    ...base,
+    profileId: data.id,
+    name: data.fullName,
+    initial: data.fullName.trim().charAt(0).toUpperCase() || base.initial,
+  };
+}
+
 const RoleContext = createContext<RoleContextValue | null>(null);
 
 export function RoleProvider({ children }: { children: ReactNode }) {
+  const router = useRouter();
   const queryClient = useQueryClient();
   const [devMode, setDevModeState] = useState(false);
   const [role, setRoleState] = useState<UserRole>('employee');
   const [liveProfile, setLiveProfile] = useState<RoleProfile | null>(null);
   const [me, setMe] = useState<Profile | null>(null);
-  const [authLoading, setAuthLoading] = useState<boolean>(() => SUPABASE_READY);
+  const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [authSessionKey, setAuthSessionKey] = useState(0);
   const lastUserIdRef = useRef<string | null>(null);
+
+  const applyUnauthenticated = useCallback(() => {
+    const hadSession = lastUserIdRef.current !== null;
+    lastUserIdRef.current = null;
+    setMe(null);
+    setLiveProfile(null);
+    setRoleState('employee');
+    setAuthLoading(false);
+    if (hadSession) {
+      setAuthSessionKey((k) => k + 1);
+      queryClient.clear();
+    }
+  }, [queryClient]);
+
+  const refreshSession = useCallback(async (): Promise<Profile | null> => {
+    setAuthLoading(true);
+    try {
+      const { data } = await fetchMe();
+      const userChanged = lastUserIdRef.current !== data.id;
+      lastUserIdRef.current = data.id;
+      setMe(data);
+      setRoleState(data.role);
+      setLiveProfile(toRoleProfile(data));
+      setAuthLoading(false);
+      if (userChanged) {
+        setAuthSessionKey((k) => k + 1);
+        queryClient.clear();
+      }
+      return data;
+    } catch {
+      applyUnauthenticated();
+      return null;
+    }
+  }, [applyUnauthenticated, queryClient]);
+
+  const logout = useCallback(async () => {
+    try {
+      await logoutApi();
+    } catch {
+      // Clear local session state even if network call fails.
+    }
+    lastUserIdRef.current = null;
+    setMe(null);
+    setLiveProfile(null);
+    setRoleState('employee');
+    setAuthLoading(false);
+    setAuthSessionKey((k) => k + 1);
+    queryClient.clear();
+    router.push('/login');
+    router.refresh();
+  }, [queryClient, router]);
 
   useEffect(() => {
     if (!IS_DEV_RUNTIME) {
@@ -129,7 +193,9 @@ export function RoleProvider({ children }: { children: ReactNode }) {
     const enabled =
       hasDevModeCookie() && window.localStorage.getItem(DEV_MODE_KEY) === 'true';
     setDevModeState(enabled);
-    setAuthLoading(enabled ? false : SUPABASE_READY);
+    if (enabled) {
+      setAuthLoading(false);
+    }
   }, []);
 
   const setDevMode = useCallback(
@@ -138,7 +204,7 @@ export function RoleProvider({ children }: { children: ReactNode }) {
       writeDevModeCookie(enabled);
       if (enabled) {
         window.localStorage.setItem(DEV_MODE_KEY, 'true');
-        void createBrowserSupabaseClient()?.auth.signOut();
+        void logoutApi().catch(() => undefined);
       } else {
         window.localStorage.removeItem(DEV_MODE_KEY);
       }
@@ -154,7 +220,7 @@ export function RoleProvider({ children }: { children: ReactNode }) {
         setAuthLoading(false);
       } else {
         setRoleState('employee');
-        setAuthLoading(SUPABASE_READY);
+        setAuthLoading(true);
       }
       setAuthSessionKey((k) => k + 1);
       queryClient.clear();
@@ -176,29 +242,16 @@ export function RoleProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    if (!SUPABASE_READY) {
-      setLiveProfile(null);
-      setMe(null);
-      setRoleState('employee');
-      setAuthLoading(false);
-      return;
-    }
-
     let active = true;
     const loadMe = async () => {
+      setAuthLoading(true);
       try {
         const { data } = await fetchMe();
         if (!active) return;
-        const base = ROLE_PROFILES[data.role];
         lastUserIdRef.current = data.id;
         setMe(data);
         setRoleState(data.role);
-        setLiveProfile({
-          ...base,
-          profileId: data.id,
-          name: data.fullName,
-          initial: data.fullName.trim().charAt(0).toUpperCase() || base.initial,
-        });
+        setLiveProfile(toRoleProfile(data));
       } catch {
         if (!active) return;
         lastUserIdRef.current = null;
@@ -210,41 +263,12 @@ export function RoleProvider({ children }: { children: ReactNode }) {
       }
     };
 
-    setAuthLoading(true);
     void loadMe();
-
-    const supabase = createBrowserSupabaseClient();
-    if (!supabase) {
-      return () => {
-        active = false;
-      };
-    }
-
-    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
-      if (!active) return;
-      if (event === 'SIGNED_OUT') {
-        lastUserIdRef.current = null;
-        setMe(null);
-        setLiveProfile(null);
-        setRoleState('employee');
-        setAuthLoading(false);
-        setAuthSessionKey((k) => k + 1);
-        queryClient.clear();
-      } else if (event === 'SIGNED_IN') {
-        const nextUserId = session?.user?.id ?? null;
-        if (nextUserId && nextUserId === lastUserIdRef.current) return;
-        lastUserIdRef.current = nextUserId;
-        setAuthSessionKey((k) => k + 1);
-        setAuthLoading(true);
-        void loadMe();
-      }
-    });
 
     return () => {
       active = false;
-      sub.subscription.unsubscribe();
     };
-  }, [devMode, queryClient]);
+  }, [devMode]);
 
   const setRole = useCallback(
     (next: UserRole) => {
@@ -269,8 +293,21 @@ export function RoleProvider({ children }: { children: ReactNode }) {
       authLoading,
       authSessionKey,
       setDevMode,
+      refreshSession,
+      logout,
     };
-  }, [authLoading, authSessionKey, devMode, liveProfile, me, role, setDevMode, setRole]);
+  }, [
+    authLoading,
+    authSessionKey,
+    devMode,
+    liveProfile,
+    logout,
+    me,
+    refreshSession,
+    role,
+    setDevMode,
+    setRole,
+  ]);
 
   return <RoleContext.Provider value={value}>{children}</RoleContext.Provider>;
 }

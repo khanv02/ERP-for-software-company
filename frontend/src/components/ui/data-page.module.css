@@ -7,8 +7,10 @@
 .card {
   padding: 22px 24px;
   background: var(--surface);
+  border: var(--card-border);
   border-radius: 18px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--shadow-card);
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
 }
 
 .header {
@@ -22,6 +24,7 @@
 
 .title {
   margin: 0;
+  color: var(--text);
   font-size: 18px;
   font-weight: 600;
   line-height: 1.3;
@@ -48,39 +51,57 @@
   padding: 0 14px;
   border: 0;
   border-radius: 8px;
-  background: #67d5f0;
-  color: #1e2440;
+  background: var(--primary-btn-bg);
+  color: var(--primary-btn-text);
   font: inherit;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
+  box-shadow: var(--primary-btn-shadow);
+  transition: background-color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
 }
 
-.primaryBtn:hover {
-  filter: brightness(1.06);
+.primaryBtn:hover:not(:disabled) {
+  background: var(--primary-btn-hover);
+  transform: translateY(-1px);
+}
+
+.primaryBtn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.primaryBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .search {
   position: relative;
   width: 220px;
-  color: #8ea6e8;
+  color: var(--input-icon);
 }
 
 .search input {
   width: 100%;
   height: 36px;
   padding: 0 34px 0 14px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--input-border);
   border-radius: 999px;
   outline: none;
-  background: #4e4d77;
+  background: var(--input-search-bg);
   color: var(--text);
   font: inherit;
   font-size: 13px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .search input::placeholder {
-  color: #9e9dc2;
+  color: var(--input-placeholder);
+}
+
+.search input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-ring);
 }
 
 .search svg {
@@ -98,8 +119,9 @@
   gap: 6px;
   padding: 4px;
   margin-bottom: 16px;
+  border: 1px solid var(--border-subtle);
   border-radius: 10px;
-  background: #3d3c60;
+  background: var(--tab-bar-bg);
 }
 
 .tab {
@@ -113,12 +135,25 @@
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, transform 0.14s ease;
+}
+
+.tab:hover {
+  color: var(--text);
+}
+
+.tab:active {
+  transform: scale(0.97);
 }
 
 .tabActive {
-  background: var(--accent);
-  color: #fff;
+  background: var(--tab-active-bg);
+  color: var(--tab-active-text);
   font-weight: 600;
+}
+
+.tabActive:hover {
+  color: var(--tab-active-text);
 }
 
 .kpiGrid {
@@ -130,19 +165,30 @@
 .kpiCard {
   padding: 18px 20px;
   border-radius: 14px;
-  color: #2d2c48;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.kpiCard:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-card-hover);
 }
 
 .kpiLavender {
-  background: #9896f1;
+  background: var(--kpi-lavender-bg);
+  border: 1px solid var(--kpi-lavender-border);
+  color: var(--kpi-lavender-text);
 }
 
 .kpiLight {
-  background: #f0f0f4;
+  background: var(--kpi-light-bg);
+  border: 1px solid var(--kpi-light-border);
+  color: var(--kpi-light-text);
 }
 
 .kpiPink {
-  background: #f7a2e5;
+  background: var(--kpi-pink-bg);
+  border: 1px solid var(--kpi-pink-border);
+  color: var(--kpi-pink-text);
 }
 
 .kpiLabel {
@@ -172,9 +218,9 @@
 
 .table thead th {
   padding: 10px 12px;
-  background: #4f4e77;
-  color: #dcdbf0;
-  font-weight: 500;
+  background: var(--table-head-bg);
+  color: var(--table-head-text);
+  font-weight: 600;
   text-align: left;
   white-space: nowrap;
 }
@@ -189,21 +235,30 @@
 
 .table tbody td {
   padding: 12px;
-  background: #595882;
-  color: #f1f0fb;
+  background: var(--table-row-bg);
+  color: var(--table-row-text);
+  border-top: 1px solid var(--table-row-border);
+  border-bottom: 1px solid var(--table-row-border);
+  transition: background-color 0.15s ease;
+}
+
+.table tbody tr:hover td {
+  background: var(--table-row-hover);
 }
 
 .table tbody td:first-child {
+  border-left: 1px solid var(--table-row-border);
   border-radius: 8px 0 0 8px;
 }
 
 .table tbody td:last-child {
+  border-right: 1px solid var(--table-row-border);
   border-radius: 0 8px 8px 0;
 }
 
 .strong {
   font-weight: 600;
-  color: #fff;
+  color: var(--table-row-strong);
 }
 
 .tabular {
@@ -224,28 +279,28 @@
 }
 
 .badgeBlue {
-  background: #38a3f1;
-  color: #fff;
+  background: var(--badge-blue-bg);
+  color: var(--badge-blue-text);
 }
 
 .badgeGreen {
-  background: #34d399;
-  color: #163029;
+  background: var(--badge-green-bg);
+  color: var(--badge-green-text);
 }
 
 .badgeAmber {
-  background: #f59e0b;
-  color: #1f243d;
+  background: var(--badge-amber-bg);
+  color: var(--badge-amber-text);
 }
 
 .badgeMuted {
-  background: #64748b;
-  color: #fff;
+  background: var(--badge-muted-bg);
+  color: var(--badge-muted-text);
 }
 
 .badgeRed {
-  background: #f04438;
-  color: #fff;
+  background: var(--badge-red-bg);
+  color: var(--badge-red-text);
 }
 
 .actionGroup {
@@ -263,6 +318,15 @@
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  transition: filter 0.15s ease, transform 0.14s ease;
+}
+
+.actionBtn:hover:not(:disabled) {
+  filter: brightness(0.96);
+}
+
+.actionBtn:active:not(:disabled) {
+  transform: scale(0.96);
 }
 
 .actionBtn:disabled {
@@ -271,13 +335,13 @@
 }
 
 .approveBtn {
-  background: #34d399;
-  color: #163029;
+  background: var(--btn-approve-bg);
+  color: var(--btn-approve-text);
 }
 
 .rejectBtn {
-  background: rgba(240, 68, 56, 0.2);
-  color: #fecaca;
+  background: var(--btn-reject-bg);
+  color: var(--btn-reject-text);
 }
 
 .lockBtn {
@@ -288,12 +352,21 @@
   padding: 0 12px;
   border: 0;
   border-radius: 8px;
-  background: #f59e0b;
-  color: #1f243d;
+  background: var(--btn-lock-bg);
+  color: var(--btn-lock-text);
   font: inherit;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  transition: filter 0.15s ease, transform 0.14s ease;
+}
+
+.lockBtn:hover:not(:disabled) {
+  filter: brightness(0.96);
+}
+
+.lockBtn:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .modalBackdrop {
@@ -303,20 +376,24 @@
   display: grid;
   place-items: center;
   padding: 20px;
-  background: rgba(15, 14, 30, 0.68);
+  background: var(--backdrop-bg);
+  backdrop-filter: blur(4px);
 }
 
 .modal {
   width: 100%;
   max-width: 440px;
   padding: 24px;
+  border: var(--card-border);
   border-radius: 16px;
   background: var(--surface);
-  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.36);
+  color: var(--text);
+  box-shadow: var(--shadow-modal);
 }
 
 .modalTitle {
   margin: 0 0 8px;
+  color: var(--text);
   font-size: 18px;
   font-weight: 600;
 }
@@ -342,7 +419,7 @@
   gap: 6px;
   height: 36px;
   padding: 0 14px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
   background: transparent;
   color: var(--text);
@@ -351,6 +428,15 @@
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.14s ease;
+}
+
+.secondaryBtn:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.secondaryBtn:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .formGrid {
@@ -374,7 +460,7 @@
 .formLabel {
   font-size: 12px;
   font-weight: 500;
-  color: #dcdbf0;
+  color: var(--text-secondary);
 }
 
 .formInput {
@@ -383,29 +469,52 @@
   box-sizing: border-box;
   height: 36px;
   padding: 0 12px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid var(--input-border);
   border-radius: 8px;
-  background: #3d3c60;
+  background: var(--input-bg);
   color: var(--text);
   font: inherit;
   font-size: 13px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.formInput::placeholder {
+  color: var(--input-placeholder);
 }
 
 .formInput:focus {
   outline: none;
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-ring);
 }
 
 .formError {
   margin: 8px 0 0;
-  color: #fecaca;
+  color: var(--error-text);
   font-size: 12px;
+  font-weight: 500;
 }
 
 .empty {
   padding: 24px 12px;
   text-align: center;
   color: var(--text-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .kpiCard,
+  .primaryBtn,
+  .secondaryBtn,
+  .tab,
+  .actionBtn,
+  .lockBtn {
+    transition: none;
+  }
+  .kpiCard:hover,
+  .primaryBtn:hover:not(:disabled) {
+    transform: none;
+  }
 }
 
 @media (max-width: 900px) {
@@ -434,5 +543,79 @@
 
   .modal {
     padding: 18px;
+  }
+}
+
+.badgeIndigo {
+  background: var(--badge-indigo-bg);
+  color: var(--badge-indigo-text);
+}
+
+.reasonNote {
+  margin-top: 4px;
+  max-width: 260px;
+  padding: 4px 8px;
+  border: 1px solid var(--error-border);
+  border-radius: 6px;
+  background: var(--error-bg);
+  color: var(--error-text);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.metaSubtext {
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.auditDetailCell {
+  padding: 12px 14px !important;
+  background: var(--detail-bg) !important;
+}
+
+.auditDiffGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.auditDiffPane {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--detail-border);
+  border-radius: 10px;
+  background: var(--surface-inset);
+}
+
+.auditDiffPaneFull {
+  grid-column: 1 / -1;
+}
+
+.auditDiffLabel {
+  margin: 0 0 6px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.auditJsonPre {
+  margin: 0;
+  max-height: 220px;
+  overflow: auto;
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+@media (max-width: 720px) {
+  .auditDiffGrid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

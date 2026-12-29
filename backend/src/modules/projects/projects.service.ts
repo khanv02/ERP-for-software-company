@@ -1,4 +1,5 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import type { PoolClient } from 'pg';
 import type {
   CreateProjectInput,
   CreateTimesheetInput,
@@ -10,15 +11,16 @@ import type {
   UpdateProjectInput,
   UpdateTimesheetInput,
 } from '@erp/shared';
-import type { AuthUser } from '../../common/auth.types.js';
-import { paginateTable } from '../../common/cursor.js';
+import type { AuthUser } from '../../common/security/auth.types.js';
+import { AuditService } from '../../common/infra/audit.service.js';
+import { buildIlikePattern, paginateQuery, unaccentLike } from '../../common/http/cursor.js';
+import { DatabaseService } from '../../common/infra/database.service.js';
 import {
   AppException,
   assertNonEmptyPatch,
-  throwIfSupabaseError,
   throwStatusTransitionError,
-} from '../../common/errors.js';
-import { SupabaseService } from '../../common/supabase.service.js';
+} from '../../common/http/errors.js';
+import { RedisService } from '../../common/infra/redis.service.js';
 
 interface ProjectRow {
   id: string;
@@ -26,8 +28,8 @@ interface ProjectRow {
   name: string;
   client_name: string;
   pm_id: string;
-  budget_hours: number;
-  budget_usd: number;
+  budget_hours: string | number;
+  budget_usd: string | number;
   status: Project['status'];
   created_at: string;
 }
@@ -45,7 +47,7 @@ interface TimesheetRow {
   employee_id: string;
   project_id: string;
   week_start: string;
-  hours: number;
+  hours: string | number;
   note: string | null;
   rejection_reason: string | null;
   status: Timesheet['status'];
@@ -54,13 +56,19 @@ interface TimesheetRow {
   created_at: string;
 }
 
-const PROJECT_SELECT =
+interface TimesheetWithPmRow extends TimesheetRow {
+  pm_id: string | null;
+}
+
+const PROJECT_COLUMNS =
   'id, code, name, client_name, pm_id, budget_hours, budget_usd, status, created_at';
 
-const PROJECT_DIRECTORY_SELECT = 'id, code, name, status, created_at';
+const PROJECT_DIRECTORY_COLUMNS = 'id, code, name, status, created_at';
 
-const TIMESHEET_SELECT =
+const TIMESHEET_COLUMNS =
   'id, employee_id, project_id, week_start, hours, note, rejection_reason, status, approved_by, payroll_period_id, created_at';
+
+const MAX_WEEKLY_HOURS = 80;
 
 function toProject(row: ProjectRow, loggedHours = 0, pmName = ''): Project {
   return {
@@ -101,20 +109,22 @@ function toTimesheet(
 
 @Injectable()
 export class ProjectsService {
-  constructor(@Inject(SupabaseService) private readonly supabase: SupabaseService) {}
+  constructor(
+    @Inject(DatabaseService) private readonly db: DatabaseService,
+    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(RedisService) private readonly redis: RedisService,
+  ) {}
 
   private async fetchProjectLoggedHours(projectIds: string[]): Promise<Map<string, number>> {
+    const unique = [...new Set(projectIds.filter(Boolean))];
     const hoursMap = new Map<string, number>();
-    if (projectIds.length === 0) return hoursMap;
+    if (unique.length === 0) return hoursMap;
 
-    const admin = this.supabase.getAdminClient();
-    const { data, error } = await admin
-      .from('v_project_logged_hours')
-      .select('project_id, logged_hours')
-      .in('project_id', projectIds);
-    throwIfSupabaseError(error);
-
-    for (const row of (data ?? []) as { project_id: string; logged_hours: number }[]) {
+    const res = await this.db.adminQuery<{ project_id: string; logged_hours: string | number }>(
+      'SELECT project_id, logged_hours FROM public.v_project_logged_hours WHERE project_id = ANY($1::uuid[])',
+      [unique],
+    );
+    for (const row of res.rows) {
       hoursMap.set(row.project_id, Number(row.logged_hours));
     }
     return hoursMap;
@@ -125,14 +135,11 @@ export class ProjectsService {
     const map = new Map<string, string>();
     if (unique.length === 0) return map;
 
-    const admin = this.supabase.getAdminClient();
-    const { data, error } = await admin
-      .from('profiles')
-      .select('id, full_name')
-      .in('id', unique);
-    throwIfSupabaseError(error);
-
-    for (const row of (data ?? []) as { id: string; full_name: string }[]) {
+    const res = await this.db.adminQuery<{ id: string; full_name: string }>(
+      'SELECT id, full_name FROM public.profiles WHERE id = ANY($1::uuid[])',
+      [unique],
+    );
+    for (const row of res.rows) {
       map.set(row.id, row.full_name);
     }
     return map;
@@ -143,14 +150,11 @@ export class ProjectsService {
     const map = new Map<string, string>();
     if (unique.length === 0) return map;
 
-    const admin = this.supabase.getAdminClient();
-    const { data, error } = await admin
-      .from('projects')
-      .select('id, code')
-      .in('id', unique);
-    throwIfSupabaseError(error);
-
-    for (const row of (data ?? []) as { id: string; code: string }[]) {
+    const res = await this.db.adminQuery<{ id: string; code: string }>(
+      'SELECT id, code FROM public.projects WHERE id = ANY($1::uuid[])',
+      [unique],
+    );
+    for (const row of res.rows) {
       map.set(row.id, row.code);
     }
     return map;
@@ -168,35 +172,114 @@ export class ProjectsService {
     );
   }
 
+  /** Verify project exists and is active (Audit #14). Uses adminPool because employees have no direct SELECT on projects. */
+  private async assertProjectActive(projectId: string): Promise<void> {
+    const res = await this.db.adminQuery<{ status: Project['status'] }>(
+      'SELECT status FROM public.projects WHERE id = $1',
+      [projectId],
+    );
+    const project = res.rows[0];
+    if (!project) {
+      throw new AppException(HttpStatus.UNPROCESSABLE_ENTITY, 'INVALID_REFERENCE', 'Project not found');
+    }
+    if (project.status !== 'active') {
+      throw new AppException(
+        HttpStatus.CONFLICT,
+        'PROJECT_NOT_ACTIVE',
+        'Timesheets can only be logged or submitted against active projects',
+      );
+    }
+  }
+
+  /** Enforce weekly 80-hour cap per (employee, week_start) across non-rejected timesheets (Audit #14). */
+  private async assertWeeklyHoursWithinCap(
+    client: PoolClient,
+    employeeId: string,
+    weekStart: string,
+    hoursToAdd: number,
+    excludeTimesheetId?: string,
+  ): Promise<void> {
+    const params: unknown[] = [employeeId, weekStart];
+    let excludeClause = '';
+    if (excludeTimesheetId) {
+      params.push(excludeTimesheetId);
+      excludeClause = ` AND id <> $${params.length}`;
+    }
+
+    const res = await client.query<{ total_hours: string | number }>(
+      `SELECT coalesce(sum(hours), 0)::numeric AS total_hours
+       FROM public.timesheets
+       WHERE employee_id = $1
+         AND week_start = $2::date
+         AND status <> 'rejected'${excludeClause}`,
+      params,
+    );
+
+    const existingTotal = Number(res.rows[0]?.total_hours ?? 0);
+    if (existingTotal + hoursToAdd > MAX_WEEKLY_HOURS + 1e-6) {
+      throw new AppException(
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        'WEEKLY_HOURS_EXCEEDED',
+        `Total non-rejected hours for week ${weekStart} cannot exceed ${MAX_WEEKLY_HOURS} (currently ${existingTotal}h)`,
+      );
+    }
+  }
+
   async listProjects(user: AuthUser, query: CursorQuery): Promise<Paginated<Project>> {
     if (user.role === 'employee') {
       // Least-privilege projection: employees only need project code & name for timesheet selection.
-      const admin = this.supabase.getAdminClient();
-      const { items, meta } = await paginateTable<ProjectDirectoryRow>(
-        admin,
-        'projects',
-        PROJECT_DIRECTORY_SELECT,
-        query,
-      );
-      return {
-        data: items.map((row) => ({
-          id: row.id,
-          code: row.code,
-          name: row.name,
-          clientName: '',
-          pmId: user.id,
-          pmName: '',
-          budgetHours: 0,
-          loggedHours: 0,
-          budgetUsd: 0,
-          status: row.status,
-        })),
-        meta,
-      };
+      return this.db.withAdminTransaction(async (client) => {
+        const where: string[] = [];
+        const params: unknown[] = [];
+        if (query.q) {
+          params.push(buildIlikePattern(query.q));
+          where.push(unaccentLike("code || ' ' || name", params.length));
+        }
+        const { items, meta } = await paginateQuery<ProjectDirectoryRow>(client, {
+          baseSql: `SELECT ${PROJECT_DIRECTORY_COLUMNS} FROM public.projects`,
+          where,
+          params,
+          query,
+        });
+        return {
+          data: items.map((row) => ({
+            id: row.id,
+            code: row.code,
+            name: row.name,
+            clientName: '',
+            pmId: user.id,
+            pmName: '',
+            budgetHours: 0,
+            loggedHours: 0,
+            budgetUsd: 0,
+            status: row.status,
+          })),
+          meta,
+        };
+      });
     }
 
-    const client = this.supabase.createUserClient(user.accessToken);
-    const { items, meta } = await paginateTable<ProjectRow>(client, 'projects', PROJECT_SELECT, query);
+    const { items, meta } = await this.db.withUserTransaction(user.id, async (client) => {
+      // Defense-in-depth PM scoping alongside PostgreSQL RLS (Audit #4)
+      const where: string[] = [];
+      const params: unknown[] = [];
+      if (user.role === 'pm') {
+        params.push(user.id);
+        where.push(`pm_id = $${params.length}`);
+      }
+      if (query.q) {
+        params.push(buildIlikePattern(query.q));
+        where.push(unaccentLike("code || ' ' || name || ' ' || client_name", params.length));
+      }
+
+      return paginateQuery<ProjectRow>(client, {
+        baseSql: `SELECT ${PROJECT_COLUMNS} FROM public.projects`,
+        where,
+        params,
+        query,
+      });
+    });
+
     const [hoursMap, pmNames] = await Promise.all([
       this.fetchProjectLoggedHours(items.map((p) => p.id)),
       this.fetchProfileNames(items.map((p) => p.pm_id)),
@@ -219,23 +302,28 @@ export class ProjectsService {
       );
     }
 
-    const client = this.supabase.createUserClient(user.accessToken);
-    const { data, error } = await client
-      .from('projects')
-      .insert({
-        code: input.code,
-        name: input.name,
-        client_name: input.clientName,
-        pm_id: input.pmId,
-        budget_hours: input.budgetHours,
-        budget_usd: input.budgetUsd,
-        status: input.status,
-      })
-      .select(PROJECT_SELECT)
-      .single();
+    const row = await this.db.withUserTransaction(user.id, async (client) => {
+      const res = await client.query<ProjectRow>(
+        `INSERT INTO public.projects (
+           code, name, client_name, pm_id, budget_hours, budget_usd, status
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         RETURNING ${PROJECT_COLUMNS}`,
+        [
+          input.code,
+          input.name,
+          input.clientName,
+          input.pmId,
+          input.budgetHours,
+          input.budgetUsd,
+          input.status,
+        ],
+      );
+      return res.rows[0];
+    });
 
-    throwIfSupabaseError(error);
-    const row = data as ProjectRow;
+    await this.redis.bumpReportsVersion();
+
     const pmNames = await this.fetchProfileNames([row.pm_id]);
     return toProject(row, 0, pmNames.get(row.pm_id) ?? '');
   }
@@ -255,16 +343,40 @@ export class ProjectsService {
     if (input.status !== undefined) patch.status = input.status;
     assertNonEmptyPatch(patch);
 
-    const client = this.supabase.createUserClient(user.accessToken);
-    const { data, error } = await client
-      .from('projects')
-      .update(patch)
-      .eq('id', id)
-      .select(PROJECT_SELECT)
-      .single();
+    if (user.role === 'pm' && input.pmId !== undefined && input.pmId !== user.id) {
+      throw new AppException(
+        HttpStatus.FORBIDDEN,
+        'FORBIDDEN',
+        'PM cannot reassign a project to another manager',
+      );
+    }
 
-    throwIfSupabaseError(error);
-    const row = data as ProjectRow;
+    const row = await this.db.withUserTransaction(user.id, async (client) => {
+      const keys = Object.keys(patch);
+      const setSql = keys.map((col, idx) => `${col} = $${idx + 1}`).join(', ');
+      const values = keys.map((col) => patch[col]);
+      values.push(id);
+      let whereSql = `id = $${values.length}`;
+
+      // Defense-in-depth PM scoping alongside PostgreSQL RLS (Audit #4)
+      if (user.role === 'pm') {
+        values.push(user.id);
+        whereSql += ` AND pm_id = $${values.length}`;
+      }
+
+      const res = await client.query<ProjectRow>(
+        `UPDATE public.projects SET ${setSql} WHERE ${whereSql} RETURNING ${PROJECT_COLUMNS}`,
+        values,
+      );
+      const updated = res.rows[0];
+      if (!updated) {
+        throw new AppException(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'Project not found');
+      }
+      return updated;
+    });
+
+    await this.redis.bumpReportsVersion();
+
     const [hoursMap, pmNames] = await Promise.all([
       this.fetchProjectLoggedHours([id]),
       this.fetchProfileNames([row.pm_id]),
@@ -273,17 +385,68 @@ export class ProjectsService {
   }
 
   async listTimesheets(user: AuthUser, query: CursorQuery): Promise<Paginated<Timesheet>> {
-    const client = this.supabase.createUserClient(user.accessToken);
-    const { items, meta } = await paginateTable<TimesheetRow>(
-      client,
-      'timesheets',
-      TIMESHEET_SELECT,
-      query,
-    );
+    // Resolve matching project/employee UUIDs when searching so PM/employee can filter by code/name
+    // while `withUserTransaction` RLS still restricts returned timesheet rows strictly to caller scope.
+    let matchedProjectIds: string[] = [];
+    let matchedEmployeeIds: string[] = [];
+    if (query.q) {
+      const pattern = buildIlikePattern(query.q);
+      const [projMatches, empMatches] = await Promise.all([
+        this.db.adminQuery<{ id: string }>(
+          `SELECT id FROM public.projects WHERE ${unaccentLike("code || ' ' || name", 1)}`,
+          [pattern],
+        ),
+        this.db.adminQuery<{ id: string }>(
+          `SELECT id FROM public.profiles WHERE ${unaccentLike("full_name || ' ' || email", 1)}`,
+          [pattern],
+        ),
+      ]);
+      matchedProjectIds = projMatches.rows.map((r) => r.id);
+      matchedEmployeeIds = empMatches.rows.map((r) => r.id);
+    }
+
+    const { items, meta } = await this.db.withUserTransaction(user.id, async (client) => {
+      // Defense-in-depth explicit scoping alongside PostgreSQL RLS (Audit #4)
+      const where: string[] = [];
+      const params: unknown[] = [];
+
+      if (user.role === 'employee') {
+        params.push(user.id);
+        where.push(`t.employee_id = $${params.length}`);
+      } else if (user.role === 'pm') {
+        params.push(user.id);
+        where.push(
+          `(t.employee_id = $${params.length} OR EXISTS (SELECT 1 FROM public.projects p WHERE p.id = t.project_id AND p.pm_id = $${params.length}))`,
+        );
+      }
+      if (query.q) {
+        params.push(buildIlikePattern(query.q));
+        const likeClauses = [unaccentLike("coalesce(t.note, '') || ' ' || t.status", params.length)];
+        if (matchedProjectIds.length > 0) {
+          params.push(matchedProjectIds);
+          likeClauses.push(`t.project_id = ANY($${params.length}::uuid[])`);
+        }
+        if (matchedEmployeeIds.length > 0) {
+          params.push(matchedEmployeeIds);
+          likeClauses.push(`t.employee_id = ANY($${params.length}::uuid[])`);
+        }
+        where.push(`(${likeClauses.join(' OR ')})`);
+      }
+
+      return paginateQuery<TimesheetRow>(client, {
+        baseSql: `SELECT ${TIMESHEET_COLUMNS} FROM public.timesheets t`,
+        where,
+        params,
+        alias: 't',
+        query,
+      });
+    });
+
     const [names, codes] = await Promise.all([
       this.fetchProfileNames(items.map((t) => t.employee_id)),
       this.fetchProjectCodes(items.map((t) => t.project_id)),
     ]);
+
     return {
       data: items.map((row) =>
         toTimesheet(row, names.get(row.employee_id) ?? '', codes.get(row.project_id) ?? ''),
@@ -293,22 +456,26 @@ export class ProjectsService {
   }
 
   async createTimesheet(user: AuthUser, input: CreateTimesheetInput): Promise<Timesheet> {
-    const client = this.supabase.createUserClient(user.accessToken);
-    const { data, error } = await client
-      .from('timesheets')
-      .insert({
-        employee_id: user.id,
-        project_id: input.projectId,
-        week_start: input.weekStart,
-        hours: input.hours,
-        note: input.note,
-        status: 'draft',
-      })
-      .select(TIMESHEET_SELECT)
-      .single();
+    // Require active project (Audit #14)
+    await this.assertProjectActive(input.projectId);
 
-    throwIfSupabaseError(error);
-    return this.hydrateTimesheet(data as TimesheetRow);
+    const row = await this.db.withUserTransaction(user.id, async (client) => {
+      // Enforce weekly 80h cap across non-rejected entries (Audit #14)
+      await this.assertWeeklyHoursWithinCap(client, user.id, input.weekStart, input.hours);
+
+      const res = await client.query<TimesheetRow>(
+        `INSERT INTO public.timesheets (
+           employee_id, project_id, week_start, hours, note, status
+         )
+         VALUES ($1, $2, $3::date, $4, $5, 'draft')
+         RETURNING ${TIMESHEET_COLUMNS}`,
+        [user.id, input.projectId, input.weekStart, input.hours, input.note],
+      );
+      return res.rows[0];
+    });
+
+    await this.redis.bumpReportsVersion();
+    return this.hydrateTimesheet(row);
   }
 
   async updateTimesheet(
@@ -323,39 +490,196 @@ export class ProjectsService {
     if (input.note !== undefined) patch.note = input.note;
     assertNonEmptyPatch(patch);
 
-    const client = this.supabase.createUserClient(user.accessToken);
-    const { data, error } = await client
-      .from('timesheets')
-      .update(patch)
-      .eq('id', id)
-      .eq('employee_id', user.id)
-      .eq('status', 'draft')
-      .select(TIMESHEET_SELECT)
-      .maybeSingle();
+    const row = await this.db.withUserTransaction(user.id, async (client) => {
+      const existingRes = await client.query<TimesheetRow>(
+        `SELECT ${TIMESHEET_COLUMNS}
+         FROM public.timesheets
+         WHERE id = $1 AND employee_id = $2
+         FOR UPDATE`,
+        [id, user.id],
+      );
+      const existing = existingRes.rows[0];
+      if (!existing || (existing.status !== 'draft' && existing.status !== 'rejected')) {
+        await throwStatusTransitionError(
+          client,
+          'timesheets',
+          'Timesheet',
+          id,
+          'draft or rejected',
+        );
+      }
 
-    throwIfSupabaseError(error);
-    if (!data) {
-      await throwStatusTransitionError(client, 'timesheets', 'Timesheet', id, 'draft');
-    }
-    return this.hydrateTimesheet(data as TimesheetRow);
+      const nextProjectId = input.projectId ?? existing.project_id;
+      const nextWeekStart = input.weekStart ?? existing.week_start;
+      const nextHours = input.hours ?? Number(existing.hours);
+
+      // Require active project and weekly <= 80h cap (Audit #14)
+      await this.assertProjectActive(nextProjectId);
+      await this.assertWeeklyHoursWithinCap(client, user.id, nextWeekStart, nextHours, id);
+
+      const keys = Object.keys(patch);
+      const setClauses = keys.map((col, idx) =>
+        col === 'week_start' ? `${col} = $${idx + 1}::date` : `${col} = $${idx + 1}`,
+      );
+      // Reset rejected items back to editable draft and clear approval/rejection metadata
+      setClauses.push("status = 'draft'", 'approved_by = NULL', 'rejection_reason = NULL');
+
+      const values = keys.map((col) => patch[col]);
+      values.push(id, user.id);
+
+      const res = await client.query<TimesheetRow>(
+        `UPDATE public.timesheets
+         SET ${setClauses.join(', ')}
+         WHERE id = $${values.length - 1} AND employee_id = $${values.length} AND status IN ('draft', 'rejected')
+         RETURNING ${TIMESHEET_COLUMNS}`,
+        values,
+      );
+      if (res.rows.length === 0) {
+        await throwStatusTransitionError(
+          client,
+          'timesheets',
+          'Timesheet',
+          id,
+          'draft or rejected',
+        );
+      }
+      return res.rows[0];
+    });
+
+    await this.redis.bumpReportsVersion();
+    return this.hydrateTimesheet(row);
+  }
+
+  async deleteTimesheet(
+    user: AuthUser,
+    id: string,
+  ): Promise<{ id: string; deleted: true }> {
+    const beforeRow = await this.db.withUserTransaction(user.id, async (client) => {
+      const existingRes = await client.query<TimesheetRow>(
+        `SELECT ${TIMESHEET_COLUMNS} FROM public.timesheets WHERE id = $1 FOR UPDATE`,
+        [id],
+      );
+      const row = existingRes.rows[0];
+      if (!row) {
+        throw new AppException(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'Timesheet not found');
+      }
+      if (row.status === 'locked') {
+        throw new AppException(
+          HttpStatus.CONFLICT,
+          'LOCKED_RECORD',
+          'Locked timesheet cannot be deleted',
+        );
+      }
+
+      // Restrict deletion to draft/rejected for ALL roles (including admin) so approved/submitted work logs are never silently removed
+      if (row.status !== 'draft' && row.status !== 'rejected') {
+        throw new AppException(
+          HttpStatus.CONFLICT,
+          'INVALID_STATUS',
+          'Only draft or rejected timesheets can be deleted',
+        );
+      }
+
+      if (user.role !== 'admin') {
+        if (row.employee_id !== user.id) {
+          throw new AppException(
+            HttpStatus.FORBIDDEN,
+            'FORBIDDEN',
+            'You can only delete your own draft timesheet',
+          );
+        }
+        if (row.status !== 'draft') {
+          throw new AppException(
+            HttpStatus.CONFLICT,
+            'INVALID_STATUS',
+            'Only draft timesheets can be deleted',
+          );
+        }
+      }
+
+      const params: unknown[] = [id];
+      let scopeSql = " AND status IN ('draft', 'rejected')";
+      if (user.role !== 'admin') {
+        params.push(user.id);
+        scopeSql = ` AND employee_id = $${params.length} AND status = 'draft'`;
+      }
+
+      const delRes = await client.query<{ id: string }>(
+        `DELETE FROM public.timesheets WHERE id = $1${scopeSql} RETURNING id`,
+        params,
+      );
+      if (delRes.rows.length === 0) {
+        await throwStatusTransitionError(client, 'timesheets', 'Timesheet', id, 'draft');
+      }
+
+      return row;
+    });
+
+    await this.redis.bumpReportsVersion();
+
+    const before = await this.hydrateTimesheet(beforeRow);
+    await this.audit.record({
+      actor: user,
+      action: 'timesheet.delete',
+      entityType: 'timesheet',
+      entityId: id,
+      beforeData: before as unknown as Record<string, unknown>,
+    });
+
+    return { id, deleted: true };
   }
 
   async submitTimesheet(user: AuthUser, id: string): Promise<Timesheet> {
-    const client = this.supabase.createUserClient(user.accessToken);
-    const { data, error } = await client
-      .from('timesheets')
-      .update({ status: 'submitted' })
-      .eq('id', id)
-      .eq('employee_id', user.id)
-      .eq('status', 'draft')
-      .select(TIMESHEET_SELECT)
-      .maybeSingle();
+    const row = await this.db.withUserTransaction(user.id, async (client) => {
+      const existingRes = await client.query<TimesheetRow>(
+        `SELECT ${TIMESHEET_COLUMNS}
+         FROM public.timesheets
+         WHERE id = $1 AND employee_id = $2
+         FOR UPDATE`,
+        [id, user.id],
+      );
+      const existing = existingRes.rows[0];
+      if (!existing || (existing.status !== 'draft' && existing.status !== 'rejected')) {
+        await throwStatusTransitionError(
+          client,
+          'timesheets',
+          'Timesheet',
+          id,
+          'draft or rejected',
+        );
+      }
 
-    throwIfSupabaseError(error);
-    if (!data) {
-      await throwStatusTransitionError(client, 'timesheets', 'Timesheet', id, 'draft');
-    }
-    return this.hydrateTimesheet(data as TimesheetRow);
+      // Require active project and weekly <= 80h cap on submission (Audit #14)
+      await this.assertProjectActive(existing.project_id);
+      await this.assertWeeklyHoursWithinCap(
+        client,
+        user.id,
+        existing.week_start,
+        Number(existing.hours),
+        id,
+      );
+
+      const res = await client.query<TimesheetRow>(
+        `UPDATE public.timesheets
+         SET status = 'submitted', approved_by = NULL, rejection_reason = NULL
+         WHERE id = $1 AND employee_id = $2 AND status IN ('draft', 'rejected')
+         RETURNING ${TIMESHEET_COLUMNS}`,
+        [id, user.id],
+      );
+      if (res.rows.length === 0) {
+        await throwStatusTransitionError(
+          client,
+          'timesheets',
+          'Timesheet',
+          id,
+          'draft or rejected',
+        );
+      }
+      return res.rows[0];
+    });
+
+    await this.redis.bumpReportsVersion();
+    return this.hydrateTimesheet(row);
   }
 
   async decideTimesheet(
@@ -364,23 +688,97 @@ export class ProjectsService {
     decision: 'approved' | 'rejected',
     rejectBody?: RejectInput,
   ): Promise<Timesheet> {
-    const client = this.supabase.createUserClient(user.accessToken);
-    const { data, error } = await client
-      .from('timesheets')
-      .update({
-        status: decision,
-        approved_by: user.id,
-        rejection_reason: decision === 'rejected' ? (rejectBody?.reason ?? null) : null,
-      })
-      .eq('id', id)
-      .eq('status', 'submitted')
-      .select(TIMESHEET_SELECT)
-      .maybeSingle();
+    const { beforeRow, afterRow } = await this.db.withUserTransaction(user.id, async (client) => {
+      const existingRes = await client.query<TimesheetWithPmRow>(
+        `SELECT
+           t.id, t.employee_id, t.project_id, t.week_start, t.hours, t.note,
+           t.rejection_reason, t.status, t.approved_by, t.payroll_period_id, t.created_at,
+           p.pm_id
+         FROM public.timesheets t
+         LEFT JOIN public.projects p ON p.id = t.project_id
+         WHERE t.id = $1
+         FOR UPDATE OF t`,
+        [id],
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new AppException(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'Timesheet not found');
+      }
 
-    throwIfSupabaseError(error);
-    if (!data) {
-      await throwStatusTransitionError(client, 'timesheets', 'Timesheet', id, 'submitted');
-    }
-    return this.hydrateTimesheet(data as TimesheetRow);
+      // Explicit PM ownership check alongside PostgreSQL RLS (Audit #4)
+      if (user.role === 'pm' && existing.pm_id !== user.id) {
+        throw new AppException(
+          HttpStatus.FORBIDDEN,
+          'FORBIDDEN',
+          'You can only review timesheets for projects you manage',
+        );
+      }
+
+      // Segregation of duties: block PM/Admin self-approval of own timesheet (Audit #2)
+      if (decision === 'approved' && existing.employee_id === user.id) {
+        throw new AppException(
+          HttpStatus.FORBIDDEN,
+          'SELF_APPROVAL_FORBIDDEN',
+          'Users cannot approve their own timesheet',
+        );
+      }
+
+      if (existing.status === 'locked') {
+        throw new AppException(
+          HttpStatus.CONFLICT,
+          'LOCKED_RECORD',
+          'Locked timesheet cannot be modified',
+        );
+      }
+      if (existing.status !== 'submitted') {
+        throw new AppException(
+          HttpStatus.CONFLICT,
+          'INVALID_STATUS',
+          'Timesheet must be in submitted status',
+        );
+      }
+
+      const params: unknown[] = [
+        decision,
+        user.id,
+        decision === 'rejected' ? (rejectBody?.reason ?? null) : null,
+        id,
+      ];
+      let pmClause = '';
+      if (user.role === 'pm') {
+        params.push(user.id);
+        pmClause = ` AND EXISTS (SELECT 1 FROM public.projects p WHERE p.id = public.timesheets.project_id AND p.pm_id = $${params.length})`;
+      }
+
+      const res = await client.query<TimesheetRow>(
+        `UPDATE public.timesheets
+         SET status = $1, approved_by = $2, rejection_reason = $3
+         WHERE id = $4 AND status = 'submitted'${pmClause}
+         RETURNING ${TIMESHEET_COLUMNS}`,
+        params,
+      );
+      if (res.rows.length === 0) {
+        await throwStatusTransitionError(client, 'timesheets', 'Timesheet', id, 'submitted');
+      }
+      return { beforeRow: existing, afterRow: res.rows[0] };
+    });
+
+    await this.redis.bumpReportsVersion();
+
+    const [before, after] = await Promise.all([
+      this.hydrateTimesheet(beforeRow),
+      this.hydrateTimesheet(afterRow),
+    ]);
+
+    await this.audit.record({
+      actor: user,
+      action: decision === 'approved' ? 'timesheet.approve' : 'timesheet.reject',
+      entityType: 'timesheet',
+      entityId: id,
+      beforeData: before as unknown as Record<string, unknown>,
+      afterData: after as unknown as Record<string, unknown>,
+    });
+
+    return after;
   }
 }
