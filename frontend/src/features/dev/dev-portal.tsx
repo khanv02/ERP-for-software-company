@@ -37,8 +37,7 @@ export function DevPortal() {
   );
 
   const handleSelectPersona = (role: UserRole) => {
-    window.localStorage.setItem('erp-dev-role', role);
-    setDevMode(true);
+    setDevMode(true, role);
     router.push(getDefaultRoute(role));
   };
 

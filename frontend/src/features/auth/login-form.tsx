@@ -82,14 +82,13 @@ export function LoginForm({ devModeAvailable = false }: LoginFormProps) {
       return;
     }
 
-    if (isDevAuth) {
-      setDevMode(false);
-    }
-
     setSubmitting(true);
     setActiveDemoRole(demoRole ?? null);
     try {
       const { data } = await loginApi(parsed.data);
+      if (isDevAuth) {
+        setDevMode(false);
+      }
       await refreshSession();
 
       if (data.requiresPasswordChange || data.user.status === 'invited') {
@@ -103,9 +102,13 @@ export function LoginForm({ devModeAvailable = false }: LoginFormProps) {
         setError(err.message);
       } else {
         setError(
-          locale === 'vi'
-            ? 'Không thể kết nối máy chủ. Bạn có thể chuyển sang Dev Sandbox.'
-            : 'Auth server unreachable. Switch to Dev Sandbox to preview offline.',
+          devModeAvailable
+            ? locale === 'vi'
+              ? 'Không thể kết nối máy chủ. Bạn có thể chuyển sang Dev Mode.'
+              : 'Auth server unreachable. Switch to Dev Mode to preview offline.'
+            : locale === 'vi'
+              ? 'Không thể kết nối máy chủ đăng nhập. Vui lòng thử lại.'
+              : 'Unable to reach the authentication server. Please try again.',
         );
       }
     } finally {
@@ -122,8 +125,7 @@ export function LoginForm({ devModeAvailable = false }: LoginFormProps) {
   const handleQuickRole = async (account: DemoAccount) => {
     if (quickMode === 'dev' && devModeAvailable) {
       setError(null);
-      window.localStorage.setItem('erp-dev-role', account.role);
-      setDevMode(true);
+      setDevMode(true, account.role);
       router.push(getDefaultRoute(account.role));
       router.refresh();
       return;
