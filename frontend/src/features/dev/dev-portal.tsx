@@ -120,7 +120,7 @@ export function DevPortal() {
           <div className={styles.personaGrid}>
             {ROLES.map((item) => {
               const persona = ROLE_PROFILES[item];
-              const routeCount = ROLE_ROUTES[item].length;
+              const routeCount = item === 'employee' ? 6 : ROLE_ROUTES[item].length;
               return (
                 <button
                   key={item}
