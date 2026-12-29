@@ -40,8 +40,8 @@ export const journalEntries: JournalEntry[] = [
     id: 2,
     date: '2026-12-02',
     referenceNo: 'JV-2026-0102',
-    descriptionEn: 'Cloud Infrastructure (AWS & Supabase)',
-    descriptionVi: 'Chi phí hạ tầng Cloud (AWS & Supabase)',
+    descriptionEn: 'Cloud Infrastructure (AWS & PostgreSQL)',
+    descriptionVi: 'Chi phí hạ tầng Cloud (AWS & PostgreSQL)',
     amount: 2270.5,
     status: 'posted',
     lines: [
@@ -142,7 +142,7 @@ export const invoiceList: {
   { id: 4, recipient: 'GitHub Enterprise', category: 'shopping', date: '2026-12-04', totalUsd: 640 },
   { id: 5, recipient: 'Figma Organization', category: 'shopping', date: '2026-12-05', totalUsd: 540 },
   { id: 6, recipient: 'VinaCargo JSC', category: 'travel', date: '2026-12-05', totalUsd: 8900 },
-  { id: 7, recipient: 'Supabase Inc.', category: 'electronics', date: '2026-12-06', totalUsd: 420.5 },
+  { id: 7, recipient: 'CloudDB Managed Postgres', category: 'electronics', date: '2026-12-06', totalUsd: 420.5 },
   { id: 8, recipient: 'Vercel Pro Hosting', category: 'electronics', date: '2026-12-07', totalUsd: 260 },
 ];
 

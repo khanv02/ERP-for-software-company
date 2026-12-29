@@ -7,12 +7,15 @@
 .card {
   padding: 22px 24px;
   background: var(--surface);
+  border: var(--card-border);
   border-radius: 18px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--shadow-card);
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
 }
 
 .cardTitle {
   margin: 0;
+  color: var(--text);
   font-size: 18px;
   font-weight: 600;
   line-height: 1.3;
@@ -51,13 +54,14 @@
   height: 34px;
   border: 0;
   border-radius: 8px;
-  background: #67d5f0;
-  color: #1e2440;
+  background: var(--primary-btn-bg);
+  color: var(--primary-btn-text);
   font: inherit;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  transition: filter 0.15s ease;
+  box-shadow: var(--primary-btn-shadow);
+  transition: background-color 0.16s ease, transform 0.14s ease;
 }
 
 .cyanIconBtn {
@@ -69,32 +73,44 @@
   padding: 0 14px;
 }
 
-.cyanIconBtn:hover,
-.cyanBtn:hover {
-  filter: brightness(1.06);
+.cyanIconBtn:hover:not(:disabled),
+.cyanBtn:hover:not(:disabled) {
+  background: var(--primary-btn-hover);
+  transform: translateY(-1px);
+}
+
+.cyanIconBtn:active:not(:disabled),
+.cyanBtn:active:not(:disabled) {
+  transform: scale(0.96);
 }
 
 .search {
   position: relative;
   width: 210px;
-  color: #8ea6e8;
+  color: var(--input-icon);
 }
 
 .search input {
   width: 100%;
   height: 34px;
   padding: 0 34px 0 14px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--input-border);
   border-radius: 999px;
   outline: none;
-  background: #4e4d77;
+  background: var(--input-search-bg);
   color: var(--text);
   font: inherit;
   font-size: 13px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .search input::placeholder {
-  color: #9e9dc2;
+  color: var(--input-placeholder);
+}
+
+.search input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-ring);
 }
 
 .search svg {
@@ -107,7 +123,7 @@
 
 .subTitle {
   margin: 18px 0 12px;
-  color: #dcdbf0;
+  color: var(--text-secondary);
   font-size: 14px;
   font-weight: 500;
 }
@@ -125,9 +141,9 @@
 
 .journalTable thead th {
   padding: 10px 12px;
-  background: #4f4e77;
-  color: #dcdbf0;
-  font-weight: 500;
+  background: var(--table-head-bg);
+  color: var(--table-head-text);
+  font-weight: 600;
   text-align: left;
   white-space: nowrap;
 }
@@ -160,21 +176,30 @@
 
 .entryRow td {
   padding: 11px 12px;
-  background: #595882;
-  color: #f1f0fb;
+  background: var(--table-row-bg);
+  color: var(--table-row-text);
+  border-top: 1px solid var(--table-row-border);
+  border-bottom: 1px solid var(--table-row-border);
+  transition: background-color 0.15s ease;
+}
+
+.entryRow:hover td {
+  background: var(--table-row-hover);
 }
 
 .entryRow td:first-child {
+  border-left: 1px solid var(--table-row-border);
   border-radius: 8px 0 0 8px;
 }
 
 .entryRow td:last-child {
+  border-right: 1px solid var(--table-row-border);
   border-radius: 0 8px 8px 0;
 }
 
 .refCode {
   font-weight: 600;
-  color: #fff;
+  color: var(--table-row-strong);
 }
 
 .badge {
@@ -184,20 +209,21 @@
   border-radius: 999px;
   font-size: 12px;
   font-weight: 600;
-  color: #fff;
 }
 
 .badge_posted {
-  background: #38a3f1;
+  background: var(--badge-blue-bg);
+  color: var(--badge-blue-text);
 }
 
 .badge_locked {
-  background: #6366f1;
-  color: #fff;
+  background: var(--badge-indigo-bg);
+  color: var(--badge-indigo-text);
 }
 
 .badge_draft {
-  background: #64748b;
+  background: var(--badge-muted-bg);
+  color: var(--badge-muted-text);
 }
 
 .rowActions {
@@ -216,14 +242,19 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #dcdbf0;
+  color: var(--text-muted);
   cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.14s ease;
 }
 
 .rowActionBtn:hover:not(:disabled),
 .rowActionBtnActive {
-  background: rgba(255, 255, 255, 0.14);
-  color: #fff;
+  background: var(--icon-hover-bg);
+  color: var(--text);
+}
+
+.rowActionBtn:active:not(:disabled) {
+  transform: scale(0.94);
 }
 
 .rowActionBtn:disabled,
@@ -240,8 +271,8 @@
 .detailBox {
   padding: 12px 18px;
   border-radius: 10px;
-  background: rgba(38, 37, 63, 0.55);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--detail-bg);
+  border: 1px solid var(--detail-border);
 }
 
 .detailTable {
@@ -255,13 +286,13 @@
   padding: 0 0 8px;
   border-bottom: 1px solid var(--border);
   color: var(--text-muted);
-  font-weight: 500;
+  font-weight: 600;
   text-align: left;
 }
 
 .detailTable td {
   padding: 8px 0 2px;
-  color: #e6e5f2;
+  color: var(--text-secondary);
 }
 
 .empty {
@@ -290,15 +321,20 @@
   border-bottom: 1px solid var(--border);
   color: var(--text-muted);
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
   text-align: left;
 }
 
 .invoiceTable td {
   height: 48px;
   padding: 0 8px;
-  border-bottom: 1px solid rgba(106, 105, 144, 0.55);
-  color: #e6e5f2;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  transition: background-color 0.15s ease;
+}
+
+.invoiceTable tbody tr:hover td {
+  background: var(--surface-subtle);
 }
 
 .invoiceTable tbody tr:last-child td {
@@ -307,12 +343,12 @@
 
 .invoiceTable th:first-child,
 .invoiceTable td:first-child {
-  padding-left: 0;
+  padding-left: 4px;
 }
 
 .invoiceTable th:last-child,
 .invoiceTable td:last-child {
-  padding-right: 0;
+  padding-right: 4px;
 }
 
 .recipient {
@@ -342,10 +378,14 @@
   min-height: 184px;
   padding: 20px 22px;
   border-radius: 18px;
-  background: linear-gradient(135deg, #2780e3 0%, #1956b4 100%);
-  color: #fff;
-  box-shadow: 0 12px 24px rgba(15, 23, 60, 0.35);
-  transition: opacity 0.2s ease, filter 0.2s ease;
+  background: var(--virtual-card-bg);
+  color: #ffffff;
+  box-shadow: var(--virtual-card-shadow);
+  transition: opacity 0.2s ease, filter 0.2s ease, transform 0.2s ease;
+}
+
+.virtualCard:hover {
+  transform: translateY(-2px);
 }
 
 .virtualCardDisabled {
@@ -387,7 +427,7 @@
 .cardMetaLabel {
   display: block;
   font-size: 10px;
-  opacity: 0.75;
+  opacity: 0.78;
 }
 
 .cardMetaValue {
@@ -412,15 +452,15 @@
 }
 
 .metricBlue {
-  color: #38a3f1;
+  color: var(--metric-blue);
 }
 
 .metricGreen {
-  color: #34d399;
+  color: var(--metric-green);
 }
 
 .metricRed {
-  color: #f87171;
+  color: var(--metric-red);
 }
 
 .metricLabel {
@@ -448,8 +488,8 @@
   width: 38px;
   height: 20px;
   border-radius: 999px;
-  background: #d1d5db;
-  transition: background 0.15s ease;
+  background: var(--toggle-track-off);
+  transition: background-color 0.16s ease;
 }
 
 .toggleTrack::after {
@@ -460,12 +500,13 @@
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: #fff;
-  transition: transform 0.15s ease;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
+  transition: transform 0.16s ease;
 }
 
 .toggleInput:checked + .toggleTrack {
-  background: #f87171;
+  background: var(--metric-red);
 }
 
 .toggleInput:checked + .toggleTrack::after {
@@ -485,13 +526,13 @@
   height: 8px;
   overflow: hidden;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.15);
+  background: var(--limit-track);
 }
 
 .limitFill {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #1d74d8, #59b6f7);
+  background: var(--limit-fill);
 }
 
 .limitMeta {
@@ -500,6 +541,22 @@
   margin-top: 8px;
   color: var(--text-muted);
   font-size: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cyanIconBtn,
+  .cyanBtn,
+  .rowActionBtn,
+  .virtualCard,
+  .toggleTrack,
+  .toggleTrack::after {
+    transition: none;
+  }
+  .virtualCard:hover,
+  .cyanIconBtn:hover:not(:disabled),
+  .cyanBtn:hover:not(:disabled) {
+    transform: none;
+  }
 }
 
 @media (max-width: 1200px) {

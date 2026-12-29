@@ -60,8 +60,8 @@ export function DevPortal() {
             </h1>
             <p className={styles.subtitle}>
               {locale === 'vi'
-                ? 'Dữ liệu mock hoàn toàn tách khỏi Supabase Live Auth và tự tắt ở bản production.'
-                : 'In-memory mock sandbox completely isolated from Supabase Live Auth and disabled in production.'}
+                ? 'Dữ liệu mock hoàn toàn tách khỏi PostgreSQL Live Auth và tự tắt ở bản production.'
+                : 'In-memory mock sandbox completely isolated from PostgreSQL Live Auth and disabled in production.'}
             </p>
             <div className={styles.actionRow} style={{ marginTop: 14 }}>
               <button

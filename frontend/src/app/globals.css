@@ -1,13 +1,329 @@
-:root {
+:root,
+[data-theme='classic-light'] {
+  color-scheme: light;
+
+  /* Core Canvas & Surfaces */
+  --bg: #f4f6f9;
+  --bg-radial: radial-gradient(circle at top right, #e2e8f0 0%, #f4f6f9 55%);
+  --surface: #ffffff;
+  --surface-raised: #f8fafc;
+  --surface-subtle: #f1f5f9;
+  --surface-inset: #f8fafc;
+  --surface-popover: rgba(255, 255, 255, 0.98);
+  --wave: rgba(203, 213, 225, 0.34);
+
+  /* Sidebar (Deep Executive Navy for Classic Enterprise Prestige) */
+  --sidebar-bg: #0f172a;
+  --sidebar-text: #cbd5e1;
+  --sidebar-text-hover: #ffffff;
+  --sidebar-text-active: #1d4ed8;
+  --sidebar-logout-bg: #ffffff;
+  --sidebar-logout-hover: #f1f5f9;
+  --sidebar-logout-text: #0f172a;
+  --sidebar-logout-shadow: 0 4px 12px rgba(2, 6, 23, 0.24);
+  --sidebar-shadow: 4px 0 24px rgba(15, 23, 42, 0.08);
+  --logo-stop-1: #38bdf8;
+  --logo-stop-2: #60a5fa;
+  --logo-stop-3: #818cf8;
+  --logo-fill: rgba(56, 189, 248, 0.14);
+  --logo-core: #38bdf8;
+
+  /* Typography */
+  --text: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #475569;
+  --text-subtle: #64748b;
+
+  /* Borders & Dividers */
+  --border: #e2e8f0;
+  --border-subtle: #edf2f7;
+  --border-strong: #cbd5e1;
+  --card-border: 1px solid #e2e8f0;
+
+  /* Brand & Interactive Accents */
+  --accent: #1d4ed8;
+  --accent-hover: #1e40af;
+  --accent-soft: rgba(29, 78, 216, 0.1);
+  --accent-border: rgba(29, 78, 216, 0.35);
+  --accent-ring: rgba(29, 78, 216, 0.25);
+  --accent-text: #1d4ed8;
+  --primary-btn-bg: #1d4ed8;
+  --primary-btn-hover: #1e40af;
+  --primary-btn-text: #ffffff;
+  --primary-btn-shadow: 0 2px 8px rgba(29, 78, 216, 0.22);
+  --amount: #1e40af;
+  --icon-hover-bg: rgba(15, 23, 42, 0.06);
+  --surface-hover: #f1f5f9;
+  --trigger-bg: #ffffff;
+  --trigger-border: #e2e8f0;
+  --trigger-hover-bg: #f8fafc;
+  --trigger-hover-border: #93c5fd;
+
+  /* Inputs & Tabs */
+  --input-bg: #ffffff;
+  --input-search-bg: #ffffff;
+  --input-border: #cbd5e1;
+  --input-placeholder: #94a3b8;
+  --input-icon: #64748b;
+  --tab-bar-bg: #f1f5f9;
+  --tab-active-bg: #1d4ed8;
+  --tab-active-text: #ffffff;
+
+  /* Tables */
+  --table-head-bg: #f1f5f9;
+  --table-head-text: #475569;
+  --table-row-bg: #f8fafc;
+  --table-row-hover: #eff6ff;
+  --table-row-text: #1e293b;
+  --table-row-strong: #0f172a;
+  --table-row-border: #e2e8f0;
+  --detail-bg: #f8fafc;
+  --detail-border: #e2e8f0;
+
+  /* KPI Tiles */
+  --kpi-lavender-bg: #eef2ff;
+  --kpi-lavender-border: #c7d2fe;
+  --kpi-lavender-text: #1e1b4b;
+  --kpi-light-bg: #f8fafc;
+  --kpi-light-border: #cbd5e1;
+  --kpi-light-text: #0f172a;
+  --kpi-pink-bg: #fdf2f8;
+  --kpi-pink-border: #fbcfe8;
+  --kpi-pink-text: #831843;
+  --kpi-pill-bg: rgba(15, 23, 42, 0.08);
+
+  /* Status Badges (WCAG AA+) */
+  --badge-blue-bg: #dbeafe;
+  --badge-blue-text: #1d4ed8;
+  --badge-green-bg: #dcfce7;
+  --badge-green-text: #15803d;
+  --badge-amber-bg: #fef3c7;
+  --badge-amber-text: #b45309;
+  --badge-red-bg: #fee2e2;
+  --badge-red-text: #b91c1c;
+  --badge-muted-bg: #f1f5f9;
+  --badge-muted-text: #475569;
+  --badge-indigo-bg: #e0e7ff;
+  --badge-indigo-text: #3730a3;
+
+  /* Semantic Action & Feedback Colors */
+  --btn-approve-bg: #059669;
+  --btn-approve-text: #ffffff;
+  --btn-reject-bg: #fee2e2;
+  --btn-reject-text: #b91c1c;
+  --btn-lock-bg: #d97706;
+  --btn-lock-text: #ffffff;
+  --error-bg: #fef2f2;
+  --error-border: #fecaca;
+  --error-text: #b91c1c;
+  --dev-pill-bg: #ecfdf5;
+  --dev-pill-border: #6ee7b7;
+  --dev-pill-hover-bg: #d1fae5;
+  --dev-pill-text: #047857;
+  --dev-dot: #10b981;
+  --unread-dot: #dc2626;
+  --status-badge-bg: #e0e7ff;
+  --status-badge-text: #3730a3;
+
+  /* Shadows & Overlays */
+  --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.05), 0 6px 16px -4px rgba(15, 23, 42, 0.06);
+  --shadow-card-hover: 0 4px 12px rgba(15, 23, 42, 0.08), 0 12px 24px -6px rgba(15, 23, 42, 0.09);
+  --shadow-popover: 0 14px 34px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+  --shadow-modal: 0 24px 48px rgba(15, 23, 42, 0.18), 0 4px 12px rgba(15, 23, 42, 0.08);
+  --backdrop-bg: rgba(15, 23, 42, 0.48);
+  --overlay-bg: rgba(244, 246, 249, 0.78);
+
+  /* Charts, Calendar, Pagination & Corporate Card */
+  --chart-card-bg: #ffffff;
+  --chart-axis: #64748b;
+  --chart-grid: rgba(15, 23, 42, 0.08);
+  --chart-track: #e2e8f0;
+  --chart-fill: #1d4ed8;
+  --cal-range-bg: #dbeafe;
+  --cal-range-text: #1e3a8a;
+  --pagination-accent: #1d4ed8;
+  --pagination-accent-border: rgba(29, 78, 216, 0.35);
+  --pagination-accent-hover: rgba(29, 78, 216, 0.08);
+  --metric-blue: #1d4ed8;
+  --metric-green: #059669;
+  --metric-red: #dc2626;
+  --limit-track: #e2e8f0;
+  --limit-fill: linear-gradient(90deg, #1e3a8a, #3b82f6);
+  --toggle-track-off: #cbd5e1;
+  --currency-chip-bg: #f8fafc;
+  --currency-chip-hover: #f1f5f9;
+  --currency-chip-active: #eff6ff;
+  --currency-icon: #1d4ed8;
+  --virtual-card-bg: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%);
+  --virtual-card-shadow: 0 12px 24px rgba(30, 58, 138, 0.24);
+  --status-cta-bg: linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%);
+  --status-cta-shadow: 0 10px 24px rgba(29, 78, 216, 0.28);
+
+  /* Layout */
+  --sidebar-w: 214px;
+}
+
+[data-theme='dark-indigo'] {
+  color-scheme: dark;
+
+  /* Core Canvas & Surfaces */
   --bg: #3b3a5c;
+  --bg-radial: radial-gradient(circle at top right, #2b4e86 0%, #3b3a5c 52%);
   --surface: #46456b;
   --surface-raised: #55547d;
+  --surface-subtle: #3d3c60;
+  --surface-inset: #3d3c60;
+  --surface-popover: rgba(34, 33, 60, 0.96);
   --wave: #26467a;
+
+  /* Sidebar */
+  --sidebar-bg: #46456b;
+  --sidebar-text: #dcdbf0;
+  --sidebar-text-hover: #ffffff;
+  --sidebar-text-active: #ffffff;
+  --sidebar-logout-bg: #ffffff;
+  --sidebar-logout-hover: #ececf5;
+  --sidebar-logout-text: #2d2c48;
+  --sidebar-logout-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+  --sidebar-shadow: none;
+  --logo-stop-1: #67d5f0;
+  --logo-stop-2: #9896f1;
+  --logo-stop-3: #f7a2e5;
+  --logo-fill: rgba(152, 150, 241, 0.12);
+  --logo-core: #67d5f0;
+
+  /* Typography */
   --text: #ffffff;
+  --text-secondary: #e6e5f2;
   --text-muted: #b4b3cf;
+  --text-subtle: #9e9dc2;
+
+  /* Borders & Dividers */
   --border: #6a6990;
+  --border-subtle: rgba(106, 105, 144, 0.55);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --card-border: 1px solid rgba(255, 255, 255, 0.05);
+
+  /* Brand & Interactive Accents */
   --accent: #0a7cff;
+  --accent-hover: #258bff;
+  --accent-soft: rgba(10, 124, 255, 0.22);
+  --accent-border: rgba(103, 213, 240, 0.35);
+  --accent-ring: rgba(10, 124, 255, 0.35);
+  --accent-text: #67d5f0;
+  --primary-btn-bg: #67d5f0;
+  --primary-btn-hover: #7adcf4;
+  --primary-btn-text: #1e2440;
+  --primary-btn-shadow: 0 4px 14px rgba(103, 213, 240, 0.2);
   --amount: #59b6f7;
+  --icon-hover-bg: rgba(255, 255, 255, 0.08);
+  --surface-hover: rgba(255, 255, 255, 0.08);
+  --trigger-bg: rgba(255, 255, 255, 0.04);
+  --trigger-border: rgba(255, 255, 255, 0.08);
+  --trigger-hover-bg: rgba(255, 255, 255, 0.09);
+  --trigger-hover-border: rgba(103, 213, 240, 0.35);
+
+  /* Inputs & Tabs */
+  --input-bg: #3d3c60;
+  --input-search-bg: #4e4d77;
+  --input-border: rgba(255, 255, 255, 0.14);
+  --input-placeholder: #9e9dc2;
+  --input-icon: #8ea6e8;
+  --tab-bar-bg: #3d3c60;
+  --tab-active-bg: #0a7cff;
+  --tab-active-text: #ffffff;
+
+  /* Tables */
+  --table-head-bg: #4f4e77;
+  --table-head-text: #dcdbf0;
+  --table-row-bg: #595882;
+  --table-row-hover: #62618e;
+  --table-row-text: #f1f0fb;
+  --table-row-strong: #ffffff;
+  --table-row-border: transparent;
+  --detail-bg: rgba(38, 37, 63, 0.55);
+  --detail-border: rgba(255, 255, 255, 0.08);
+
+  /* KPI Tiles */
+  --kpi-lavender-bg: #9896f1;
+  --kpi-lavender-border: transparent;
+  --kpi-lavender-text: #2d2c48;
+  --kpi-light-bg: #f0f0f4;
+  --kpi-light-border: transparent;
+  --kpi-light-text: #2f2f3f;
+  --kpi-pink-bg: #f7a2e5;
+  --kpi-pink-border: transparent;
+  --kpi-pink-text: #2d2c48;
+  --kpi-pill-bg: rgba(45, 44, 72, 0.12);
+
+  /* Status Badges */
+  --badge-blue-bg: #38a3f1;
+  --badge-blue-text: #ffffff;
+  --badge-green-bg: #34d399;
+  --badge-green-text: #163029;
+  --badge-amber-bg: #f59e0b;
+  --badge-amber-text: #1f243d;
+  --badge-red-bg: #f04438;
+  --badge-red-text: #ffffff;
+  --badge-muted-bg: #64748b;
+  --badge-muted-text: #ffffff;
+  --badge-indigo-bg: #6366f1;
+  --badge-indigo-text: #ffffff;
+
+  /* Semantic Action & Feedback Colors */
+  --btn-approve-bg: #34d399;
+  --btn-approve-text: #163029;
+  --btn-reject-bg: rgba(240, 68, 56, 0.2);
+  --btn-reject-text: #fecaca;
+  --btn-lock-bg: #f59e0b;
+  --btn-lock-text: #1f243d;
+  --error-bg: rgba(240, 68, 56, 0.18);
+  --error-border: rgba(240, 68, 56, 0.4);
+  --error-text: #fecaca;
+  --dev-pill-bg: rgba(52, 211, 153, 0.14);
+  --dev-pill-border: rgba(52, 211, 153, 0.45);
+  --dev-pill-hover-bg: rgba(52, 211, 153, 0.24);
+  --dev-pill-text: #6ee7b7;
+  --dev-dot: #34d399;
+  --unread-dot: #f04438;
+  --status-badge-bg: rgba(152, 150, 241, 0.16);
+  --status-badge-text: #c2c0ff;
+
+  /* Shadows & Overlays */
+  --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.18);
+  --shadow-card-hover: 0 12px 30px rgba(0, 0, 0, 0.28);
+  --shadow-popover: 0 18px 44px rgba(8, 7, 22, 0.45);
+  --shadow-modal: 0 20px 44px rgba(0, 0, 0, 0.36);
+  --backdrop-bg: rgba(15, 14, 30, 0.68);
+  --overlay-bg: rgba(59, 58, 92, 0.72);
+
+  /* Charts, Calendar, Pagination & Corporate Card */
+  --chart-card-bg: #403f63;
+  --chart-axis: #d4d3e8;
+  --chart-grid: rgba(255, 255, 255, 0.07);
+  --chart-track: rgba(169, 168, 227, 0.35);
+  --chart-fill: #9896f1;
+  --cal-range-bg: #d6ebfb;
+  --cal-range-text: #3b3a5c;
+  --pagination-accent: #f59e0b;
+  --pagination-accent-border: rgba(245, 158, 11, 0.4);
+  --pagination-accent-hover: rgba(245, 158, 11, 0.12);
+  --metric-blue: #38a3f1;
+  --metric-green: #34d399;
+  --metric-red: #f87171;
+  --limit-track: rgba(255, 255, 255, 0.15);
+  --limit-fill: linear-gradient(90deg, #1d74d8, #59b6f7);
+  --toggle-track-off: #d1d5db;
+  --currency-chip-bg: #55547d;
+  --currency-chip-hover: #61608c;
+  --currency-chip-active: #5b5a87;
+  --currency-icon: #dbeafe;
+  --virtual-card-bg: linear-gradient(135deg, #2780e3 0%, #1956b4 100%);
+  --virtual-card-shadow: 0 12px 24px rgba(15, 23, 60, 0.35);
+  --status-cta-bg: linear-gradient(135deg, #2d7ff9 0%, #5b6cf7 100%);
+  --status-cta-shadow: 0 12px 28px rgba(45, 127, 249, 0.34);
+
+  /* Layout */
   --sidebar-w: 214px;
 }
 
@@ -30,6 +346,27 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Smooth theme switch — only active during an explicit user toggle (never on initial paint) */
+@media (prefers-reduced-motion: no-preference) {
+  html.theme-transitioning,
+  html.theme-transitioning *,
+  html.theme-transitioning *::before,
+  html.theme-transitioning *::after {
+    transition:
+      background-color 0.24s ease,
+      border-color 0.24s ease,
+      color 0.2s ease,
+      fill 0.24s ease,
+      stroke 0.24s ease,
+      box-shadow 0.24s ease !important;
+  }
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -37,4 +374,48 @@ body {
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+}
+
+.print-only {
+  display: none;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+
+  aside,
+  header,
+  nav,
+  button,
+  input,
+  select,
+  .no-print {
+    display: none !important;
+  }
+
+  main {
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+  }
+
+  th,
+  td {
+    border: 1px solid #d1d5db !important;
+    color: #111827 !important;
+    background: #ffffff !important;
+  }
 }

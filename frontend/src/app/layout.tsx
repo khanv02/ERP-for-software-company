@@ -9,6 +9,8 @@ const poppins = Poppins({
   variable: '--font-poppins',
 });
 
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('erp-theme');document.documentElement.dataset.theme=(t==='dark-indigo'||t==='classic-light')?t:'classic-light';}catch(e){document.documentElement.dataset.theme='classic-light';}})();`;
+
 export const metadata: Metadata = {
   title: {
     default: 'ERP System',
@@ -23,7 +25,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="vi">
+    <html lang="vi" data-theme="classic-light" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body className={poppins.variable}>
         <AppProviders>{children}</AppProviders>
       </body>

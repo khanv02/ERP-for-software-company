@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   createInvoiceSchema,
   createJournalEntrySchema,
@@ -13,28 +13,76 @@ import styles from '@/components/ui/data-page.module.css';
 import type { AccountRecord } from '@/features/master-data/mock-data';
 import { useLanguage } from '@/lib/i18n';
 
+function toIsoDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function getOffsetAccountsForDirection(
+  accounts: readonly AccountRecord[],
+  direction: Invoice['direction'],
+): AccountRecord[] {
+  const active = accounts.filter((a) => a.isActive);
+  if (direction === 'ar') {
+    return active.filter((a) => a.type === 'revenue' || a.type === 'liability');
+  }
+  return active.filter((a) => a.type === 'expense' || a.type === 'asset');
+}
+
+function getDefaultOffsetAccountId(
+  accounts: readonly AccountRecord[],
+  direction: Invoice['direction'],
+): string {
+  const eligible = getOffsetAccountsForDirection(accounts, direction);
+  const preferredType = direction === 'ar' ? 'revenue' : 'expense';
+  return (
+    eligible.find((a) => a.type === preferredType)?.id ??
+    eligible[0]?.id ??
+    ''
+  );
+}
+
 interface JournalEntryModalProps {
   accounts: readonly AccountRecord[];
   onClose: () => void;
-  onCreated: (input: CreateJournalEntryInput) => void | Promise<void>;
+  onCreated: (
+    input: CreateJournalEntryInput,
+  ) => Promise<{ ok: boolean; message?: string }>;
 }
 
 export function JournalEntryModal({ accounts, onClose, onCreated }: JournalEntryModalProps) {
   const { locale, t } = useLanguage();
-  const [entryDate, setEntryDate] = useState('2026-12-07');
+  const activeAccounts = useMemo(() => accounts.filter((a) => a.isActive), [accounts]);
+  const [entryDate, setEntryDate] = useState('');
   const [description, setDescription] = useState('');
-  const [debitAccountId, setDebitAccountId] = useState(accounts[0]?.id ?? '');
+  const [debitAccountId, setDebitAccountId] = useState(activeAccounts[0]?.id ?? '');
   const [creditAccountId, setCreditAccountId] = useState(
-    accounts[5]?.id ?? accounts[1]?.id ?? '',
+    activeAccounts[1]?.id ?? activeAccounts[0]?.id ?? '',
   );
   const [amount, setAmount] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    setEntryDate((prev) => prev || toIsoDate(new Date()));
+  }, []);
+
+  const effectiveDebitId =
+    activeAccounts.some((a) => a.id === debitAccountId)
+      ? debitAccountId
+      : (activeAccounts[0]?.id ?? '');
+  const effectiveCreditId =
+    activeAccounts.some((a) => a.id === creditAccountId)
+      ? creditAccountId
+      : (activeAccounts[1]?.id ?? activeAccounts[0]?.id ?? '');
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setFormError(null);
 
-    if (debitAccountId === creditAccountId) {
+    if (effectiveDebitId === effectiveCreditId) {
       setFormError(
         locale === 'vi'
           ? 'Tài khoản Nợ và Có phải khác nhau'
@@ -48,8 +96,8 @@ export function JournalEntryModal({ accounts, onClose, onCreated }: JournalEntry
       entryDate,
       description: description.trim(),
       lines: [
-        { accountId: debitAccountId, debitUsd: numericAmount, creditUsd: 0 },
-        { accountId: creditAccountId, debitUsd: 0, creditUsd: numericAmount },
+        { accountId: effectiveDebitId, debitUsd: numericAmount, creditUsd: 0 },
+        { accountId: effectiveCreditId, debitUsd: 0, creditUsd: numericAmount },
       ],
     });
 
@@ -58,8 +106,22 @@ export function JournalEntryModal({ accounts, onClose, onCreated }: JournalEntry
       return;
     }
 
-    await onCreated(parsed.data);
-    onClose();
+    setSubmitting(true);
+    try {
+      const result = await onCreated(parsed.data);
+      if (!result.ok) {
+        setFormError(
+          result.message ??
+            (locale === 'vi'
+              ? 'Không thể ghi sổ bút toán. Vui lòng thử lại.'
+              : 'Failed to post journal entry. Please try again.'),
+        );
+        return;
+      }
+      onClose();
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -113,10 +175,10 @@ export function JournalEntryModal({ accounts, onClose, onCreated }: JournalEntry
             </span>
             <select
               className={styles.formInput}
-              value={debitAccountId}
+              value={effectiveDebitId}
               onChange={(e) => setDebitAccountId(e.target.value)}
             >
-              {accounts.map((acc) => (
+              {activeAccounts.map((acc) => (
                 <option key={acc.id} value={acc.id}>
                   {acc.code} · {locale === 'vi' ? acc.nameVi : acc.nameEn}
                 </option>
@@ -129,10 +191,10 @@ export function JournalEntryModal({ accounts, onClose, onCreated }: JournalEntry
             </span>
             <select
               className={styles.formInput}
-              value={creditAccountId}
+              value={effectiveCreditId}
               onChange={(e) => setCreditAccountId(e.target.value)}
             >
-              {accounts.map((acc) => (
+              {activeAccounts.map((acc) => (
                 <option key={acc.id} value={acc.id}>
                   {acc.code} · {locale === 'vi' ? acc.nameVi : acc.nameEn}
                 </option>
@@ -149,7 +211,7 @@ export function JournalEntryModal({ accounts, onClose, onCreated }: JournalEntry
           <button type="button" className={styles.secondaryBtn} onClick={onClose}>
             {t.dashboard.cancel}
           </button>
-          <button type="submit" className={styles.primaryBtn}>
+          <button type="submit" className={styles.primaryBtn} disabled={submitting}>
             {locale === 'vi' ? 'Ghi sổ' : 'Post Entry'}
           </button>
         </div>
@@ -161,7 +223,9 @@ export function JournalEntryModal({ accounts, onClose, onCreated }: JournalEntry
 interface InvoiceModalProps {
   accounts: readonly AccountRecord[];
   onClose: () => void;
-  onCreated: (input: CreateInvoiceInput) => void | Promise<void>;
+  onCreated: (
+    input: CreateInvoiceInput,
+  ) => Promise<{ ok: boolean; message?: string }>;
 }
 
 export function InvoiceModal({ accounts, onClose, onCreated }: InvoiceModalProps) {
@@ -169,13 +233,35 @@ export function InvoiceModal({ accounts, onClose, onCreated }: InvoiceModalProps
   const [invoiceNo, setInvoiceNo] = useState('');
   const [direction, setDirection] = useState<Invoice['direction']>('ar');
   const [counterparty, setCounterparty] = useState('');
-  const [offsetAccountId, setOffsetAccountId] = useState(
-    accounts[5]?.id ?? accounts[0]?.id ?? '',
+  const eligibleOffsetAccounts = useMemo(
+    () => getOffsetAccountsForDirection(accounts, direction),
+    [accounts, direction],
   );
-  const [issueDate, setIssueDate] = useState('2026-12-07');
-  const [dueDate, setDueDate] = useState('2026-12-21');
+  const [offsetAccountId, setOffsetAccountId] = useState(() =>
+    getDefaultOffsetAccountId(accounts, 'ar'),
+  );
+  const [issueDate, setIssueDate] = useState('');
+  const [dueDate, setDueDate] = useState('');
   const [totalUsd, setTotalUsd] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    const today = new Date();
+    const due = new Date(today);
+    due.setDate(due.getDate() + 14);
+    setIssueDate((prev) => prev || toIsoDate(today));
+    setDueDate((prev) => prev || toIsoDate(due));
+  }, []);
+
+  const effectiveOffsetAccountId = eligibleOffsetAccounts.some((a) => a.id === offsetAccountId)
+    ? offsetAccountId
+    : getDefaultOffsetAccountId(accounts, direction);
+
+  const handleDirectionChange = (nextDirection: Invoice['direction']) => {
+    setDirection(nextDirection);
+    setOffsetAccountId(getDefaultOffsetAccountId(accounts, nextDirection));
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -185,7 +271,7 @@ export function InvoiceModal({ accounts, onClose, onCreated }: InvoiceModalProps
       invoiceNo: invoiceNo.trim(),
       direction,
       projectId: null,
-      offsetAccountId,
+      offsetAccountId: effectiveOffsetAccountId,
       counterparty: counterparty.trim(),
       issueDate,
       dueDate,
@@ -197,8 +283,22 @@ export function InvoiceModal({ accounts, onClose, onCreated }: InvoiceModalProps
       return;
     }
 
-    await onCreated(parsed.data);
-    onClose();
+    setSubmitting(true);
+    try {
+      const result = await onCreated(parsed.data);
+      if (!result.ok) {
+        setFormError(
+          result.message ??
+            (locale === 'vi'
+              ? 'Không thể tạo hóa đơn. Vui lòng kiểm tra lại.'
+              : 'Failed to create invoice. Please check your input.'),
+        );
+        return;
+      }
+      onClose();
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -232,7 +332,7 @@ export function InvoiceModal({ accounts, onClose, onCreated }: InvoiceModalProps
             <select
               className={styles.formInput}
               value={direction}
-              onChange={(e) => setDirection(e.target.value as Invoice['direction'])}
+              onChange={(e) => handleDirectionChange(e.target.value as Invoice['direction'])}
             >
               <option value="ar">
                 AR — {locale === 'vi' ? 'Phải thu' : 'Receivable'}
@@ -259,10 +359,10 @@ export function InvoiceModal({ accounts, onClose, onCreated }: InvoiceModalProps
             </span>
             <select
               className={styles.formInput}
-              value={offsetAccountId}
+              value={effectiveOffsetAccountId}
               onChange={(e) => setOffsetAccountId(e.target.value)}
             >
-              {accounts.map((acc) => (
+              {eligibleOffsetAccounts.map((acc) => (
                 <option key={acc.id} value={acc.id}>
                   {acc.code} · {locale === 'vi' ? acc.nameVi : acc.nameEn}
                 </option>
@@ -316,8 +416,94 @@ export function InvoiceModal({ accounts, onClose, onCreated }: InvoiceModalProps
           <button type="button" className={styles.secondaryBtn} onClick={onClose}>
             {t.dashboard.cancel}
           </button>
-          <button type="submit" className={styles.primaryBtn}>
+          <button type="submit" className={styles.primaryBtn} disabled={submitting}>
             {locale === 'vi' ? 'Tạo hóa đơn' : 'Create Invoice'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+interface CreditNoteModalProps {
+  invoiceLabel: string;
+  amountFormatted: string;
+  onClose: () => void;
+  onConfirm: (reason: string) => Promise<{ ok: boolean; message?: string }>;
+}
+
+export function CreditNoteModal({
+  invoiceLabel,
+  amountFormatted,
+  onClose,
+  onConfirm,
+}: CreditNoteModalProps) {
+  const { t } = useLanguage();
+  const [reason, setReason] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+
+    const trimmed = reason.trim();
+    if (trimmed.length < 3) {
+      setFormError(t.transactionsPage.creditNoteReasonMin);
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const result = await onConfirm(trimmed);
+      if (!result.ok) {
+        setFormError(result.message ?? t.transactionsPage.creditNoteReasonMin);
+        return;
+      }
+      onClose();
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Modal open onClose={onClose} ariaLabel={t.transactionsPage.creditNoteTitle}>
+      <form className={styles.modal} onSubmit={(e) => void handleSubmit(e)}>
+        <h3 className={styles.modalTitle}>{t.transactionsPage.creditNoteTitle}</h3>
+        <p className={styles.modalText}>
+          <strong>{invoiceLabel}</strong> ({amountFormatted}) — {t.transactionsPage.creditNoteSubtitle}
+        </p>
+        <div className={styles.formGrid}>
+          <label className={`${styles.formField} ${styles.formFieldFull}`}>
+            <span className={styles.formLabel}>{t.transactionsPage.creditNoteReason}</span>
+            <input
+              type="text"
+              className={styles.formInput}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder={t.transactionsPage.creditNotePlaceholder}
+              minLength={3}
+              maxLength={500}
+              required
+            />
+          </label>
+        </div>
+        {formError && (
+          <p className={styles.formError} role="alert">
+            {formError}
+          </p>
+        )}
+        <div className={styles.modalActions}>
+          <button type="button" className={styles.secondaryBtn} onClick={onClose}>
+            {t.dashboard.cancel}
+          </button>
+          <button
+            type="submit"
+            className={`${styles.actionBtn} ${styles.rejectBtn}`}
+            style={{ height: 36, padding: '0 14px', fontSize: 13 }}
+            disabled={submitting}
+          >
+            {t.transactionsPage.creditNote}
           </button>
         </div>
       </form>

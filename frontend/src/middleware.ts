@@ -1,15 +1,18 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { createServerClient, type CookieOptions } from '@supabase/ssr';
-import { canAccessRoute, getDefaultRoute, isUserRole } from '@erp/shared';
-import { isSupabaseConfigured } from '@/lib/supabase';
+import { canAccessRoute, getDefaultRoute, isUserRole, type Profile } from '@erp/shared';
 
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? '';
-const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '';
+const SESSION_COOKIE = 'erp_session';
 const DEV_MODE_COOKIE = 'erp-dev-mode';
 
-function redirectTo(request: NextRequest, pathname: string) {
+function redirectTo(request: NextRequest, pathname: string, query?: Record<string, string>) {
   const url = request.nextUrl.clone();
   url.pathname = pathname;
+  url.search = '';
+  if (query) {
+    for (const [k, v] of Object.entries(query)) {
+      url.searchParams.set(k, v);
+    }
+  }
   return NextResponse.redirect(url);
 }
 
@@ -19,10 +22,9 @@ export async function middleware(request: NextRequest) {
   const isDevRoute = pathname === '/dev-mode' || pathname.startsWith('/dev-mode/');
   const isHealthRoute = pathname === '/health';
   const isLoginRoute = pathname === '/login';
-  const isAuthCallback = pathname === '/auth/callback';
   const isSetPasswordRoute = pathname === '/set-password';
 
-  if (isAuthCallback || isHealthRoute) {
+  if (isHealthRoute) {
     return NextResponse.next();
   }
 
@@ -39,64 +41,78 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  if (!isSupabaseConfigured()) {
-    if (!isDevRuntime) {
-      return NextResponse.json(
-        { error: { code: 'AUTH_UNAVAILABLE', message: 'Supabase Auth is not configured' } },
-        { status: 503 },
-      );
+  const sessionToken = request.cookies.get(SESSION_COOKIE)?.value;
+  if (!sessionToken) {
+    return isLoginRoute ? NextResponse.next() : redirectTo(request, '/login');
+  }
+
+  const internalApiBase =
+    process.env.INTERNAL_API_URL ||
+    process.env.NEXT_PUBLIC_API_URL ||
+    'http://localhost:4000';
+
+  let profile: Profile | null = null;
+  let clearStaleCookie = false;
+  let accountInactive = false;
+
+  try {
+    const apiRes = await fetch(`${internalApiBase}/api/v1/me`, {
+      headers: {
+        cookie: request.headers.get('cookie') ?? '',
+      },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(4000),
+    });
+
+    if (apiRes.ok) {
+      const json = (await apiRes.json().catch(() => null)) as { data?: Profile } | null;
+      profile = json?.data ?? null;
+    } else if (apiRes.status === 403) {
+      const errJson = (await apiRes.json().catch(() => null)) as {
+        error?: { code?: string };
+      } | null;
+      if (errJson?.error?.code === 'ACCOUNT_INACTIVE') {
+        accountInactive = true;
+      }
+      clearStaleCookie = true;
+    } else if (apiRes.status === 401) {
+      clearStaleCookie = true;
     }
-    return redirectTo(request, '/dev-mode');
+  } catch {
+    profile = null;
   }
 
-  let response = NextResponse.next({ request });
-
-  const supabase = createServerClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-    cookies: {
-      getAll() {
-        return request.cookies.getAll();
-      },
-      setAll(
-        cookiesToSet: { name: string; value: string; options?: CookieOptions }[],
-      ) {
-        cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
-        response = NextResponse.next({ request });
-        cookiesToSet.forEach(({ name, value, options }) =>
-          response.cookies.set(name, value, options),
-        );
-      },
-    },
-  });
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    return isLoginRoute ? response : redirectTo(request, '/login');
+  if (accountInactive || profile?.status === 'inactive') {
+    const alreadyInactiveError =
+      isLoginRoute && request.nextUrl.searchParams.get('error') === 'inactive';
+    const res = alreadyInactiveError
+      ? NextResponse.next()
+      : redirectTo(request, '/login', { error: 'inactive' });
+    res.cookies.delete(SESSION_COOKIE);
+    return res;
   }
+
+  if (!profile || !isUserRole(profile.role)) {
+    const res = isLoginRoute ? NextResponse.next() : redirectTo(request, '/login');
+    if (clearStaleCookie) {
+      res.cookies.delete(SESSION_COOKIE);
+    }
+    return res;
+  }
+
+  if (profile.status === 'invited') {
+    return isSetPasswordRoute
+      ? NextResponse.next()
+      : redirectTo(request, '/set-password');
+  }
+
+  const activeRole = profile.role;
 
   if (isSetPasswordRoute) {
-    return response;
+    return NextResponse.next();
   }
 
-  // Enforce RBAC on the Next.js server using authoritative profiles.role (V2).
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role, status')
-    .eq('id', user.id)
-    .maybeSingle();
-
-  const activeRole =
-    profile && profile.status !== 'inactive' && isUserRole(profile.role)
-      ? profile.role
-      : null;
-
-  if (!activeRole) {
-    return isLoginRoute ? response : redirectTo(request, '/login');
-  }
-
-  if (isLoginRoute) {
+  if (isLoginRoute || pathname === '/') {
     return redirectTo(request, getDefaultRoute(activeRole));
   }
 
@@ -104,7 +120,7 @@ export async function middleware(request: NextRequest) {
     return redirectTo(request, getDefaultRoute(activeRole));
   }
 
-  return response;
+  return NextResponse.next();
 }
 
 export const config = {

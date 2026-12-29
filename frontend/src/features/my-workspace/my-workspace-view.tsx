@@ -1,10 +1,13 @@
 'use client';
 
-import { useState } from 'react';
-import { CalendarPlus, Clock } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { CalendarPlus, Clock, Download, Printer, RotateCcw, Trash2 } from 'lucide-react';
+import type { LeaveRequest, Timesheet } from '@erp/shared';
 import { Pagination } from '@/components/ui/pagination';
 import { approvalStatusTone } from '@/components/ui/status-badge';
 import styles from '@/components/ui/data-page.module.css';
+import { downloadCsv } from '@/lib/csv';
+import { useCurrency } from '@/lib/currency-context';
 import { useErpStore } from '@/lib/erp-store';
 import { useLanguage } from '@/lib/i18n';
 import { paginate } from '@/lib/paginate';
@@ -17,13 +20,16 @@ type ModalKind = 'timesheet' | 'leave' | null;
 const PAGE_SIZE = 5;
 
 export function MyWorkspaceView() {
-  const { t } = useLanguage();
+  const { locale, t } = useLanguage();
+  const { formatMoney } = useCurrency();
   const { profile, me } = useRole();
   const [tab, setTab] = useState<WorkspaceTab>('timesheets');
   const [page, setPage] = useState(1);
   const [modal, setModal] = useState<ModalKind>(null);
+  const [editingTimesheet, setEditingTimesheet] = useState<Timesheet | null>(null);
+  const [editingLeave, setEditingLeave] = useState<LeaveRequest | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [submittingId, setSubmittingId] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   const {
     profiles,
@@ -35,7 +41,11 @@ export function MyWorkspaceView() {
     loadingMore,
     loadMore,
     createTimesheet,
+    updateTimesheet,
+    deleteTimesheet,
     createLeaveRequest,
+    updateLeaveRequest,
+    deleteLeaveRequest,
     submitTimesheet,
     submitLeaveRequest,
   } = useErpStore();
@@ -45,9 +55,36 @@ export function MyWorkspaceView() {
   const leaves = allLeaves.filter((l) => l.employeeId === profile.profileId);
 
   const myProfile = profiles.find((p) => p.id === profile.profileId);
-  const lockedPeriods = payrollPeriods.filter((p) => p.status === 'locked');
+  const lockedPeriods = useMemo(
+    () =>
+      payrollPeriods
+        .filter((p) => p.status === 'locked')
+        .sort((a, b) => b.periodKey.localeCompare(a.periodKey)),
+    [payrollPeriods],
+  );
   const latestLocked = lockedPeriods[0];
   const hoursThisWeek = timesheets[0]?.hours ?? 0;
+
+  const latestPayslip = useMemo(() => {
+    if (!latestLocked) return null;
+    const lockedHours = timesheets
+      .filter((ts) => ts.payrollPeriodId === latestLocked.id || (ts.status === 'locked' && ts.weekStart >= latestLocked.startDate && ts.weekStart <= latestLocked.endDate))
+      .reduce((sum, ts) => sum + ts.hours, 0);
+    const lockedLeaves = leaves
+      .filter((l) => l.payrollPeriodId === latestLocked.id || (l.status === 'locked' && l.startDate >= latestLocked.startDate && l.startDate <= latestLocked.endDate))
+      .reduce((sum, l) => sum + l.days, 0);
+    const hourlyRateUsd = myProfile?.hourlyRateUsd ?? me?.hourlyRateUsd ?? 0;
+    const grossUsd = Number((lockedHours * hourlyRateUsd).toFixed(2));
+    return {
+      periodKey: latestLocked.periodKey,
+      startDate: latestLocked.startDate,
+      endDate: latestLocked.endDate,
+      lockedHours: Number(lockedHours.toFixed(2)),
+      lockedLeaves: Number(lockedLeaves.toFixed(1)),
+      hourlyRateUsd,
+      grossUsd,
+    };
+  }, [latestLocked, leaves, me?.hourlyRateUsd, myProfile?.hourlyRateUsd, timesheets]);
 
   const timesheetSlice = paginate(timesheets, page, PAGE_SIZE);
   const leaveSlice = paginate(leaves, page, PAGE_SIZE);
@@ -73,8 +110,60 @@ export function MyWorkspaceView() {
               ? `${latestLocked.periodKey} · ${t.hrPage.locked}`
               : '—'}
           </p>
+          {latestPayslip && (
+            <div className={styles.toolbar} style={{ marginTop: 8 }}>
+              <button
+                type="button"
+                className={styles.secondaryBtn}
+                onClick={() =>
+                  downloadCsv(
+                    `payslip-${latestPayslip.periodKey}.csv`,
+                    ['Employee', 'Period', 'Locked Hours', 'Hourly Rate (USD)', 'Locked Leave Days', 'Estimated Gross (USD)'],
+                    [[
+                      myProfile?.fullName ?? me?.fullName ?? profile.name,
+                      latestPayslip.periodKey,
+                      latestPayslip.lockedHours,
+                      latestPayslip.hourlyRateUsd,
+                      latestPayslip.lockedLeaves,
+                      latestPayslip.grossUsd,
+                    ]],
+                  )
+                }
+              >
+                <Download size={14} aria-hidden />
+                CSV
+              </button>
+              <button
+                type="button"
+                className={styles.secondaryBtn}
+                onClick={() => window.print()}
+              >
+                <Printer size={14} aria-hidden />
+                PDF
+              </button>
+            </div>
+          )}
         </article>
       </div>
+
+      {latestPayslip && (
+        <section className="print-only" style={{ marginBottom: 16 }}>
+          <h2>
+            {locale === 'vi' ? 'Phiếu lương kỳ' : 'Payslip'} — {latestPayslip.periodKey}
+          </h2>
+          <p>
+            {myProfile?.fullName ?? me?.fullName ?? profile.name} ({latestPayslip.startDate} → {latestPayslip.endDate})
+          </p>
+          <p>
+            {locale === 'vi' ? 'Giờ chốt:' : 'Locked hours:'} {latestPayslip.lockedHours}h ·{' '}
+            {locale === 'vi' ? 'Đơn giá:' : 'Hourly rate:'} {formatMoney(latestPayslip.hourlyRateUsd, true)}/h ·{' '}
+            {locale === 'vi' ? 'Nghỉ phép:' : 'Leave days:'} {latestPayslip.lockedLeaves}d ·{' '}
+            <strong>
+              {locale === 'vi' ? 'Tạm tính:' : 'Estimated gross:'} {formatMoney(latestPayslip.grossUsd, true)}
+            </strong>
+          </p>
+        </section>
+      )}
 
       <section className={styles.card} aria-labelledby="workspace-title">
         <div className={styles.header}>
@@ -167,32 +256,74 @@ export function MyWorkspaceView() {
                           {t.approvalStatuses[ts.status]}
                         </span>
                         {ts.status === 'rejected' && ts.rejectionReason && (
-                          <div style={{ fontSize: 12, color: '#dc2626', marginTop: 4, maxWidth: 240 }}>
+                          <div className={styles.reasonNote}>
                             {ts.rejectionReason}
                           </div>
                         )}
                       </td>
                       <td className={styles.alignRight}>
                         {ts.status === 'draft' ? (
+                          <div className={styles.actionGroup}>
+                            <button
+                              type="button"
+                              disabled={busyId === ts.id}
+                              className={`${styles.actionBtn} ${styles.approveBtn}`}
+                              onClick={async () => {
+                                setBusyId(ts.id);
+                                try {
+                                  const result = await submitTimesheet(ts.id);
+                                  if (!result.ok) {
+                                    setSubmitError(
+                                      result.code === 'PERIOD_LOCKED'
+                                        ? t.myWorkspacePage.lockedPeriodError
+                                        : (result.message ?? t.myWorkspacePage.invalidInput),
+                                    );
+                                    return;
+                                  }
+                                  setSubmitError(null);
+                                } finally {
+                                  setBusyId(null);
+                                }
+                              }}
+                            >
+                              {t.myWorkspacePage.submit}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyId === ts.id}
+                              className={`${styles.actionBtn} ${styles.rejectBtn}`}
+                              aria-label={t.myWorkspacePage.deleteDraft}
+                              onClick={async () => {
+                                setBusyId(ts.id);
+                                try {
+                                  const result = await deleteTimesheet(ts.id);
+                                  if (!result.ok) {
+                                    setSubmitError(
+                                      result.message ?? t.myWorkspacePage.invalidInput,
+                                    );
+                                    return;
+                                  }
+                                  setSubmitError(null);
+                                } finally {
+                                  setBusyId(null);
+                                }
+                              }}
+                            >
+                              <Trash2 size={13} aria-hidden /> {t.myWorkspacePage.deleteDraft}
+                            </button>
+                          </div>
+                        ) : ts.status === 'rejected' ? (
                           <button
                             type="button"
-                            disabled={submittingId === ts.id}
+                            disabled={busyId === ts.id}
                             className={`${styles.actionBtn} ${styles.approveBtn}`}
-                            onClick={async () => {
-                              setSubmittingId(ts.id);
-                              try {
-                                const result = await submitTimesheet(ts.id);
-                                if (!result.ok && result.code === 'PERIOD_LOCKED') {
-                                  setSubmitError(t.myWorkspacePage.lockedPeriodError);
-                                  return;
-                                }
-                                setSubmitError(null);
-                              } finally {
-                                setSubmittingId(null);
-                              }
+                            onClick={() => {
+                              setSubmitError(null);
+                              setEditingTimesheet(ts);
                             }}
                           >
-                            {t.myWorkspacePage.submit}
+                            <RotateCcw size={13} aria-hidden />{' '}
+                            {t.myWorkspacePage.editAndResubmit}
                           </button>
                         ) : (
                           '—'
@@ -240,32 +371,74 @@ export function MyWorkspaceView() {
                           {t.approvalStatuses[leave.status]}
                         </span>
                         {leave.status === 'rejected' && leave.rejectionReason && (
-                          <div style={{ fontSize: 12, color: '#dc2626', marginTop: 4, maxWidth: 240 }}>
+                          <div className={styles.reasonNote}>
                             {leave.rejectionReason}
                           </div>
                         )}
                       </td>
                       <td className={styles.alignRight}>
                         {leave.status === 'draft' ? (
+                          <div className={styles.actionGroup}>
+                            <button
+                              type="button"
+                              disabled={busyId === leave.id}
+                              className={`${styles.actionBtn} ${styles.approveBtn}`}
+                              onClick={async () => {
+                                setBusyId(leave.id);
+                                try {
+                                  const result = await submitLeaveRequest(leave.id);
+                                  if (!result.ok) {
+                                    setSubmitError(
+                                      result.code === 'PERIOD_LOCKED'
+                                        ? t.myWorkspacePage.lockedPeriodError
+                                        : (result.message ?? t.myWorkspacePage.invalidInput),
+                                    );
+                                    return;
+                                  }
+                                  setSubmitError(null);
+                                } finally {
+                                  setBusyId(null);
+                                }
+                              }}
+                            >
+                              {t.myWorkspacePage.submit}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyId === leave.id}
+                              className={`${styles.actionBtn} ${styles.rejectBtn}`}
+                              aria-label={t.myWorkspacePage.deleteDraft}
+                              onClick={async () => {
+                                setBusyId(leave.id);
+                                try {
+                                  const result = await deleteLeaveRequest(leave.id);
+                                  if (!result.ok) {
+                                    setSubmitError(
+                                      result.message ?? t.myWorkspacePage.invalidInput,
+                                    );
+                                    return;
+                                  }
+                                  setSubmitError(null);
+                                } finally {
+                                  setBusyId(null);
+                                }
+                              }}
+                            >
+                              <Trash2 size={13} aria-hidden /> {t.myWorkspacePage.deleteDraft}
+                            </button>
+                          </div>
+                        ) : leave.status === 'rejected' ? (
                           <button
                             type="button"
-                            disabled={submittingId === leave.id}
+                            disabled={busyId === leave.id}
                             className={`${styles.actionBtn} ${styles.approveBtn}`}
-                            onClick={async () => {
-                              setSubmittingId(leave.id);
-                              try {
-                                const result = await submitLeaveRequest(leave.id);
-                                if (!result.ok && result.code === 'PERIOD_LOCKED') {
-                                  setSubmitError(t.myWorkspacePage.lockedPeriodError);
-                                  return;
-                                }
-                                setSubmitError(null);
-                              } finally {
-                                setSubmittingId(null);
-                              }
+                            onClick={() => {
+                              setSubmitError(null);
+                              setEditingLeave(leave);
                             }}
                           >
-                            {t.myWorkspacePage.submit}
+                            <RotateCcw size={13} aria-hidden />{' '}
+                            {t.myWorkspacePage.editAndResubmit}
                           </button>
                         ) : (
                           '—'
@@ -316,6 +489,43 @@ export function MyWorkspaceView() {
             const ok = await createLeaveRequest(entry);
             if (ok) setPage(1);
             return ok;
+          }}
+        />
+      )}
+
+      {editingTimesheet && (
+        <TimesheetModal
+          employeeId={profile.profileId}
+          employeeName={profile.name}
+          projects={projects}
+          lockedPeriods={lockedPeriods}
+          initialEntry={editingTimesheet}
+          onClose={() => setEditingTimesheet(null)}
+          onUpdated={async (id, input, resubmit) => {
+            const patchRes = await updateTimesheet(id, input);
+            if (!patchRes.ok) return patchRes;
+            if (resubmit) {
+              return submitTimesheet(id);
+            }
+            return patchRes;
+          }}
+        />
+      )}
+
+      {editingLeave && (
+        <LeaveRequestModal
+          employeeId={profile.profileId}
+          employeeName={profile.name}
+          lockedPeriods={lockedPeriods}
+          initialEntry={editingLeave}
+          onClose={() => setEditingLeave(null)}
+          onUpdated={async (id, input, resubmit) => {
+            const patchRes = await updateLeaveRequest(id, input);
+            if (!patchRes.ok) return patchRes;
+            if (resubmit) {
+              return submitLeaveRequest(id);
+            }
+            return patchRes;
           }}
         />
       )}

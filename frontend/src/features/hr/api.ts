@@ -5,12 +5,14 @@ import type {
   Paginated,
   PayrollPeriod,
   RejectInput,
+  UpdateLeaveRequestInput,
 } from '@erp/shared';
 import { apiFetch } from '@/lib/api-client';
 
-export function fetchLeaveRequests(cursor?: string, limit = 50) {
+export function fetchLeaveRequests(cursor?: string, limit = 50, q?: string) {
   const qs = new URLSearchParams({ limit: String(limit) });
   if (cursor) qs.set('cursor', cursor);
+  if (q) qs.set('q', q);
   return apiFetch<Paginated<LeaveRequest>>(`/api/v1/leave-requests?${qs.toString()}`);
 }
 
@@ -18,6 +20,19 @@ export function createLeaveRequestApi(input: CreateLeaveRequestInput) {
   return apiFetch<{ data: LeaveRequest }>('/api/v1/leave-requests', {
     method: 'POST',
     body: JSON.stringify(input),
+  });
+}
+
+export function updateLeaveRequestApi(id: string, input: UpdateLeaveRequestInput) {
+  return apiFetch<{ data: LeaveRequest }>(`/api/v1/leave-requests/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+export function deleteLeaveRequestApi(id: string) {
+  return apiFetch<{ data: { id: string; deleted: boolean } }>(`/api/v1/leave-requests/${id}`, {
+    method: 'DELETE',
   });
 }
 

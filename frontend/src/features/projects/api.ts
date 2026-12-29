@@ -5,12 +5,14 @@ import type {
   Project,
   RejectInput,
   Timesheet,
+  UpdateTimesheetInput,
 } from '@erp/shared';
 import { apiFetch } from '@/lib/api-client';
 
-export function fetchProjects(cursor?: string, limit = 50) {
+export function fetchProjects(cursor?: string, limit = 50, q?: string) {
   const qs = new URLSearchParams({ limit: String(limit) });
   if (cursor) qs.set('cursor', cursor);
+  if (q) qs.set('q', q);
   return apiFetch<Paginated<Project>>(`/api/v1/projects?${qs.toString()}`);
 }
 
@@ -21,9 +23,10 @@ export function createProject(input: CreateProjectInput) {
   });
 }
 
-export function fetchTimesheets(cursor?: string, limit = 50) {
+export function fetchTimesheets(cursor?: string, limit = 50, q?: string) {
   const qs = new URLSearchParams({ limit: String(limit) });
   if (cursor) qs.set('cursor', cursor);
+  if (q) qs.set('q', q);
   return apiFetch<Paginated<Timesheet>>(`/api/v1/timesheets?${qs.toString()}`);
 }
 
@@ -31,6 +34,19 @@ export function createTimesheet(input: CreateTimesheetInput) {
   return apiFetch<{ data: Timesheet }>('/api/v1/timesheets', {
     method: 'POST',
     body: JSON.stringify(input),
+  });
+}
+
+export function updateTimesheetApi(id: string, input: UpdateTimesheetInput) {
+  return apiFetch<{ data: Timesheet }>(`/api/v1/timesheets/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+export function deleteTimesheetApi(id: string) {
+  return apiFetch<{ data: { id: string; deleted: boolean } }>(`/api/v1/timesheets/${id}`, {
+    method: 'DELETE',
   });
 }
 

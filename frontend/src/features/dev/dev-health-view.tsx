@@ -5,18 +5,17 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
-import { Activity, ArrowRight, RefreshCw, Server, ShieldCheck } from 'lucide-react';
-import type { FxRates } from '@erp/shared';
+import { Activity, ArrowRight, BookOpen, Database, ExternalLink, RefreshCw, Server } from 'lucide-react';
+import type { FxRates, Profile } from '@erp/shared';
 import dataStyles from '@/components/ui/data-page.module.css';
+import { API_BASE } from '@/lib/api-client';
 import { formatCurrencyAmount } from '@/lib/currency';
 import { useLanguage } from '@/lib/i18n';
 import { useRole } from '@/lib/role-context';
-import { isSupabaseConfigured } from '@/lib/supabase';
 import styles from './dev-ui.module.css';
 
 gsap.registerPlugin(useGSAP);
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 const RING_RADIUS = 58;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
@@ -25,22 +24,16 @@ interface ProbeState {
   apiStatus: string;
   apiLatency: number | null;
   apiService: string;
+  postgresStatus: string;
+  redisStatus: string;
   fxOk: boolean;
   fxSource: string;
   fxLatency: number | null;
   fxSummary: string;
-  supabaseOk: boolean;
-  supabaseHost: string;
-}
-
-function getSupabaseHost(): string {
-  const raw = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  if (!raw) return '—';
-  try {
-    return new URL(raw).host;
-  } catch {
-    return 'invalid-url';
-  }
+  authOk: boolean;
+  authStatus: string;
+  authLatency: number | null;
+  authDetail: string;
 }
 
 export function DevHealthView() {
@@ -54,12 +47,16 @@ export function DevHealthView() {
     apiStatus: 'Checking...',
     apiLatency: null,
     apiService: 'erp-backend',
+    postgresStatus: 'checking',
+    redisStatus: 'checking',
     fxOk: false,
     fxSource: 'Checking...',
     fxLatency: null,
     fxSummary: '—',
-    supabaseOk: isSupabaseConfigured(),
-    supabaseHost: getSupabaseHost(),
+    authOk: false,
+    authStatus: 'Checking...',
+    authLatency: null,
+    authDetail: '—',
   });
 
   useGSAP(
@@ -85,16 +82,25 @@ export function DevHealthView() {
     let apiStatus = 'Offline';
     let apiLatency: number | null = null;
     let apiService = 'erp-backend';
+    let postgresStatus = 'down';
+    let redisStatus = 'down';
 
     const hStart = performance.now();
     try {
       const res = await fetch(`${API_BASE}/health`, { cache: 'no-store' });
       apiLatency = Math.round(performance.now() - hStart);
       if (res.ok) {
-        const json = (await res.json()) as { status?: string; service?: string };
+        const json = (await res.json()) as {
+          status?: string;
+          service?: string;
+          database?: string;
+          checks?: { postgres?: string; redis?: string };
+        };
         apiOk = json.status === 'ok';
         apiStatus = `HTTP ${res.status}`;
-        apiService = json.service ?? 'erp-backend';
+        postgresStatus = json.checks?.postgres ?? json.database ?? (apiOk ? 'up' : 'down');
+        redisStatus = json.checks?.redis ?? 'disabled';
+        apiService = `${json.service ?? 'erp-backend'} · PG:${postgresStatus} · Redis:${redisStatus}`;
       } else {
         apiStatus = `HTTP ${res.status}`;
       }
@@ -128,17 +134,53 @@ export function DevHealthView() {
       fxLatency = Math.round(performance.now() - fxStart);
     }
 
+    let authOk = false;
+    let authStatus = 'Offline';
+    let authLatency: number | null = null;
+    let authDetail = `${API_BASE}/api/v1/me`;
+
+    const authStart = performance.now();
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/me`, {
+        cache: 'no-store',
+        credentials: 'include',
+      });
+      authLatency = Math.round(performance.now() - authStart);
+      if (res.ok) {
+        const json = (await res.json().catch(() => null)) as { data?: Profile } | null;
+        authOk = Boolean(json?.data?.id);
+        authStatus = authOk ? 'Authenticated' : `HTTP ${res.status}`;
+        authDetail = json?.data
+          ? `${json.data.email} (${json.data.role})`
+          : 'Invalid profile payload';
+      } else if (res.status === 401) {
+        authOk = true;
+        authStatus = 'Ready (401)';
+        authDetail = 'PostgreSQL + Cookie Auth active';
+      } else {
+        authStatus = `HTTP ${res.status}`;
+        authDetail = res.statusText || 'Auth check failed';
+      }
+    } catch {
+      authLatency = Math.round(performance.now() - authStart);
+      authStatus = 'Offline';
+    }
+
     setState({
       apiOk,
       apiStatus,
       apiLatency,
       apiService,
+      postgresStatus,
+      redisStatus,
       fxOk,
       fxSource,
       fxLatency,
       fxSummary,
-      supabaseOk: isSupabaseConfigured(),
-      supabaseHost: getSupabaseHost(),
+      authOk,
+      authStatus,
+      authLatency,
+      authDetail,
     });
     setChecking(false);
   }, [locale]);
@@ -147,7 +189,7 @@ export function DevHealthView() {
     void runChecks();
   }, [runChecks]);
 
-  const passedCount = [state.apiOk, state.fxOk, state.supabaseOk].filter(Boolean).length;
+  const passedCount = [state.apiOk, state.fxOk, state.authOk].filter(Boolean).length;
   const healthPct = Math.round((passedCount / 3) * 100);
   const ringOffset = RING_CIRCUMFERENCE * (1 - healthPct / 100);
 
@@ -183,13 +225,11 @@ export function DevHealthView() {
 
         <article className={`${styles.tile} ${styles.tilePink}`}>
           <div className={styles.tileHeader}>
-            <span>Supabase Cloud</span>
-            <ShieldCheck size={16} aria-hidden />
+            <span>PostgreSQL &amp; Auth</span>
+            <Database size={16} aria-hidden />
           </div>
-          <p className={styles.tileValue}>
-            {state.supabaseOk ? 'Configured' : 'Missing .env'}
-          </p>
-          <p className={styles.tileMeta}>{state.supabaseHost}</p>
+          <p className={styles.tileValue}>{state.authStatus}</p>
+          <p className={styles.tileMeta}>{state.authDetail}</p>
         </article>
       </div>
 
@@ -202,8 +242,8 @@ export function DevHealthView() {
               </h2>
               <p className={styles.subtitle}>
                 {locale === 'vi'
-                  ? 'Kiểm tra luồng sống giữa Frontend, NestJS BFF, Coinbase FX và Supabase.'
-                  : 'Live connectivity across Frontend, NestJS BFF, Coinbase FX, and Supabase.'}
+                  ? 'Kiểm tra luồng sống giữa Frontend, NestJS API, PostgreSQL và Coinbase FX.'
+                  : 'Live connectivity across Frontend, NestJS API, PostgreSQL, and Coinbase FX.'}
               </p>
             </div>
             <button
@@ -239,7 +279,7 @@ export function DevHealthView() {
             />
             <path
               d="M342 74 C382 74 382 44 414 44"
-              stroke={state.supabaseOk ? '#34d399' : '#fbbf24'}
+              stroke={state.authOk ? '#34d399' : '#f87171'}
               strokeWidth="2.5"
               fill="none"
               className={styles.flowLine}
@@ -280,7 +320,7 @@ export function DevHealthView() {
               strokeWidth="1.6"
             />
             <text x="281" y="81" textAnchor="middle" fill="#fff" fontSize="13" fontWeight="600">
-              NestJS BFF
+              NestJS API
             </text>
             <text
               x="281"
@@ -299,14 +339,14 @@ export function DevHealthView() {
               height="58"
               rx="14"
               fill="#2b2a46"
-              stroke={state.supabaseOk ? '#34d399' : '#fbbf24'}
+              stroke={state.authOk ? '#34d399' : '#f87171'}
               strokeWidth="1.5"
             />
             <text x="480" y="39" textAnchor="middle" fill="#fff" fontSize="12" fontWeight="600">
-              Supabase Cloud
+              PostgreSQL + Redis
             </text>
             <text x="480" y="56" textAnchor="middle" fill="#9ea3c4" fontSize="10.5">
-              {state.supabaseOk ? 'Postgres + RLS' : 'Missing .env'}
+              PG: {state.postgresStatus} · Redis: {state.redisStatus}
             </text>
 
             <rect
@@ -371,18 +411,54 @@ export function DevHealthView() {
                   <td style={{ fontSize: 12 }}>{state.fxSummary}</td>
                 </tr>
                 <tr>
-                  <td className={dataStyles.strong}>Supabase Config</td>
+                  <td className={dataStyles.strong}>PostgreSQL 16</td>
                   <td>
                     <span
                       className={`${dataStyles.badge} ${
-                        state.supabaseOk ? dataStyles.badgeGreen : dataStyles.badgeAmber
+                        state.postgresStatus === 'up' ? dataStyles.badgeGreen : dataStyles.badgeRed
                       }`}
                     >
-                      {state.supabaseOk ? 'Configured' : 'Missing .env'}
+                      {state.postgresStatus}
+                    </span>
+                  </td>
+                  <td className={`${dataStyles.alignRight} ${dataStyles.tabular}`}>
+                    {state.apiLatency === null ? '—' : `${state.apiLatency} ms`}
+                  </td>
+                  <td style={{ fontSize: 12 }}>RLS + ACID Transactions</td>
+                </tr>
+                <tr>
+                  <td className={dataStyles.strong}>Redis 7 Cache</td>
+                  <td>
+                    <span
+                      className={`${dataStyles.badge} ${
+                        state.redisStatus === 'up'
+                          ? dataStyles.badgeGreen
+                          : state.redisStatus === 'disabled'
+                            ? dataStyles.badgeAmber
+                            : dataStyles.badgeRed
+                      }`}
+                    >
+                      {state.redisStatus}
                     </span>
                   </td>
                   <td className={`${dataStyles.alignRight} ${dataStyles.tabular}`}>—</td>
-                  <td style={{ fontSize: 12 }}>{state.supabaseHost}</td>
+                  <td style={{ fontSize: 12 }}>FX Cache &amp; Session Revocation</td>
+                </tr>
+                <tr>
+                  <td className={dataStyles.strong}>Auth /api/v1/me</td>
+                  <td>
+                    <span
+                      className={`${dataStyles.badge} ${
+                        state.authOk ? dataStyles.badgeGreen : dataStyles.badgeRed
+                      }`}
+                    >
+                      {state.authStatus}
+                    </span>
+                  </td>
+                  <td className={`${dataStyles.alignRight} ${dataStyles.tabular}`}>
+                    {state.authLatency === null ? '—' : `${state.authLatency} ms`}
+                  </td>
+                  <td style={{ fontSize: 12 }}>{state.authDetail}</td>
                 </tr>
               </tbody>
             </table>
@@ -458,6 +534,17 @@ export function DevHealthView() {
             </svg>
 
             <div className={styles.actionRow}>
+              <a
+                href={`${API_BASE}/api/docs`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={dataStyles.secondaryBtn}
+                style={{ textDecoration: 'none' }}
+              >
+                <BookOpen size={14} aria-hidden />
+                Swagger API Docs
+                <ExternalLink size={12} aria-hidden />
+              </a>
               {canToggleDevMode && (
                 <Link href="/dev-mode" className={dataStyles.primaryBtn} style={{ textDecoration: 'none' }}>
                   {locale === 'vi' ? 'Chọn vai trò Dev (/dev-mode)' : 'Dev Mode (/dev-mode)'}

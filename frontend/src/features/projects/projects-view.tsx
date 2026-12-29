@@ -16,6 +16,8 @@ import { useErpStore } from '@/lib/erp-store';
 import { useLanguage } from '@/lib/i18n';
 import { paginate } from '@/lib/paginate';
 import { useRole } from '@/lib/role-context';
+import { useServerSearch } from '@/lib/use-query-search';
+import { fetchProjects, fetchTimesheets } from './api';
 
 type ProjectsTab = 'projects' | 'timesheets';
 
@@ -30,7 +32,7 @@ const projectTone: Record<Project['status'], string> = {
 export function ProjectsView() {
   const { locale, t } = useLanguage();
   const { formatMoney } = useCurrency();
-  const { role, profile } = useRole();
+  const { role, profile, isDevAuth } = useRole();
   const {
     profiles,
     projects,
@@ -43,7 +45,18 @@ export function ProjectsView() {
     decideTimesheet,
   } = useErpStore();
   const [tab, setTab] = useState<ProjectsTab>('projects');
-  const [query, setQuery] = useState('');
+  const { query, setQuery, serverData: searchedData } = useServerSearch({
+    queryKey: `projects-${tab}`,
+    enabled: !isDevAuth,
+    fetcher: async (q) => {
+      if (tab === 'projects') {
+        const res = await fetchProjects(undefined, 50, q);
+        return { kind: 'projects' as const, data: res.data };
+      }
+      const res = await fetchTimesheets(undefined, 50, q);
+      return { kind: 'timesheets' as const, data: res.data };
+    },
+  });
   const [page, setPage] = useState(1);
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -71,7 +84,10 @@ export function ProjectsView() {
       : (selectedPmId || pmCandidates[0]?.id || profile.profileId);
 
   const activeProjectsCount = projects.filter((p) => p.status === 'active').length;
-  const activePeriod = payrollPeriods[0];
+  const activePeriod = useMemo(
+    () => [...payrollPeriods].sort((a, b) => b.periodKey.localeCompare(a.periodKey))[0],
+    [payrollPeriods],
+  );
   const approvedTimesheets = timesheets.filter(
     (ts) => ts.status === 'approved' || ts.status === 'locked',
   );
@@ -85,24 +101,30 @@ export function ProjectsView() {
   const filteredProjects = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return projects;
+    if (!isDevAuth && searchedData?.kind === 'projects') {
+      return searchedData.data;
+    }
     return projects.filter(
       (p) =>
         p.code.toLowerCase().includes(q) ||
         p.name.toLowerCase().includes(q) ||
         p.clientName.toLowerCase().includes(q),
     );
-  }, [projects, query]);
+  }, [isDevAuth, projects, query, searchedData]);
 
   const filteredTimesheets = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return timesheets;
+    if (!isDevAuth && searchedData?.kind === 'timesheets') {
+      return searchedData.data;
+    }
     return timesheets.filter(
       (ts) =>
         ts.employeeName.toLowerCase().includes(q) ||
         ts.projectCode.toLowerCase().includes(q) ||
         ts.status.toLowerCase().includes(q),
     );
-  }, [query, timesheets]);
+  }, [isDevAuth, query, searchedData, timesheets]);
 
   const projectSlice = paginate(filteredProjects, page, PAGE_SIZE);
   const timesheetSlice = paginate(filteredTimesheets, page, PAGE_SIZE);
@@ -167,8 +189,12 @@ export function ProjectsView() {
     setBusyId(id);
     try {
       const result = await decideTimesheet(id, decision, profile.profileId, reason);
-      if (!result.ok && result.code === 'PERIOD_LOCKED') {
-        setActionError(t.projectsPage.periodLockedError);
+      if (!result.ok) {
+        if (result.code === 'PERIOD_LOCKED') {
+          setActionError(t.projectsPage.periodLockedError);
+        } else if (result.message) {
+          setActionError(result.message);
+        }
       }
     } finally {
       setBusyId(null);

@@ -7,8 +7,9 @@
 .chartCard {
   padding: 20px 24px;
   background: var(--surface);
+  border: var(--card-border);
   border-radius: 18px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--shadow-card);
 }
 
 .chartHeader {
@@ -22,6 +23,7 @@
 
 .chartTitle {
   margin: 0;
+  color: var(--text);
   font-size: 16px;
   font-weight: 600;
 }
@@ -53,22 +55,22 @@
 }
 
 .axisText {
-  fill: #a7a6c6;
+  fill: var(--chart-axis);
   font-size: 11px;
 }
 
 .gridLine {
-  stroke: rgba(255, 255, 255, 0.07);
+  stroke: var(--chart-grid);
   stroke-dasharray: 3 4;
 }
 
 .barRect {
   cursor: pointer;
-  transition: filter 0.15s ease;
+  transition: filter 0.15s ease, opacity 0.15s ease;
 }
 
 .barRect:hover {
-  filter: brightness(1.14);
+  filter: brightness(1.1);
 }
 
 .donutBody {
@@ -105,6 +107,7 @@
 
 .donutValue {
   margin: 0;
+  color: var(--text);
   font-size: 24px;
   font-weight: 700;
   line-height: 1.1;
@@ -139,13 +142,13 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: #e5e4f5;
+  color: var(--text-secondary);
 }
 
 .breakdownPct {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  color: #fff;
+  color: var(--text);
 }
 
 @media (max-width: 960px) {

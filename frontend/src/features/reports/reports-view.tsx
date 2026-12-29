@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Download } from 'lucide-react';
+import { Download, Printer } from 'lucide-react';
 import type { UserRole } from '@erp/shared';
 import { Pagination } from '@/components/ui/pagination';
 import styles from '@/components/ui/data-page.module.css';
@@ -135,26 +135,36 @@ export function ReportsView() {
             </h2>
             <p className={styles.subtitle}>{t.reportsPage.subtitle}</p>
           </div>
-          <button
-            type="button"
-            className={styles.primaryBtn}
-            onClick={() =>
-              downloadCsv(
-                'erp-reports.csv',
-                ['Report', 'Period', 'Scope', 'Amount (USD)', 'Status'],
-                visibleReports.map((r) => [
-                  locale === 'vi' ? r.nameVi : r.nameEn,
-                  r.period,
-                  locale === 'vi' ? r.scopeVi : r.scopeEn,
-                  r.totalUsd,
-                  r.status,
-                ]),
-              )
-            }
-          >
-            <Download size={15} aria-hidden />
-            {t.common.downloadCsv}
-          </button>
+          <div className={styles.toolbar}>
+            <button
+              type="button"
+              className={styles.secondaryBtn}
+              onClick={() => window.print()}
+            >
+              <Printer size={15} aria-hidden />
+              {locale === 'vi' ? 'In / PDF' : 'Print / PDF'}
+            </button>
+            <button
+              type="button"
+              className={styles.primaryBtn}
+              onClick={() =>
+                downloadCsv(
+                  'erp-reports.csv',
+                  ['Report', 'Period', 'Scope', 'Amount (USD)', 'Status'],
+                  visibleReports.map((r) => [
+                    locale === 'vi' ? r.nameVi : r.nameEn,
+                    r.period,
+                    locale === 'vi' ? r.scopeVi : r.scopeEn,
+                    r.totalUsd,
+                    r.status,
+                  ]),
+                )
+              }
+            >
+              <Download size={15} aria-hidden />
+              {t.common.downloadCsv}
+            </button>
+          </div>
         </div>
 
         <div className={styles.tableWrap}>

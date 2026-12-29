@@ -9,7 +9,7 @@
   padding: 36px 24px;
   display: grid;
   place-items: center;
-  background: radial-gradient(circle at top right, #2b4e86 0%, var(--bg) 52%);
+  background: var(--bg-radial);
 }
 
 .sandboxWrap {
@@ -26,9 +26,10 @@
   justify-content: space-between;
   gap: 24px;
   padding: 24px 28px;
+  border: var(--card-border);
   border-radius: 18px;
   background: var(--surface);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-card);
 }
 
 .heroTitleRow {
@@ -44,9 +45,9 @@
   gap: 7px;
   padding: 4px 12px;
   border-radius: 999px;
-  border: 1px solid rgba(52, 211, 153, 0.45);
-  background: rgba(52, 211, 153, 0.14);
-  color: #6ee7b7;
+  border: 1px solid var(--dev-pill-border);
+  background: var(--dev-pill-bg);
+  color: var(--dev-pill-text);
   font-size: 12px;
   font-weight: 600;
 }
@@ -55,13 +56,14 @@
   width: 7px;
   height: 7px;
   border-radius: 999px;
-  background: #34d399;
-  box-shadow: 0 0 8px #34d399;
+  background: var(--dev-dot);
+  box-shadow: 0 0 8px var(--dev-dot);
   animation: pulseDot 2s ease-in-out infinite;
 }
 
 .title {
   margin: 8px 0 4px;
+  color: var(--text);
   font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.01em;
@@ -88,21 +90,31 @@
   min-height: 124px;
   padding: 18px 20px;
   border-radius: 16px;
-  color: #2d2c48;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.16);
+  box-shadow: var(--shadow-card);
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.tile:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-card-hover);
 }
 
 .tileLavender {
-  background: #9896f1;
+  background: var(--kpi-lavender-bg);
+  border: 1px solid var(--kpi-lavender-border);
+  color: var(--kpi-lavender-text);
 }
 
 .tileLight {
-  background: #f0f0f4;
-  color: #2f2f3f;
+  background: var(--kpi-light-bg);
+  border: 1px solid var(--kpi-light-border);
+  color: var(--kpi-light-text);
 }
 
 .tilePink {
-  background: #f7a2e5;
+  background: var(--kpi-pink-bg);
+  border: 1px solid var(--kpi-pink-border);
+  color: var(--kpi-pink-text);
 }
 
 .tileHeader {
@@ -137,9 +149,10 @@
 
 .card {
   padding: 22px 24px;
+  border: var(--card-border);
   border-radius: 18px;
   background: var(--surface);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--shadow-card);
 }
 
 .cardHeader {
@@ -153,6 +166,7 @@
 
 .cardTitle {
   margin: 0;
+  color: var(--text);
   font-size: 18px;
   font-weight: 600;
 }
@@ -211,19 +225,29 @@
   flex-direction: column;
   gap: 12px;
   padding: 18px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid var(--border);
   border-radius: 16px;
   background: var(--surface);
   color: var(--text);
   text-align: left;
   cursor: pointer;
-  transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+  box-shadow: var(--shadow-card);
+  transition:
+    transform 0.18s ease,
+    border-color 0.18s ease,
+    background-color 0.18s ease,
+    box-shadow 0.18s ease;
 }
 
 .personaCard:hover {
   transform: translateY(-2px);
-  border-color: rgba(103, 213, 240, 0.55);
-  background: rgba(255, 255, 255, 0.05);
+  border-color: var(--accent-border);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-card-hover);
+}
+
+.personaCard:active {
+  transform: scale(0.98);
 }
 
 .personaTop {
@@ -246,6 +270,7 @@
 
 .personaName {
   margin: 0;
+  color: var(--text);
   font-size: 14px;
   font-weight: 600;
 }
@@ -262,7 +287,7 @@
   justify-content: space-between;
   font-size: 12px;
   font-weight: 600;
-  color: #67d5f0;
+  color: var(--accent-text);
 }
 
 .actionRow {
@@ -318,8 +343,13 @@
     animation: none;
   }
   .gaugeProgress,
-  .personaCard {
+  .personaCard,
+  .tile {
     transition: none;
+  }
+  .personaCard:hover,
+  .tile:hover {
+    transform: none;
   }
 }
 

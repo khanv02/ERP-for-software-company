@@ -1,32 +1,96 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { RotateCcw, Save, Search, UserPlus } from "lucide-react";
+import { Fragment, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { ChevronDown, ChevronRight, RotateCcw, Save, Search, UserPlus } from "lucide-react";
 import { ROLES, inviteUserSchema, type UserRole } from "@erp/shared";
 import { Modal } from "@/components/ui/modal";
 import { Pagination } from "@/components/ui/pagination";
 import styles from "@/components/ui/data-page.module.css";
+import { fetchUsers, listAuditLogsApi } from "@/features/admin/api";
 import { useCompanySettings } from "@/lib/company-settings";
 import { useErpStore } from "@/lib/erp-store";
 import { useLanguage } from "@/lib/i18n";
 import { paginate } from "@/lib/paginate";
 import { useRole } from "@/lib/role-context";
+import { useServerSearch } from "@/lib/use-query-search";
 
-type AdminTab = "users" | "settings";
+type AdminTab = "users" | "settings" | "audit";
 
 const PAGE_SIZE = 5;
 
+const AUDIT_ENTITY_TYPES = [
+  "",
+  "user",
+  "invoice",
+  "journal_entry",
+  "payroll_period",
+  "timesheet",
+  "leave_request",
+  "account",
+  "auth",
+  "company_settings",
+] as const;
+
+function formatJson(value: Record<string, unknown> | null): string {
+  if (!value) return "—";
+  try {
+    return JSON.stringify(value, null, 2);
+  } catch {
+    return String(value);
+  }
+}
+
 export function AdminView() {
   const { locale, t } = useLanguage();
-  const { profile: me } = useRole();
+  const queryClient = useQueryClient();
+  const { profile: me, me: meAccount, isDevAuth, authLoading, authSessionKey } = useRole();
   const { settings, updateSettings, resetSettings } = useCompanySettings();
   const { profiles, departments, hasMore, loadingMore, loadMore, createUser, updateUser } =
     useErpStore();
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [tab, setTab] = useState<AdminTab>("users");
-  const [query, setQuery] = useState("");
+  const { query, setQuery, serverData: searchedUsers } = useServerSearch({
+    queryKey: "admin-users",
+    enabled: !isDevAuth && tab === "users",
+    fetcher: (q) => fetchUsers(undefined, 50, q),
+  });
   const [page, setPage] = useState(1);
   const [modalOpen, setModalOpen] = useState(false);
+  const [auditEntityFilter, setAuditEntityFilter] = useState("");
+  const [expandedAuditId, setExpandedAuditId] = useState<string | null>(null);
+
+  const auditQuery = useInfiniteQuery({
+    queryKey: ["audit-logs", authSessionKey, auditEntityFilter] as const,
+    queryFn: ({ pageParam }) =>
+      listAuditLogsApi({
+        cursor: pageParam,
+        limit: 25,
+        entityType: auditEntityFilter || undefined,
+      }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) => lastPage.meta.nextCursor ?? undefined,
+    enabled:
+      tab === "audit" &&
+      !isDevAuth &&
+      !authLoading &&
+      Boolean(meAccount) &&
+      meAccount?.status === "active",
+  });
+
+  const auditLogs = useMemo(
+    () => auditQuery.data?.pages.flatMap((p) => p.data) ?? [],
+    [auditQuery.data],
+  );
+
+  const auditTimestampFormat = useMemo(
+    () =>
+      new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-GB", {
+        dateStyle: "short",
+        timeStyle: "medium",
+      }),
+    [locale],
+  );
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -34,7 +98,9 @@ export function AdminView() {
   const effectiveDepartmentId =
     departmentId || departments.find((d) => d.code === "ENG")?.id || departments[0]?.id || "";
   const [role, setRole] = useState<UserRole>("employee");
-  const [initialPassword, setInitialPassword] = useState("");
+  const [hourlyRateUsd, setHourlyRateUsd] = useState("40");
+  const [annualLeaveBalance, setAnnualLeaveBalance] = useState("12");
+  const [temporaryPassword, setTemporaryPassword] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -52,6 +118,9 @@ export function AdminView() {
   const handleSaveSettings = async (e: FormEvent) => {
     e.preventDefault();
     const ok = await updateSettings({ companyName, emailDomain, cardBrand });
+    if (ok) {
+      void queryClient.invalidateQueries({ queryKey: ["audit-logs"] });
+    }
     setSettingsSaved(ok);
   };
 
@@ -63,6 +132,7 @@ export function AdminView() {
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return profiles;
+    if (!isDevAuth && searchedUsers) return searchedUsers.data;
     return profiles.filter((u) => {
       const deptName = (u.departmentId ? departmentMap.get(u.departmentId) : "") ?? "";
       return (
@@ -72,7 +142,7 @@ export function AdminView() {
         u.role.toLowerCase().includes(q)
       );
     });
-  }, [departmentMap, profiles, query]);
+  }, [departmentMap, isDevAuth, profiles, query, searchedUsers]);
 
   const {
     items: paginated,
@@ -84,7 +154,16 @@ export function AdminView() {
     e.preventDefault();
     setFormError(null);
 
-    const passwordTrimmed = initialPassword.trim();
+    const passwordTrimmed = temporaryPassword.trim();
+    if (passwordTrimmed.length < 8) {
+      setFormError(
+        locale === "vi"
+          ? "Vui lòng nhập mật khẩu tạm tối thiểu 8 ký tự để gửi cho nhân viên."
+          : "Please enter a temporary password of at least 8 characters to share with the user.",
+      );
+      return;
+    }
+
     const parsed = inviteUserSchema.safeParse({
       email,
       fullName,
@@ -92,7 +171,9 @@ export function AdminView() {
       departmentId: effectiveDepartmentId || null,
       position: null,
       contractType: "full_time",
-      ...(passwordTrimmed ? { password: passwordTrimmed } : {}),
+      hourlyRateUsd: Number(hourlyRateUsd),
+      annualLeaveBalance: Number(annualLeaveBalance),
+      temporaryPassword: passwordTrimmed,
     });
 
     if (!parsed.success) {
@@ -120,11 +201,11 @@ export function AdminView() {
           departmentId: parsed.data.departmentId,
           position: parsed.data.position,
           contractType: parsed.data.contractType,
-          annualLeaveBalance: 12,
-          hourlyRateUsd: 40,
-          status: passwordTrimmed ? "active" : "invited",
+          annualLeaveBalance: parsed.data.annualLeaveBalance ?? 12,
+          hourlyRateUsd: parsed.data.hourlyRateUsd ?? 0,
+          status: "invited",
         },
-        parsed.data.password,
+        parsed.data.temporaryPassword,
       );
       if (!ok) {
         setFormError(
@@ -135,7 +216,9 @@ export function AdminView() {
       setFullName("");
       setEmail("");
       setRole("employee");
-      setInitialPassword("");
+      setHourlyRateUsd("40");
+      setAnnualLeaveBalance("12");
+      setTemporaryPassword("");
       setModalOpen(false);
       setPage(1);
     } finally {
@@ -181,10 +264,30 @@ export function AdminView() {
               </button>
             </div>
           )}
+          {tab === "audit" && (
+            <div className={styles.toolbar}>
+              <select
+                aria-label={t.adminPage.auditEntity}
+                className={styles.formInput}
+                style={{ width: 190 }}
+                value={auditEntityFilter}
+                onChange={(e) => {
+                  setAuditEntityFilter(e.target.value);
+                  setExpandedAuditId(null);
+                }}
+              >
+                {AUDIT_ENTITY_TYPES.map((entity) => (
+                  <option key={entity || "all"} value={entity}>
+                    {entity === "" ? t.adminPage.auditEntityAll : entity}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
 
         <div className={styles.tabs} role="tablist">
-          {(["users", "settings"] as const).map((key) => (
+          {(["users", "settings", "audit"] as const).map((key) => (
             <button
               key={key}
               type="button"
@@ -196,7 +299,11 @@ export function AdminView() {
                 setSettingsSaved(false);
               }}
             >
-              {key === "users" ? t.adminPage.tabUsers : t.adminPage.tabSettings}
+              {key === "users"
+                ? t.adminPage.tabUsers
+                : key === "settings"
+                  ? t.adminPage.tabSettings
+                  : t.adminPage.tabAuditLogs}
             </button>
           ))}
         </div>
@@ -318,7 +425,7 @@ export function AdminView() {
               />
             )}
           </>
-        ) : (
+        ) : tab === "settings" ? (
           <form onSubmit={(e) => void handleSaveSettings(e)} style={{ maxWidth: 640 }}>
             <div className={styles.formGrid}>
               <label className={`${styles.formField} ${styles.formFieldFull}`}>
@@ -398,6 +505,171 @@ export function AdminView() {
               </button>
             </div>
           </form>
+        ) : (
+          <div>
+            {isDevAuth ? (
+              <p className={styles.empty}>{t.adminPage.auditDevNotice}</p>
+            ) : auditQuery.isError ? (
+              <p className={styles.formError} role="alert">
+                {auditQuery.error instanceof Error
+                  ? auditQuery.error.message
+                  : t.statusPages.errorTitle}
+              </p>
+            ) : (
+              <>
+                <div className={styles.tableWrap}>
+                  <table className={styles.table}>
+                    <thead>
+                      <tr>
+                        <th>{t.adminPage.auditTimestamp}</th>
+                        <th>{t.adminPage.auditActor}</th>
+                        <th>{t.adminPage.auditAction}</th>
+                        <th>{t.adminPage.auditEntity}</th>
+                        <th className={styles.alignRight}>{t.adminPage.auditDetails}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {auditQuery.isLoading ? (
+                        <tr>
+                          <td colSpan={5} className={styles.empty}>
+                            {t.statusPages.loading}
+                          </td>
+                        </tr>
+                      ) : auditLogs.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className={styles.empty}>
+                            {t.adminPage.auditEmpty}
+                          </td>
+                        </tr>
+                      ) : (
+                        auditLogs.map((log) => {
+                          const isOpen = expandedAuditId === log.id;
+                          const hasDiff = Boolean(
+                            log.beforeData || log.afterData || log.metadata,
+                          );
+                          return (
+                            <Fragment key={log.id}>
+                              <tr>
+                                <td className={styles.tabular}>
+                                  {auditTimestampFormat.format(new Date(log.createdAt))}
+                                </td>
+                                <td>
+                                  <div className={styles.strong}>
+                                    {log.actorEmail ?? "system"}
+                                  </div>
+                                  {log.actorRole && (
+                                    <span
+                                      className={`${styles.badge} ${styles.badgeMuted}`}
+                                      style={{
+                                        marginTop: 4,
+                                        fontSize: 10.5,
+                                        padding: "1px 8px",
+                                      }}
+                                    >
+                                      {log.actorRole.toUpperCase()}
+                                    </span>
+                                  )}
+                                </td>
+                                <td>
+                                  <span className={`${styles.badge} ${styles.badgeIndigo}`}>
+                                    {log.action}
+                                  </span>
+                                </td>
+                                <td>
+                                  <span className={styles.strong}>{log.entityType}</span>
+                                  {log.entityId && (
+                                    <div
+                                      className={`${styles.metaSubtext} ${styles.tabular}`}
+                                      title={log.entityId}
+                                    >
+                                      {log.entityId.slice(0, 8)}…
+                                    </div>
+                                  )}
+                                </td>
+                                <td className={styles.alignRight}>
+                                  {hasDiff ? (
+                                    <button
+                                      type="button"
+                                      className={styles.secondaryBtn}
+                                      style={{ height: 28, padding: "0 10px", fontSize: 12 }}
+                                      aria-expanded={isOpen}
+                                      onClick={() =>
+                                        setExpandedAuditId(isOpen ? null : log.id)
+                                      }
+                                    >
+                                      {isOpen ? (
+                                        <ChevronDown size={14} aria-hidden />
+                                      ) : (
+                                        <ChevronRight size={14} aria-hidden />
+                                      )}
+                                      JSON
+                                    </button>
+                                  ) : (
+                                    "—"
+                                  )}
+                                </td>
+                              </tr>
+                              {isOpen && hasDiff && (
+                                <tr>
+                                  <td colSpan={5} className={styles.auditDetailCell}>
+                                    <div className={styles.auditDiffGrid}>
+                                      <div className={styles.auditDiffPane}>
+                                        <p className={styles.auditDiffLabel}>
+                                          {t.adminPage.auditBefore}
+                                        </p>
+                                        <pre className={styles.auditJsonPre}>
+                                          {formatJson(log.beforeData)}
+                                        </pre>
+                                      </div>
+                                      <div className={styles.auditDiffPane}>
+                                        <p className={styles.auditDiffLabel}>
+                                          {t.adminPage.auditAfter}
+                                        </p>
+                                        <pre className={styles.auditJsonPre}>
+                                          {formatJson(log.afterData)}
+                                        </pre>
+                                      </div>
+                                      {log.metadata && (
+                                        <div
+                                          className={`${styles.auditDiffPane} ${styles.auditDiffPaneFull}`}
+                                        >
+                                          <p className={styles.auditDiffLabel}>
+                                            {t.adminPage.auditMetadata}
+                                          </p>
+                                          <pre className={styles.auditJsonPre}>
+                                            {formatJson(log.metadata)}
+                                          </pre>
+                                        </div>
+                                      )}
+                                    </div>
+                                  </td>
+                                </tr>
+                              )}
+                            </Fragment>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                {auditQuery.hasNextPage && (
+                  <div className={styles.modalActions} style={{ justifyContent: "center" }}>
+                    <button
+                      type="button"
+                      className={styles.secondaryBtn}
+                      disabled={auditQuery.isFetchingNextPage}
+                      onClick={() => void auditQuery.fetchNextPage()}
+                    >
+                      {auditQuery.isFetchingNextPage
+                        ? t.statusPages.loading
+                        : t.adminPage.auditLoadMore}
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
         )}
       </section>
 
@@ -460,22 +732,53 @@ export function AdminView() {
                   ))}
                 </select>
               </label>
+              <label className={styles.formField}>
+                <span className={styles.formLabel}>{t.hrPage.hourlyRate} (USD)</span>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.5"
+                  className={styles.formInput}
+                  value={hourlyRateUsd}
+                  onChange={(e) => setHourlyRateUsd(e.target.value)}
+                  required
+                />
+              </label>
+              <label className={styles.formField}>
+                <span className={styles.formLabel}>{t.hrPage.leaveBalance}</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={365}
+                  step="0.5"
+                  className={styles.formInput}
+                  value={annualLeaveBalance}
+                  onChange={(e) => setAnnualLeaveBalance(e.target.value)}
+                  required
+                />
+              </label>
               <label className={`${styles.formField} ${styles.formFieldFull}`}>
                 <span className={styles.formLabel}>
                   {locale === "vi"
-                    ? "Mật khẩu khởi tạo (bỏ trống = gửi email mời)"
-                    : "Initial Password (blank = send invite email)"}
+                    ? "Mật khẩu tạm (bắt buộc, tối thiểu 8 ký tự)"
+                    : "Temporary Password (required, min 8 chars)"}
                 </span>
                 <input
                   type="password"
                   className={styles.formInput}
-                  value={initialPassword}
-                  onChange={(e) => setInitialPassword(e.target.value)}
-                  placeholder={locale === "vi" ? "Tối thiểu 8 ký tự hoặc để trống" : "Min 8 chars or leave blank"}
+                  value={temporaryPassword}
+                  onChange={(e) => setTemporaryPassword(e.target.value)}
+                  placeholder={locale === "vi" ? "Nhập mật khẩu tạm để chia sẻ cho nhân sự" : "Enter temporary password to share with user"}
                   minLength={8}
                   maxLength={72}
                   autoComplete="new-password"
+                  required
                 />
+                <span className={styles.metaSubtext}>
+                  {locale === "vi"
+                    ? "Hệ thống không dùng máy chủ SMTP; hãy chia sẻ mật khẩu tạm này để nhân viên đăng nhập và đổi mật khẩu ở lần đầu."
+                    : "No SMTP server is configured; share this temporary password so the user can sign in and set their own password on first login."}
+                </span>
               </label>
             </div>
             {formError && (

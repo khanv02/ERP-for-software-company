@@ -19,7 +19,6 @@ import {
 import { type AppRoute } from '@erp/shared';
 import { useLanguage } from '@/lib/i18n';
 import { useRole } from '@/lib/role-context';
-import { createBrowserSupabaseClient } from '@/lib/supabase';
 import { useRouteLoading } from './route-loading';
 import styles from './app-shell.module.css';
 
@@ -29,7 +28,7 @@ export function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
   const { t } = useLanguage();
-  const { allowedRoutes, defaultRoute, role, isDevAuth, setDevMode } = useRole();
+  const { allowedRoutes, defaultRoute, role, isDevAuth, setDevMode, logout } = useRole();
   const { startNavigation } = useRouteLoading();
   const sidebarRef = useRef<HTMLElement>(null);
   const indicatorRef = useRef<HTMLDivElement>(null);
@@ -60,20 +59,24 @@ export function Sidebar() {
       const mm = gsap.matchMedia();
       mm.add('(prefers-reduced-motion: no-preference)', () => {
         gsap.from('.logo-ring', {
-          scale: 0.85,
+          scale: 0.88,
           opacity: 0,
-          duration: 0.45,
-          ease: 'back.out(1.7)',
+          duration: 0.36,
+          ease: 'back.out(1.6)',
           transformOrigin: '50% 50%',
+          willChange: 'transform, opacity',
+          clearProps: 'transform,opacity,willChange',
         });
         gsap.from('.logo-node', {
           scale: 0,
           opacity: 0,
-          duration: 0.35,
-          stagger: 0.06,
-          delay: 0.15,
-          ease: 'back.out(2)',
+          duration: 0.28,
+          stagger: 0.045,
+          delay: 0.1,
+          ease: 'back.out(1.8)',
           transformOrigin: '50% 50%',
+          willChange: 'transform, opacity',
+          clearProps: 'transform,opacity,willChange',
         });
       });
     },
@@ -86,100 +89,122 @@ export function Sidebar() {
       const indicator = indicatorRef.current;
       if (!indicator) return;
 
-      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const prevIndex = prevIndexRef.current;
       prevIndexRef.current = activeIndex;
 
-      if (activeIndex < 0) {
-        if (reduceMotion || prevIndex === null) {
+      const mm = gsap.matchMedia();
+
+      mm.add('(prefers-reduced-motion: reduce)', () => {
+        if (activeIndex < 0) {
           gsap.set(indicator, { autoAlpha: 0, x: 20 });
-        } else {
+          return;
+        }
+        const targetItem = itemRefs.current[activeIndex];
+        if (!targetItem) return;
+        gsap.set(indicator, { y: targetItem.offsetTop, x: 0, autoAlpha: 1 });
+      });
+
+      mm.add('(prefers-reduced-motion: no-preference)', () => {
+        if (activeIndex < 0) {
+          if (prevIndex === null) {
+            gsap.set(indicator, { autoAlpha: 0, x: 20 });
+          } else {
+            gsap.to(indicator, {
+              autoAlpha: 0,
+              x: 24,
+              duration: 0.2,
+              ease: 'power2.in',
+              willChange: 'transform, opacity',
+              clearProps: 'willChange',
+            });
+          }
+          return;
+        }
+
+        const targetItem = itemRefs.current[activeIndex];
+        if (!targetItem) return;
+
+        const targetY = targetItem.offsetTop;
+
+        // First render or coming from Home (/): place at targetY then slide in from right
+        if (prevIndex === null || prevIndex < 0) {
+          gsap.set(indicator, { y: targetY, x: 20, autoAlpha: 0 });
           gsap.to(indicator, {
-            autoAlpha: 0,
-            x: 24,
-            duration: 0.25,
-            ease: 'power2.in',
+            x: 0,
+            autoAlpha: 1,
+            duration: 0.28,
+            ease: 'power3.out',
+            willChange: 'transform, opacity',
+            clearProps: 'willChange',
+          });
+        } else {
+          // Switching between two sidebar pages: glide smoothly along Y axis
+          gsap.to(indicator, {
+            y: targetY,
+            x: 0,
+            autoAlpha: 1,
+            duration: 0.32,
+            ease: 'power3.out',
+            overwrite: 'auto',
+            willChange: 'transform, opacity',
+            clearProps: 'willChange',
           });
         }
-        return;
-      }
-
-      const targetItem = itemRefs.current[activeIndex];
-      if (!targetItem) return;
-
-      const targetY = targetItem.offsetTop;
-
-      if (reduceMotion) {
-        gsap.set(indicator, { y: targetY, x: 0, autoAlpha: 1 });
-        return;
-      }
-
-      // First render or coming from Home (/): place at targetY then slide in from right
-      if (prevIndex === null || prevIndex < 0) {
-        gsap.set(indicator, { y: targetY, x: 24, autoAlpha: 0 });
-        gsap.to(indicator, {
-          x: 0,
-          autoAlpha: 1,
-          duration: 0.35,
-          ease: 'power3.out',
-        });
-      } else {
-        // Switching between two sidebar pages: glide smoothly along Y axis
-        gsap.to(indicator, {
-          y: targetY,
-          x: 0,
-          autoAlpha: 1,
-          duration: 0.42,
-          ease: 'power3.out',
-          overwrite: 'auto',
-        });
-      }
+      });
     },
     { scope: sidebarRef, dependencies: [activeIndex, role] },
   );
 
   const handleLogoEnter = contextSafe(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     gsap.to('.logo-ring', {
       rotation: 60,
       scale: 1.05,
-      duration: 0.4,
+      duration: 0.32,
       ease: 'power2.out',
       transformOrigin: '50% 50%',
+      overwrite: 'auto',
     });
     gsap.to('.logo-core', {
       scale: 1.15,
-      duration: 0.3,
+      duration: 0.24,
       ease: 'power2.out',
       transformOrigin: '50% 50%',
+      overwrite: 'auto',
     });
   });
 
   const handleLogoLeave = contextSafe(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     gsap.to('.logo-ring', {
       rotation: 0,
       scale: 1,
-      duration: 0.45,
+      duration: 0.34,
       ease: 'power2.out',
       transformOrigin: '50% 50%',
+      overwrite: 'auto',
     });
     gsap.to('.logo-core', {
       scale: 1,
-      duration: 0.3,
+      duration: 0.24,
       ease: 'power2.out',
       transformOrigin: '50% 50%',
+      overwrite: 'auto',
     });
   });
 
   const handleLogoClick = contextSafe(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     gsap.fromTo(
       '.logo-svg',
-      { scale: 0.9, rotation: -18 },
+      { scale: 0.92, rotation: -14 },
       {
         scale: 1,
         rotation: 0,
-        duration: 0.5,
-        ease: 'elastic.out(1, 0.45)',
+        duration: 0.38,
+        ease: 'back.out(2)',
         transformOrigin: '50% 50%',
+        clearProps: 'transform',
       },
     );
   });
@@ -208,9 +233,9 @@ export function Sidebar() {
         >
           <defs>
             <linearGradient id="erpLogoGrad" x1="6" y1="6" x2="50" y2="50" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#67d5f0" />
-              <stop offset="50%" stopColor="#9896f1" />
-              <stop offset="100%" stopColor="#f7a2e5" />
+              <stop offset="0%" style={{ stopColor: 'var(--logo-stop-1)' }} />
+              <stop offset="50%" style={{ stopColor: 'var(--logo-stop-2)' }} />
+              <stop offset="100%" style={{ stopColor: 'var(--logo-stop-3)' }} />
             </linearGradient>
           </defs>
           <polygon
@@ -218,13 +243,13 @@ export function Sidebar() {
             points="28,4 49,16 49,40 28,52 7,40 7,16"
             stroke="url(#erpLogoGrad)"
             strokeWidth="2.6"
-            fill="rgba(152, 150, 241, 0.12)"
+            style={{ fill: 'var(--logo-fill)' }}
             strokeLinejoin="round"
           />
           <path
             d="M28 16L39 22.5V35.5L28 42L17 35.5V22.5L28 16Z"
             stroke="#ffffff"
-            strokeOpacity="0.85"
+            strokeOpacity="0.88"
             strokeWidth="1.8"
             strokeLinejoin="round"
           />
@@ -234,10 +259,10 @@ export function Sidebar() {
             strokeWidth="1.8"
             strokeLinecap="round"
           />
-          <circle className="logo-core" cx="28" cy="29" r="3.6" fill="#67d5f0" />
+          <circle className="logo-core" cx="28" cy="29" r="3.6" style={{ fill: 'var(--logo-core)' }} />
           <circle className="logo-node" cx="28" cy="16" r="2.5" fill="#ffffff" />
-          <circle className="logo-node" cx="39" cy="22.5" r="2.5" fill="#9896f1" />
-          <circle className="logo-node" cx="17" cy="22.5" r="2.5" fill="#f7a2e5" />
+          <circle className="logo-node" cx="39" cy="22.5" r="2.5" style={{ fill: 'var(--logo-stop-2)' }} />
+          <circle className="logo-node" cx="17" cy="22.5" r="2.5" style={{ fill: 'var(--logo-stop-3)' }} />
         </svg>
       </Link>
 
@@ -284,16 +309,7 @@ export function Sidebar() {
               router.push('/dev-mode');
               return;
             }
-            try {
-              const supabase = createBrowserSupabaseClient();
-              if (supabase) {
-                await supabase.auth.signOut();
-              }
-            } catch (err) {
-              console.error('Sign out failed:', err);
-            } finally {
-              router.push('/login');
-            }
+            await logout();
           }}
         >
           <LogOut size={17} aria-hidden />

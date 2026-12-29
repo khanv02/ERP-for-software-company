@@ -1,47 +1,62 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { ROLES, getDefaultRoute, loginSchema, type UserRole } from '@erp/shared';
-import { fetchMe } from '@/features/admin/api';
+import { getDefaultRoute, loginSchema, type UserRole } from '@erp/shared';
+import { ApiClientError, loginApi } from '@/lib/api-client';
 import { useCompanySettings } from '@/lib/company-settings';
 import { useLanguage } from '@/lib/i18n';
 import { ROLE_PROFILES, useRole } from '@/lib/role-context';
-import { createBrowserSupabaseClient } from '@/lib/supabase';
 import styles from './login.module.css';
+
+interface DemoAccount {
+  role: UserRole;
+  email: string;
+  password: string;
+}
+
+const DEMO_ACCOUNTS: readonly DemoAccount[] = [
+  { role: 'admin', email: 'admin@acme.dev', password: 'Password123!' },
+  { role: 'hr', email: 'hr@acme.dev', password: 'Password123!' },
+  { role: 'finance', email: 'finance@acme.dev', password: 'Password123!' },
+  { role: 'pm', email: 'pm@acme.dev', password: 'Password123!' },
+  { role: 'employee', email: 'employee@acme.dev', password: 'Password123!' },
+];
+
+const DEMO_LOGIN_ENABLED = process.env.NEXT_PUBLIC_DEMO_LOGIN_ENABLED !== 'false';
 
 export function LoginForm() {
   const router = useRouter();
   const { locale, t } = useLanguage();
   const { settings } = useCompanySettings();
-  const { isDevAuth, setDevMode } = useRole();
+  const { isDevAuth, setDevMode, refreshSession } = useRole();
 
-  const [selectedRole, setSelectedRole] = useState<UserRole>('admin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [activeDemoRole, setActiveDemoRole] = useState<UserRole | null>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('error') === 'inactive') {
+      setError(
+        locale === 'vi'
+          ? 'Tài khoản này đã bị vô hiệu hóa. Vui lòng liên hệ Quản trị viên.'
+          : 'This account has been deactivated. Please contact your Administrator.',
+      );
+    }
+  }, [locale]);
 
   const roleLabel = (r: UserRole) =>
     locale === 'vi' ? ROLE_PROFILES[r].labelVi : ROLE_PROFILES[r].labelEn;
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const performLogin = async (credEmail: string, credPassword: string, demoRole?: UserRole) => {
     setError(null);
 
-    const parsed = loginSchema.safeParse({ email, password });
+    const parsed = loginSchema.safeParse({ email: credEmail, password: credPassword });
     if (!parsed.success) {
       setError(t.loginPage.invalidInput);
-      return;
-    }
-
-    const supabase = createBrowserSupabaseClient();
-    if (!supabase) {
-      setError(
-        locale === 'vi'
-          ? 'Supabase Auth chưa được cấu hình (.env).'
-          : 'Supabase Auth is not configured (.env).',
-      );
       return;
     }
 
@@ -50,36 +65,42 @@ export function LoginForm() {
     }
 
     setSubmitting(true);
+    setActiveDemoRole(demoRole ?? null);
     try {
-      const { error: authError } = await supabase.auth.signInWithPassword(parsed.data);
-      if (authError) {
-        setError(authError.message);
-        return;
-      }
+      const { data } = await loginApi(parsed.data);
+      await refreshSession();
 
-      const { data } = await fetchMe();
-      if (data.role !== selectedRole) {
-        await supabase.auth.signOut();
+      if (data.requiresPasswordChange || data.user.status === 'invited') {
+        router.push('/set-password');
+      } else {
+        router.push(getDefaultRoute(data.user.role));
+      }
+      router.refresh();
+    } catch (err) {
+      if (err instanceof ApiClientError) {
+        setError(err.message);
+      } else {
         setError(
           locale === 'vi'
-            ? `Tài khoản này thuộc vai trò ${roleLabel(data.role)}, không thể đăng nhập qua cổng ${roleLabel(selectedRole)}.`
-            : `This account belongs to ${roleLabel(data.role)}, not the ${roleLabel(selectedRole)} portal.`,
+            ? 'Không thể kết nối máy chủ đăng nhập. Vui lòng thử lại.'
+            : 'Unable to reach the authentication server. Please try again.',
         );
-        return;
       }
-
-      router.push(getDefaultRoute(data.role));
-      router.refresh();
-    } catch {
-      await supabase.auth.signOut();
-      setError(
-        locale === 'vi'
-          ? 'Không thể xác thực hồ sơ quyền trên máy chủ.'
-          : 'Unable to verify server role profile.',
-      );
     } finally {
       setSubmitting(false);
+      setActiveDemoRole(null);
     }
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    await performLogin(email, password);
+  };
+
+  const handleDemoLogin = async (account: DemoAccount) => {
+    setEmail(account.email);
+    setPassword(account.password);
+    await performLogin(account.email, account.password, account.role);
   };
 
   return (
@@ -95,41 +116,6 @@ export function LoginForm() {
         </div>
 
         <form className={styles.form} onSubmit={(e) => void handleSubmit(e)} noValidate>
-          <div className={styles.field}>
-            <span className={styles.label}>
-              {locale === 'vi' ? 'Cổng vai trò' : 'Sign-in Role Portal'}
-            </span>
-            <div
-              className={styles.roleTabs}
-              role="radiogroup"
-              aria-label={locale === 'vi' ? 'Cổng vai trò' : 'Role portal'}
-            >
-              {ROLES.map((item) => {
-                const active = selectedRole === item;
-                return (
-                  <button
-                    key={item}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    className={`${styles.roleTab} ${active ? styles.roleTabActive : ''}`}
-                    onClick={() => {
-                      setSelectedRole(item);
-                      setError(null);
-                    }}
-                  >
-                    <span
-                      className={styles.roleDot}
-                      style={{ background: ROLE_PROFILES[item].accent }}
-                      aria-hidden
-                    />
-                    <span>{roleLabel(item)}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
           <label className={styles.field}>
             <span className={styles.label}>{t.loginPage.email}</span>
             <input
@@ -166,6 +152,44 @@ export function LoginForm() {
             {submitting ? t.loginPage.signingIn : t.loginPage.signIn}
           </button>
         </form>
+
+        {DEMO_LOGIN_ENABLED && (
+          <div className={styles.demoSection}>
+            <div className={styles.demoHeader}>
+              <span className={styles.demoBadge}>
+                {locale === 'vi' ? 'Tài khoản Demo' : 'Demo Accounts'}
+              </span>
+              <span className={styles.demoHint}>
+                {locale === 'vi' ? 'Nhấn để đăng nhập nhanh' : 'One-click sign in'}
+              </span>
+            </div>
+            <div className={styles.demoGrid}>
+              {DEMO_ACCOUNTS.map((account) => {
+                const active = activeDemoRole === account.role;
+                return (
+                  <button
+                    key={account.role}
+                    type="button"
+                    className={`${styles.demoPill} ${active ? styles.demoPillActive : ''}`}
+                    disabled={submitting}
+                    onClick={() => void handleDemoLogin(account)}
+                    title={`${account.email} / ${account.password}`}
+                  >
+                    <span
+                      className={styles.roleDot}
+                      style={{ background: ROLE_PROFILES[account.role].accent }}
+                      aria-hidden
+                    />
+                    <span className={styles.demoPillText}>
+                      <span className={styles.demoPillLabel}>{roleLabel(account.role)}</span>
+                      <span className={styles.demoPillEmail}>{account.email}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <p className={styles.footnote}>{t.loginPage.inviteOnly}</p>
       </section>

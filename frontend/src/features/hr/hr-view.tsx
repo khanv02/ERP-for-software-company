@@ -16,6 +16,9 @@ import { useErpStore } from '@/lib/erp-store';
 import { useLanguage } from '@/lib/i18n';
 import { paginate } from '@/lib/paginate';
 import { useRole } from '@/lib/role-context';
+import { useServerSearch } from '@/lib/use-query-search';
+import { fetchUsers } from '@/features/admin/api';
+import { fetchLeaveRequests } from './api';
 
 type HrTab = 'leaves' | 'employees' | 'payroll';
 
@@ -24,7 +27,7 @@ const PAGE_SIZE = 5;
 export function HrView() {
   const { locale, t } = useLanguage();
   const { formatMoney } = useCurrency();
-  const { profile } = useRole();
+  const { profile, isDevAuth } = useRole();
   const {
     profiles,
     leaveRequests: leaves,
@@ -39,10 +42,26 @@ export function HrView() {
   const [tab, setTab] = useState<HrTab>('leaves');
   const activeResource =
     tab === 'leaves' ? 'leaveRequests' : tab === 'employees' ? 'profiles' : 'payrollPeriods';
-  const [query, setQuery] = useState('');
+  const { query, setQuery, serverData: searchedHr } = useServerSearch({
+    queryKey: `hr-${tab}`,
+    enabled: !isDevAuth && (tab === 'leaves' || tab === 'employees'),
+    onTabParam: (nextTab) => {
+      if (nextTab === 'leaves' || nextTab === 'employees' || nextTab === 'payroll') {
+        setTab(nextTab);
+        setPage(1);
+      }
+    },
+    fetcher: async (q) => {
+      if (tab === 'leaves') {
+        return { kind: 'leaves' as const, data: (await fetchLeaveRequests(undefined, 50, q)).data };
+      }
+      return { kind: 'employees' as const, data: (await fetchUsers(undefined, 50, q)).data };
+    },
+  });
   const [page, setPage] = useState(1);
 
   const [lockingPeriod, setLockingPeriod] = useState<PayrollPeriod | null>(null);
+  const [lockError, setLockError] = useState<string | null>(null);
   const [rejectingLeave, setRejectingLeave] = useState<LeaveRequest | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -55,29 +74,34 @@ export function HrView() {
   const [submittingPeriod, setSubmittingPeriod] = useState(false);
 
   const pendingLeavesCount = leaves.filter((l) => l.status === 'submitted').length;
-  const currentPeriod = periods[0];
+  const currentPeriod = useMemo(
+    () => [...periods].sort((a, b) => b.periodKey.localeCompare(a.periodKey))[0],
+    [periods],
+  );
 
   const filteredLeaves = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return leaves;
+    if (!isDevAuth && searchedHr?.kind === 'leaves') return searchedHr.data;
     return leaves.filter(
       (l) =>
         l.employeeName.toLowerCase().includes(q) ||
         l.leaveType.toLowerCase().includes(q) ||
         l.status.toLowerCase().includes(q),
     );
-  }, [leaves, query]);
+  }, [isDevAuth, leaves, query, searchedHr]);
 
   const filteredProfiles = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return profiles;
+    if (!isDevAuth && searchedHr?.kind === 'employees') return searchedHr.data;
     return profiles.filter(
       (p) =>
         p.fullName.toLowerCase().includes(q) ||
         p.email.toLowerCase().includes(q) ||
         (p.position ?? '').toLowerCase().includes(q),
     );
-  }, [profiles, query]);
+  }, [isDevAuth, profiles, query, searchedHr]);
 
   const leaveSlice = paginate(filteredLeaves, page, PAGE_SIZE);
   const profileSlice = paginate(filteredProfiles, page, PAGE_SIZE);
@@ -108,6 +132,8 @@ export function HrView() {
           setErrorMsg(t.hrPage.periodLockedError);
         } else if (result.code === 'INSUFFICIENT_LEAVE') {
           setErrorMsg(t.hrPage.insufficientLeave);
+        } else if (result.message) {
+          setErrorMsg(result.message);
         }
       }
     } finally {
@@ -127,9 +153,19 @@ export function HrView() {
 
   const handleConfirmLock = async () => {
     if (!lockingPeriod || lockingPeriod.status === 'locked') return;
+    setLockError(null);
     setBusyId(lockingPeriod.id);
     try {
-      await lockPeriod(lockingPeriod.id, profile.profileId);
+      const result = await lockPeriod(lockingPeriod.id, profile.profileId);
+      if (!result.ok) {
+        setLockError(
+          result.message ??
+            (locale === 'vi'
+              ? 'Không thể khóa kỳ lương. Vui lòng xử lý các yêu cầu đang chờ duyệt trước.'
+              : 'Failed to lock payroll period. Please resolve pending items first.'),
+        );
+        return;
+      }
       setLockingPeriod(null);
     } finally {
       setBusyId(null);
@@ -428,7 +464,10 @@ export function HrView() {
                           <button
                             type="button"
                             className={styles.lockBtn}
-                            onClick={() => setLockingPeriod(period)}
+                            onClick={() => {
+                              setLockError(null);
+                              setLockingPeriod(period);
+                            }}
                           >
                             <Lock size={13} aria-hidden />
                             {t.hrPage.lockPeriod}
@@ -459,7 +498,10 @@ export function HrView() {
 
       <Modal
         open={Boolean(lockingPeriod)}
-        onClose={() => setLockingPeriod(null)}
+        onClose={() => {
+          setLockError(null);
+          setLockingPeriod(null);
+        }}
         ariaLabel={t.hrPage.lockModalTitle}
       >
         {lockingPeriod && (
@@ -468,11 +510,19 @@ export function HrView() {
               {t.hrPage.lockModalTitle} ({lockingPeriod.periodKey})
             </h3>
             <p className={styles.modalText}>{t.hrPage.lockModalBody}</p>
+            {lockError && (
+              <p className={styles.formError} role="alert">
+                {lockError}
+              </p>
+            )}
             <div className={styles.modalActions}>
               <button
                 type="button"
                 className={styles.secondaryBtn}
-                onClick={() => setLockingPeriod(null)}
+                onClick={() => {
+                  setLockError(null);
+                  setLockingPeriod(null);
+                }}
               >
                 {t.dashboard.cancel}
               </button>

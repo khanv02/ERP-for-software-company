@@ -1,7 +1,6 @@
-import { apiErrorSchema } from '@erp/shared';
-import { createBrowserSupabaseClient } from './supabase';
+import { apiErrorSchema, type LoginInput, type Profile } from '@erp/shared';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
+export const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 
 export class ApiClientError extends Error {
   constructor(
@@ -24,15 +23,6 @@ export async function apiFetch<T>(
     headers.set('Content-Type', 'application/json');
   }
 
-  const supabase = createBrowserSupabaseClient();
-  if (supabase) {
-    const { data } = await supabase.auth.getSession();
-    const token = data.session?.access_token;
-    if (token) {
-      headers.set('Authorization', `Bearer ${token}`);
-    }
-  }
-
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
     headers,
@@ -50,4 +40,34 @@ export async function apiFetch<T>(
   }
 
   return payload as T;
+}
+
+export interface LoginResponse {
+  data: {
+    user: Profile;
+    requiresPasswordChange: boolean;
+  };
+}
+
+export function loginApi(input: LoginInput) {
+  return apiFetch<LoginResponse>('/api/v1/auth/login', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export function logoutApi() {
+  return apiFetch<{ data: { ok: boolean } }>('/api/v1/auth/logout', {
+    method: 'POST',
+  });
+}
+
+export function changePasswordApi(input: {
+  currentPassword?: string;
+  newPassword: string;
+}) {
+  return apiFetch<{ data: { user: Profile } }>('/api/v1/auth/change-password', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
 }

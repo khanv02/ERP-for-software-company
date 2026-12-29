@@ -7,9 +7,10 @@ import type {
 } from '@erp/shared';
 import { apiFetch } from '@/lib/api-client';
 
-export function fetchDepartments(cursor?: string, limit = 50) {
+export function fetchDepartments(cursor?: string, limit = 50, q?: string) {
   const qs = new URLSearchParams({ limit: String(limit) });
   if (cursor) qs.set('cursor', cursor);
+  if (q) qs.set('q', q);
   return apiFetch<Paginated<Department>>(`/api/v1/departments?${qs.toString()}`);
 }
 
@@ -20,9 +21,10 @@ export function createDepartment(input: CreateDepartmentInput) {
   });
 }
 
-export function fetchAccounts(cursor?: string, limit = 50) {
+export function fetchAccounts(cursor?: string, limit = 50, q?: string) {
   const qs = new URLSearchParams({ limit: String(limit) });
   if (cursor) qs.set('cursor', cursor);
+  if (q) qs.set('q', q);
   return apiFetch<Paginated<Account>>(`/api/v1/accounts?${qs.toString()}`);
 }
 
