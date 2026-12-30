@@ -1,5 +1,13 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import type { DashboardSummary, ReportRow } from '@erp/shared';
+import type {
+  AgingReport,
+  AgingSideSummary,
+  DashboardSummary,
+  NotificationSummary,
+  ReportRow,
+  UtilizationReport,
+  UtilizationRow,
+} from '@erp/shared';
 import type { AuthUser } from '../../common/security/auth.types.js';
 import { DatabaseService } from '../../common/infra/database.service.js';
 import { AppException } from '../../common/http/errors.js';
@@ -281,5 +289,382 @@ export class ReportsService {
 
     await this.redis.setJson(cacheKey, results, REPORTS_CACHE_TTL_SEC);
     return results;
+  }
+
+  /**
+   * GET /api/v1/reports/aging — SQL GROUP BY over 100% of approved unpaid invoices
+   * under `erp_app` RLS, cached by `reports:version`.
+   */
+  async getAgingReport(user: AuthUser): Promise<AgingReport> {
+    const ver = await this.redis.getReportsVersion();
+    const cacheKey = `reports:aging:v${ver}:${user.role}`;
+    const cached = await this.redis.getJson<AgingReport>(cacheKey);
+    if (cached) return cached;
+
+    const emptySide = (): AgingSideSummary => ({
+      current: { count: 0, amountUsd: 0 },
+      d1_30: { count: 0, amountUsd: 0 },
+      d31_60: { count: 0, amountUsd: 0 },
+      d60_plus: { count: 0, amountUsd: 0 },
+      total: { count: 0, amountUsd: 0 },
+    });
+
+    const report = await this.db.withUserTransaction(user.id, async (client) => {
+      const res = await client.query<{
+        direction: 'ar' | 'ap';
+        as_of: string;
+        current_count: number;
+        current_usd: string | number;
+        d1_30_count: number;
+        d1_30_usd: string | number;
+        d31_60_count: number;
+        d31_60_usd: string | number;
+        d60_plus_count: number;
+        d60_plus_usd: string | number;
+        total_count: number;
+        total_usd: string | number;
+      }>(
+        `WITH today AS (SELECT (now() AT TIME ZONE 'UTC')::date AS d)
+         SELECT
+           direction,
+           t.d::text AS as_of,
+           count(*) FILTER (WHERE (t.d - coalesce(due_date, issue_date)) <= 0)::int AS current_count,
+           coalesce(sum(total_usd) FILTER (WHERE (t.d - coalesce(due_date, issue_date)) <= 0), 0)::numeric(18, 2) AS current_usd,
+           count(*) FILTER (WHERE (t.d - coalesce(due_date, issue_date)) BETWEEN 1 AND 30)::int AS d1_30_count,
+           coalesce(sum(total_usd) FILTER (WHERE (t.d - coalesce(due_date, issue_date)) BETWEEN 1 AND 30), 0)::numeric(18, 2) AS d1_30_usd,
+           count(*) FILTER (WHERE (t.d - coalesce(due_date, issue_date)) BETWEEN 31 AND 60)::int AS d31_60_count,
+           coalesce(sum(total_usd) FILTER (WHERE (t.d - coalesce(due_date, issue_date)) BETWEEN 31 AND 60), 0)::numeric(18, 2) AS d31_60_usd,
+           count(*) FILTER (WHERE (t.d - coalesce(due_date, issue_date)) > 60)::int AS d60_plus_count,
+           coalesce(sum(total_usd) FILTER (WHERE (t.d - coalesce(due_date, issue_date)) > 60), 0)::numeric(18, 2) AS d60_plus_usd,
+           count(*)::int AS total_count,
+           coalesce(sum(total_usd), 0)::numeric(18, 2) AS total_usd
+         FROM public.invoices
+         CROSS JOIN today t
+         WHERE status = 'approved'
+         GROUP BY direction, t.d`,
+      );
+
+      let asOf = new Date().toISOString().slice(0, 10);
+      const ar = emptySide();
+      const ap = emptySide();
+
+      for (const r of res.rows) {
+        asOf = r.as_of;
+        const side: AgingSideSummary = {
+          current: { count: Number(r.current_count), amountUsd: Number(r.current_usd) },
+          d1_30: { count: Number(r.d1_30_count), amountUsd: Number(r.d1_30_usd) },
+          d31_60: { count: Number(r.d31_60_count), amountUsd: Number(r.d31_60_usd) },
+          d60_plus: { count: Number(r.d60_plus_count), amountUsd: Number(r.d60_plus_usd) },
+          total: { count: Number(r.total_count), amountUsd: Number(r.total_usd) },
+        };
+        if (r.direction === 'ap') {
+          Object.assign(ap, side);
+        } else {
+          Object.assign(ar, side);
+        }
+      }
+
+      return { asOf, ar, ap };
+    });
+
+    await this.redis.setJson(cacheKey, report, REPORTS_CACHE_TTL_SEC);
+    return report;
+  }
+
+  /**
+   * GET /api/v1/reports/utilization — per-employee weekly hours, peak load, burnout (>45h/wk),
+   * and approved leaves aggregated in PostgreSQL for both HR and PM.
+   * PM receives a least-privilege directory (position: null) and RLS-scoped timesheets/leaves.
+   */
+  async getUtilizationReport(user: AuthUser): Promise<UtilizationReport> {
+    const ver = await this.redis.getReportsVersion();
+    const cacheKey = `reports:utilization:v${ver}:${user.role === 'pm' ? `pm:${user.id}` : user.role}`;
+    const cached = await this.redis.getJson<UtilizationReport>(cacheKey);
+    if (cached) return cached;
+
+    interface DirectoryRow {
+      id: string;
+      full_name: string;
+      role: string;
+      position: string | null;
+      status: string;
+    }
+
+    // PM cannot directly SELECT public.profiles under RLS; expose non-sensitive directory fields only.
+    const directoryPromise =
+      user.role === 'pm'
+        ? this.db
+            .adminQuery<DirectoryRow>(
+              `SELECT id, full_name, role, NULL::text AS position, status
+               FROM public.profiles
+               ORDER BY full_name ASC`,
+            )
+            .then((r) => r.rows)
+        : null;
+
+    const aggregated = await this.db.withUserTransaction(user.id, async (client) => {
+      const periodRes = await client.query<{
+        period_key: string;
+        start_date: string;
+        end_date: string;
+      }>(
+        `SELECT period_key, start_date::text AS start_date, end_date::text AS end_date
+         FROM public.payroll_periods
+         ORDER BY period_key DESC
+         LIMIT 1`,
+      );
+      const period = periodRes.rows[0] ?? null;
+
+      const profilesRows = directoryPromise
+        ? await directoryPromise
+        : (
+            await client.query<DirectoryRow>(
+              `SELECT id, full_name, role, position, status
+               FROM public.profiles
+               ORDER BY full_name ASC`,
+            )
+          ).rows;
+
+      const pmScopeClause =
+        user.role === 'pm'
+          ? `AND EXISTS (SELECT 1 FROM public.projects p WHERE p.id = t.project_id AND p.pm_id = $3)`
+          : '';
+      const tsParams: unknown[] = period
+        ? user.role === 'pm'
+          ? [period.start_date, period.end_date, user.id]
+          : [period.start_date, period.end_date]
+        : user.role === 'pm'
+          ? [user.id]
+          : [];
+
+      const tsRes = await client.query<{
+        employee_id: string;
+        total_hours: string | number;
+        weeks_logged: number;
+        avg_weekly_hours: string | number;
+        peak_weekly_hours: string | number;
+      }>(
+        period
+          ? `WITH valid_ts AS (
+               SELECT t.employee_id, t.week_start, t.hours
+               FROM public.timesheets t
+               WHERE t.status IN ('submitted', 'approved', 'locked')
+                 ${pmScopeClause}
+             ),
+             in_period AS (
+               SELECT * FROM valid_ts
+               WHERE (week_start + 2) >= $1::date AND (week_start + 2) <= $2::date
+             ),
+             scoped AS (
+               SELECT * FROM in_period
+               UNION ALL
+               SELECT * FROM valid_ts WHERE NOT EXISTS (SELECT 1 FROM in_period)
+             ),
+             weekly AS (
+               SELECT employee_id, week_start, sum(hours) AS week_hours
+               FROM scoped
+               GROUP BY employee_id, week_start
+             )
+             SELECT
+               employee_id,
+               round(sum(week_hours), 2) AS total_hours,
+               count(*)::int AS weeks_logged,
+               round(avg(week_hours), 1) AS avg_weekly_hours,
+               round(max(week_hours), 1) AS peak_weekly_hours
+             FROM weekly
+             GROUP BY employee_id`
+          : `WITH weekly AS (
+               SELECT t.employee_id, t.week_start, sum(t.hours) AS week_hours
+               FROM public.timesheets t
+               WHERE t.status IN ('submitted', 'approved', 'locked')
+                 ${user.role === 'pm' ? 'AND EXISTS (SELECT 1 FROM public.projects p WHERE p.id = t.project_id AND p.pm_id = $1)' : ''}
+               GROUP BY t.employee_id, t.week_start
+             )
+             SELECT
+               employee_id,
+               round(sum(week_hours), 2) AS total_hours,
+               count(*)::int AS weeks_logged,
+               round(avg(week_hours), 1) AS avg_weekly_hours,
+               round(max(week_hours), 1) AS peak_weekly_hours
+             FROM weekly
+             GROUP BY employee_id`,
+        tsParams,
+      );
+
+      const leaveRes = await client.query<{
+        employee_id: string;
+        approved_leave_days: string | number;
+        is_on_leave_today: boolean;
+      }>(
+        period
+          ? `WITH today AS (SELECT (now() AT TIME ZONE 'UTC')::date AS d)
+             SELECT
+               l.employee_id,
+               round(sum(l.days), 1) AS approved_leave_days,
+               bool_or(t.d >= l.start_date AND t.d <= l.end_date) AS is_on_leave_today
+             FROM public.leave_requests l
+             CROSS JOIN today t
+             WHERE l.status IN ('approved', 'locked')
+               AND l.start_date >= $1::date
+               AND l.start_date <= $2::date
+             GROUP BY l.employee_id`
+          : `WITH today AS (SELECT (now() AT TIME ZONE 'UTC')::date AS d)
+             SELECT
+               l.employee_id,
+               round(sum(l.days), 1) AS approved_leave_days,
+               bool_or(t.d >= l.start_date AND t.d <= l.end_date) AS is_on_leave_today
+             FROM public.leave_requests l
+             CROSS JOIN today t
+             WHERE l.status IN ('approved', 'locked')
+             GROUP BY l.employee_id`,
+        period ? [period.start_date, period.end_date] : [],
+      );
+
+      const tsByEmp = new Map(tsRes.rows.map((r) => [r.employee_id, r]));
+      const leaveByEmp = new Map(leaveRes.rows.map((r) => [r.employee_id, r]));
+
+      let utilSum = 0;
+      let withLogsCount = 0;
+      let activeCount = 0;
+      let benchCount = 0;
+      let burnoutCount = 0;
+
+      const rows: UtilizationRow[] = profilesRows.map((p) => {
+        const ts = tsByEmp.get(p.id);
+        const lv = leaveByEmp.get(p.id);
+        const isActive = p.status === 'active';
+        const totalHours = Number(ts?.total_hours ?? 0);
+        const weeksLogged = Number(ts?.weeks_logged ?? 0);
+        const avgWeeklyHours = Number(ts?.avg_weekly_hours ?? 0);
+        const peakWeeklyHours = Number(ts?.peak_weekly_hours ?? 0);
+        const utilPercent = Math.round((avgWeeklyHours / 40) * 100);
+        const hasBurnout = peakWeeklyHours > 45;
+        const approvedLeaveDays = Number(lv?.approved_leave_days ?? 0);
+        const isOnLeaveToday = Boolean(lv?.is_on_leave_today ?? false);
+        const isBench = isActive && totalHours === 0;
+
+        if (isActive) {
+          activeCount += 1;
+          if (totalHours > 0) {
+            utilSum += (avgWeeklyHours / 40) * 100;
+            withLogsCount += 1;
+          } else {
+            benchCount += 1;
+          }
+          if (hasBurnout) burnoutCount += 1;
+        }
+
+        return {
+          id: p.id,
+          name: p.full_name,
+          role: p.role,
+          position: p.position,
+          isActive,
+          totalHours,
+          weeksLogged,
+          avgWeeklyHours,
+          peakWeeklyHours,
+          utilPercent,
+          hasBurnout,
+          approvedLeaveDays,
+          isOnLeaveToday,
+          isBench,
+        };
+      });
+
+      const avgUtilizationPct = withLogsCount > 0 ? Math.round(utilSum / withLogsCount) : 0;
+
+      return {
+        periodKey: period?.period_key ?? null,
+        avgUtilizationPct,
+        withLogsCount,
+        activeCount,
+        benchCount,
+        burnoutCount,
+        rows,
+      };
+    });
+
+    await this.redis.setJson(cacheKey, aggregated, REPORTS_CACHE_TTL_SEC);
+    return aggregated;
+  }
+
+  /**
+   * GET /api/v1/notifications/summary — lightweight SQL COUNT(*) summary for Topbar badges
+   * scoped strictly to the caller's role & user ID under `erp_app` RLS.
+   */
+  async getNotificationSummary(user: AuthUser): Promise<NotificationSummary> {
+    const ver = await this.redis.getReportsVersion();
+    const cacheKey = `notifications:summary:v${ver}:${user.role}:${user.id}`;
+    const cached = await this.redis.getJson<NotificationSummary>(cacheKey);
+    if (cached) return cached;
+
+    const summary = await this.db.withUserTransaction(user.id, async (client) => {
+      const canLeaves = user.role === 'admin' || user.role === 'hr';
+      const canTimesheets = user.role === 'admin' || user.role === 'pm';
+      const canInvoices = user.role === 'admin' || user.role === 'finance';
+
+      const [
+        myCountsRes,
+        pendingLeavesRes,
+        pendingTsRes,
+        pendingInvRes,
+        periodsRes,
+      ] = await Promise.all([
+        client.query<{ my_rejected: number; my_submitted: number }>(
+          `SELECT
+             (
+               (SELECT count(*)::int FROM public.timesheets WHERE employee_id = $1 AND status = 'rejected') +
+               (SELECT count(*)::int FROM public.leave_requests WHERE employee_id = $1 AND status = 'rejected')
+             ) AS my_rejected,
+             (
+               (SELECT count(*)::int FROM public.timesheets WHERE employee_id = $1 AND status = 'submitted') +
+               (SELECT count(*)::int FROM public.leave_requests WHERE employee_id = $1 AND status = 'submitted')
+             ) AS my_submitted`,
+          [user.id],
+        ),
+        canLeaves
+          ? client.query<{ cnt: number }>(
+              `SELECT count(*)::int AS cnt FROM public.leave_requests WHERE status = 'submitted'`,
+            )
+          : Promise.resolve({ rows: [{ cnt: 0 }] }),
+        canTimesheets
+          ? user.role === 'pm'
+            ? client.query<{ cnt: number }>(
+                `SELECT count(*)::int AS cnt
+                 FROM public.timesheets t
+                 JOIN public.projects p ON p.id = t.project_id
+                 WHERE t.status = 'submitted' AND p.pm_id = $1`,
+                [user.id],
+              )
+            : client.query<{ cnt: number }>(
+                `SELECT count(*)::int AS cnt FROM public.timesheets WHERE status = 'submitted'`,
+              )
+          : Promise.resolve({ rows: [{ cnt: 0 }] }),
+        canInvoices
+          ? client.query<{ cnt: number }>(
+              `SELECT count(*)::int AS cnt FROM public.invoices WHERE status = 'submitted'`,
+            )
+          : Promise.resolve({ rows: [{ cnt: 0 }] }),
+        client.query<{ latest_locked: string | null; latest_open: string | null }>(
+          `SELECT
+             (SELECT period_key FROM public.payroll_periods WHERE status = 'locked' ORDER BY period_key DESC LIMIT 1) AS latest_locked,
+             (SELECT period_key FROM public.payroll_periods WHERE status = 'open' ORDER BY period_key DESC LIMIT 1) AS latest_open`,
+        ),
+      ]);
+
+      return {
+        pendingLeaves: Number(pendingLeavesRes.rows[0]?.cnt ?? 0),
+        pendingTimesheets: Number(pendingTsRes.rows[0]?.cnt ?? 0),
+        pendingInvoices: Number(pendingInvRes.rows[0]?.cnt ?? 0),
+        myRejectedCount: Number(myCountsRes.rows[0]?.my_rejected ?? 0),
+        mySubmittedCount: Number(myCountsRes.rows[0]?.my_submitted ?? 0),
+        latestLockedPeriodKey: periodsRes.rows[0]?.latest_locked ?? null,
+        latestOpenPeriodKey: periodsRes.rows[0]?.latest_open ?? null,
+      };
+    });
+
+    await this.redis.setJson(cacheKey, summary, REPORTS_CACHE_TTL_SEC);
+    return summary;
   }
 }
