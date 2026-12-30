@@ -2,6 +2,8 @@ import type {
   CreateProjectInput,
   CreateProjectTaskInput,
   CreateTimesheetInput,
+  GenerateProjectInvoiceInput,
+  GenerateProjectInvoiceResult,
   Paginated,
   Project,
   ProjectTask,
@@ -25,6 +27,21 @@ export function createProject(input: CreateProjectInput) {
     method: 'POST',
     body: JSON.stringify(input),
   });
+}
+
+export function generateProjectInvoiceApi(
+  projectId: string,
+  input: GenerateProjectInvoiceInput,
+  idempotencyKey: string,
+) {
+  return apiFetch<{ data: GenerateProjectInvoiceResult }>(
+    `/api/v1/projects/${projectId}/generate-invoice`,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify(input),
+    },
+  );
 }
 
 export function fetchTimesheets(cursor?: string, limit = 50, q?: string) {

@@ -75,6 +75,7 @@ export function TimesheetModal({
   const [weekStart, setWeekStart] = useState(initialEntry?.weekStart ?? '');
   const [hours, setHours] = useState(initialEntry ? String(initialEntry.hours) : '40');
   const [note, setNote] = useState(initialEntry?.note ?? prefill?.note ?? '');
+  const [isBillable, setIsBillable] = useState(initialEntry?.isBillable ?? true);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -96,6 +97,7 @@ export function TimesheetModal({
       weekStart,
       hours: Number(hours),
       note: note.trim() || null,
+      isBillable,
     });
     if (!parsed.success) {
       setFormError(parsed.error.issues[0]?.message ?? t.myWorkspacePage.invalidInput);
@@ -134,6 +136,8 @@ export function TimesheetModal({
           weekStart: parsed.data.weekStart,
           hours: parsed.data.hours,
           note: parsed.data.note,
+          isBillable: parsed.data.isBillable ?? true,
+          billedInvoiceId: null,
           status: 'draft',
           approvedBy: null,
           payrollPeriodId: null,
@@ -220,6 +224,19 @@ export function TimesheetModal({
               onChange={(e) => setNote(e.target.value)}
               placeholder="Sprint deliverables..."
             />
+          </label>
+          <label
+            className={`${styles.formField} ${styles.formFieldFull}`}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
+          >
+            <input
+              type="checkbox"
+              checked={isBillable}
+              onChange={(e) => setIsBillable(e.target.checked)}
+            />
+            <span className={styles.formLabel}>
+              {locale === 'vi' ? 'Tính phí khách hàng (Billable)' : 'Billable to client'}
+            </span>
           </label>
         </div>
         {formError && (

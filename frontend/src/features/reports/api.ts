@@ -2,6 +2,7 @@ import type {
   AgingReport,
   DashboardSummary,
   NotificationSummary,
+  ProjectProfitabilityReport,
   ReportRow,
   UtilizationReport,
 } from '@erp/shared';
@@ -22,6 +23,12 @@ export function fetchAgingReport() {
 
 export function fetchUtilizationReport() {
   return apiFetch<{ data: UtilizationReport }>('/api/v1/reports/utilization');
+}
+
+export function fetchProjectProfitability() {
+  return apiFetch<{ data: ProjectProfitabilityReport }>(
+    '/api/v1/reports/project-profitability',
+  );
 }
 
 export function fetchNotificationSummary() {

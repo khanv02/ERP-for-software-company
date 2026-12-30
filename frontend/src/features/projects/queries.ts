@@ -5,6 +5,8 @@ import { useMutation } from '@tanstack/react-query';
 import {
   decideTimesheet as applyTimesheetDecision,
   submitTimesheet as applySubmitTimesheet,
+  type GenerateProjectInvoiceInput,
+  type GenerateProjectInvoiceResult,
   type Project,
   type Timesheet,
   type UpdateTimesheetInput,
@@ -25,6 +27,7 @@ import {
   deleteTimesheetApi,
   fetchProjects,
   fetchTimesheets,
+  generateProjectInvoiceApi,
   rejectTimesheetApi,
   submitTimesheetApi,
   updateTimesheetApi,
@@ -66,6 +69,7 @@ export function useCreateProjectMutation() {
           pmId: project.pmId,
           budgetHours: project.budgetHours,
           budgetUsd: project.budgetUsd,
+          billingRateUsd: project.billingRateUsd,
           status: project.status,
         });
         await invalidateResources('projects');
@@ -103,6 +107,7 @@ export function useCreateTimesheetMutation() {
           weekStart: entry.weekStart,
           hours: entry.hours,
           note: entry.note,
+          isBillable: entry.isBillable,
         });
         await invalidateResources('timesheets');
         return true;
@@ -151,6 +156,7 @@ export function useUpdateTimesheetMutation() {
             ...(input.weekStart !== undefined ? { weekStart: input.weekStart } : {}),
             ...(input.hours !== undefined ? { hours: input.hours } : {}),
             ...(input.note !== undefined ? { note: input.note } : {}),
+            ...(input.isBillable !== undefined ? { isBillable: input.isBillable } : {}),
             status: 'draft',
             rejectionReason: null,
           };
@@ -326,6 +332,134 @@ export function useDecideTimesheetMutation() {
         return await mutateAsync({ timesheetId, decision, approvedBy, reason });
       } catch (err) {
         return toActionError(err);
+      }
+    },
+    [mutateAsync],
+  );
+}
+
+export function useGenerateProjectInvoiceMutation() {
+  const { liveMode } = useLiveQueryGate();
+  const {
+    projects: devProjects,
+    timesheets: devTimesheets,
+    setTimesheets,
+    setInvoices,
+  } = useDevMockStore();
+  const { invalidateResources, invalidateDashboard, invalidateAuditLogs } = useErpInvalidation();
+  const { reportSyncError } = useSyncError();
+
+  const { mutateAsync } = useMutation({
+    mutationFn: async ({
+      projectId,
+      input,
+    }: {
+      projectId: string;
+      input: GenerateProjectInvoiceInput;
+    }): Promise<GenerateProjectInvoiceResult> => {
+      if (liveMode) {
+        const res = await generateProjectInvoiceApi(projectId, input, crypto.randomUUID());
+        await invalidateResources('projects', 'timesheets', 'invoices');
+        invalidateDashboard();
+        invalidateAuditLogs();
+        return res.data;
+      }
+
+      const project = devProjects.find((p) => p.id === projectId);
+      if (!project) {
+        throw new Error('Project not found');
+      }
+      const rate = input.billingRateOverride ?? project.billingRateUsd;
+      if (rate <= 0) {
+        throw new Error('Project billing rate must be greater than zero');
+      }
+      const eligible = devTimesheets.filter(
+        (ts) =>
+          ts.projectId === projectId &&
+          (ts.status === 'approved' || ts.status === 'locked') &&
+          ts.isBillable &&
+          !ts.billedInvoiceId &&
+          (!input.weekStartFrom || ts.weekStart >= input.weekStartFrom) &&
+          (!input.weekStartTo || ts.weekStart <= input.weekStartTo),
+      );
+      if (eligible.length === 0) {
+        throw new Error('No unbilled approved or locked billable timesheets found');
+      }
+      const billedHours = Number(eligible.reduce((s, t) => s + t.hours, 0).toFixed(2));
+      const totalUsd = Number((billedHours * rate).toFixed(2));
+      const invoiceId = crypto.randomUUID();
+      const invoiceNo =
+        input.invoiceNo?.trim() ||
+        `INV-${project.code}-${input.issueDate.replace(/-/g, '')}-${invoiceId.slice(0, 4).toUpperCase()}`;
+      const eligibleIds = new Set(eligible.map((t) => t.id));
+
+      setTimesheets((prev) =>
+        prev.map((t) => (eligibleIds.has(t.id) ? { ...t, billedInvoiceId: invoiceId } : t)),
+      );
+      setInvoices((prev) => [
+        {
+          id: invoiceId,
+          apiId: invoiceId,
+          projectId,
+          direction: 'ar',
+          offsetAccountId: input.offsetAccountId,
+          recipient: `${project.clientName} (${invoiceNo})`,
+          category: 'electronics',
+          date: input.issueDate,
+          dueDate: input.dueDate,
+          totalUsd,
+          status: 'submitted',
+          paidAt: null,
+          paymentJournalEntryId: null,
+          reversalJournalEntryId: null,
+          reversalReason: null,
+        },
+        ...prev,
+      ]);
+
+      return {
+        invoice: {
+          id: invoiceId,
+          invoiceNo,
+          direction: 'ar',
+          projectId,
+          offsetAccountId: input.offsetAccountId ?? '00000000-0000-4000-8000-000000000000',
+          counterparty: project.clientName,
+          issueDate: input.issueDate,
+          dueDate: input.dueDate,
+          totalUsd,
+          status: 'submitted',
+          journalEntryId: null,
+          paidAt: null,
+          paymentJournalEntryId: null,
+          reversalJournalEntryId: null,
+          reversalReason: null,
+          createdAt: new Date().toISOString(),
+        },
+        billedTimesheetCount: eligible.length,
+        billedHours,
+        billingRateUsd: rate,
+        totalUsd,
+      };
+    },
+    onError: reportSyncError,
+  });
+
+  return useCallback(
+    async (
+      projectId: string,
+      input: GenerateProjectInvoiceInput,
+    ): Promise<
+      | { ok: true; data: GenerateProjectInvoiceResult }
+      | { ok: false; message: string }
+    > => {
+      try {
+        return { ok: true, data: await mutateAsync({ projectId, input }) };
+      } catch (err) {
+        return {
+          ok: false,
+          message: err instanceof Error ? err.message : 'Failed to generate invoice',
+        };
       }
     },
     [mutateAsync],
