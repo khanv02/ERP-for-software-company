@@ -7,6 +7,7 @@
 **Self-hosted Modular Monolith ERP cho công ty phần mềm — quản lý Admin, HR, Projects, Double-Entry Accounting và Reports trên một nguồn dữ liệu duy nhất.**
 
 <p>
+  <a href="https://github.com/khanv02/ERP-for-software-company/actions/workflows/ci.yml"><img src="https://github.com/khanv02/ERP-for-software-company/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <img src="https://img.shields.io/badge/Next.js-15-000000?logo=nextdotjs" alt="Next.js 15" />
   <img src="https://img.shields.io/badge/NestJS-12-e0234e?logo=nestjs" alt="NestJS 12" />
   <img src="https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript" alt="TypeScript" />
