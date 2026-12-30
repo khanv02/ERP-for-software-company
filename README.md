@@ -22,10 +22,10 @@
 
 ## Kiến trúc & Tech Stack
 
-- **Frontend:** Next.js 15 (App Router), React 19, TypeScript (`strict`), TanStack React Query (lazy per-feature server state + keyset pagination), SSR RBAC Middleware, song ngữ `VI/EN`, Dual-Theme.
-- **Backend (BFF):** NestJS 12, REST API `/api/v1/*`, `pg` (parameterized SQL), Zod validation (`@erp/shared`), `HttpOnly` JWT Cookie + `scrypt`, keyset/cursor pagination và server-side SQL aggregation (`/reports/aging`, `/reports/utilization`, `/notifications/summary`), OpenAPI/Swagger.
-- **Database:** PostgreSQL 16 với **Row-Level Security (RLS)** (`erp_app` `NOBYPASSRLS`), immutability triggers, `DEFERRABLE` double-entry balance trigger, PL/pgSQL RPCs, composite cursor indexes và `pg_trgm`/`unaccent` full-text search.
-- **Cache & Security:** Redis 7 cho versioned cache-aside (dashboard, reports, aging, utilization, notifications, search), distributed rate limiting, login lockout, JWT revocation và `Idempotency-Key` (tự động fallback về PostgreSQL khi Redis offline).
+- **Frontend:** Next.js 15 (App Router), React 19, TypeScript (`strict`), TanStack React Query (lazy per-feature server state + keyset pagination), live Admin Role Builder UI, permission-driven SSR Middleware, song ngữ `VI/EN`, Dual-Theme.
+- **Backend (BFF):** NestJS 12, REST API `/api/v1/*`, `pg` (parameterized SQL), Zod validation (`@erp/shared`), `HttpOnly` JWT Cookie + `scrypt`, `@RequirePermission` PBAC, PSA project billing (`POST /projects/:id/generate-invoice` + `FOR UPDATE`), server-side SQL CTE reports (`/reports/aging`, `/reports/utilization`, `/reports/project-profitability`, `/notifications/summary`), OpenAPI/Swagger.
+- **Database:** PostgreSQL 16 với **Dynamic Row-Level Security (RLS)** (`erp_app` `NOBYPASSRLS`, `private.has_permission(perm)`), 25-permission catalog (`roles`/`permissions`/`role_permissions`), `DEFERRABLE` double-entry balance trigger, immutability triggers, PL/pgSQL RPCs, composite cursor indexes và `pg_trgm`/`unaccent` full-text search.
+- **Cache & Security:** Redis 7 cho versioned cache-aside, instant permission revocation khi sửa role, distributed rate limiting, login lockout, JWT revocation và `Idempotency-Key` (tự động fallback về PostgreSQL khi Redis offline).
 
 ---
 
@@ -67,11 +67,12 @@ Trang `/login` hỗ trợ đăng nhập 1-click ở cả **Live Demo** (gọi Ne
 
 | Role | Email | Scope |
 | :--- | :--- | :--- |
-| `admin` | `admin@acme.dev` | Toàn quyền hệ thống, user provisioning, RBAC matrix, settings & `audit_logs` |
+| `admin` | `admin@acme.dev` | Toàn quyền hệ thống, user provisioning, live **Role Builder**, settings & `audit_logs` |
+| `executive` | `executive@acme.dev` | CFO / Leadership **chỉ đọc** toàn bộ dashboard, báo cáo, P&L, finance, HR, projects & `audit_logs` |
 | `hr` | `hr@acme.dev` | Directory, leave approval, team utilization & atomic payroll lock |
-| `finance` | `finance@acme.dev` | Chart of Accounts, AR/AP invoices, credit notes, double-entry ledger & aging reports |
-| `pm` | `pm@acme.dev` | Owned projects, Kanban tasks, budget burn, team workload & timesheet approval |
-| `employee` | `employee@acme.dev` | My Tasks, timesheets, leave requests, calendar, payslips (CSV/PDF) & profile |
+| `finance` | `finance@acme.dev` | Chart of Accounts, AR/AP invoices, credit notes, double-entry ledger, aging & profitability |
+| `pm` | `pm@acme.dev` | Owned projects, Kanban tasks, budget burn, timesheet approval & **Bill Hours** (PSA AR invoice) |
+| `employee` | `employee@acme.dev` | My Tasks, billable timesheets, leave requests, calendar, payslips (CSV/PDF) & profile |
 
 ---
 
