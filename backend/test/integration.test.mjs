@@ -689,4 +689,114 @@ describe('ERP Backend Phase 2 Integration Suite (PostgreSQL 16 + Redis 7)', () =
     assert.equal(deleted.status, 200, deleted.text);
     assert.deepEqual(deleted.json.data, { id: taskId, deleted: true });
   });
+
+  it('PSA billing: atomic invoice generation, double-bill block, PM scope, locked-timesheet guard, and credit-note unbilling', async () => {
+    const pm = await loginAs('pm@acme.dev');
+    const fin = await loginAs('finance@acme.dev');
+    const admin = await loginAs('admin@acme.dev');
+    const emp = await loginAs('employee@acme.dev');
+
+    const projRes = await api('/api/v1/projects?limit=50', { headers: authHeaders(admin.cookie) });
+    assert.equal(projRes.status, 200);
+    const finProject = projRes.json.data.find((p) => p.code === 'PRJ-FIN');
+    const aiProject = projRes.json.data.find((p) => p.code === 'PRJ-AI');
+    assert.ok(finProject && aiProject);
+    assert.equal(finProject.billingRateUsd, 150);
+
+    // PM cannot generate invoice for another PM's project
+    const pmForbidden = await api(`/api/v1/projects/${aiProject.id}/generate-invoice`, {
+      method: 'POST',
+      headers: authHeaders(pm.cookie),
+      body: JSON.stringify({
+        issueDate: '2026-12-10',
+        dueDate: '2027-01-09',
+      }),
+    });
+    assert.equal(pmForbidden.status, 403, pmForbidden.text);
+
+    // PM generates invoice on PRJ-FIN WITHOUT offsetAccountId (auto-picks revenue account)
+    const idemKey = 'psa-bill-test-key-001';
+    const generated = await api(`/api/v1/projects/${finProject.id}/generate-invoice`, {
+      method: 'POST',
+      headers: { ...authHeaders(pm.cookie), 'Idempotency-Key': idemKey },
+      body: JSON.stringify({
+        issueDate: '2026-12-10',
+        dueDate: '2027-01-09',
+      }),
+    });
+    assert.equal(generated.status, 201, generated.text);
+    assert.equal(generated.json.data.billedTimesheetCount, 2);
+    assert.equal(generated.json.data.billedHours, 74.5);
+    assert.equal(generated.json.data.totalUsd, 11175);
+    const generatedInvId = generated.json.data.invoice.id;
+
+    // Idempotent replay with same Idempotency-Key returns 201 + replayed header
+    const replayed = await api(`/api/v1/projects/${finProject.id}/generate-invoice`, {
+      method: 'POST',
+      headers: { ...authHeaders(pm.cookie), 'Idempotency-Key': idemKey },
+      body: JSON.stringify({
+        issueDate: '2026-12-10',
+        dueDate: '2027-01-09',
+      }),
+    });
+    assert.equal(replayed.status, 201, replayed.text);
+    assert.equal(replayed.headers.get('idempotency-replayed'), 'true');
+    assert.equal(replayed.json.data.invoice.id, generatedInvId);
+
+    // Second billing attempt without idempotency key cannot double-bill
+    const doubleBill = await api(`/api/v1/projects/${finProject.id}/generate-invoice`, {
+      method: 'POST',
+      headers: authHeaders(pm.cookie),
+      body: JSON.stringify({
+        issueDate: '2026-12-11',
+        dueDate: '2027-01-10',
+      }),
+    });
+    assert.equal(doubleBill.status, 409, doubleBill.text);
+    assert.equal(doubleBill.json.error.code, 'NO_BILLABLE_TIMESHEETS');
+
+    // Employee cannot see billing profitability endpoint
+    const empProf = await api('/api/v1/reports/project-profitability', {
+      headers: authHeaders(emp.cookie),
+    });
+    assert.equal(empProf.status, 403);
+
+    // Finance approves the generated invoice -> billed revenue rises by $11,175
+    const beforeProf = await api('/api/v1/reports/project-profitability', {
+      headers: authHeaders(pm.cookie),
+    });
+    assert.equal(beforeProf.status, 200, beforeProf.text);
+    assert.ok(beforeProf.json.data.rows.every((r) => r.code !== 'PRJ-AI'));
+    const finRowBefore = beforeProf.json.data.rows.find((r) => r.code === 'PRJ-FIN');
+    assert.equal(finRowBefore.unbilledHours, 0);
+    assert.equal(finRowBefore.pendingRevenueUsd, 11175);
+
+    const approvedInv = await api(`/api/v1/invoices/${generatedInvId}/approve`, {
+      method: 'POST',
+      headers: authHeaders(fin.cookie),
+    });
+    assert.equal(approvedInv.status, 200, approvedInv.text);
+    assert.equal(approvedInv.json.data.status, 'approved');
+
+    const afterApproveProf = await api('/api/v1/reports/project-profitability', {
+      headers: authHeaders(pm.cookie),
+    });
+    const finRowApproved = afterApproveProf.json.data.rows.find((r) => r.code === 'PRJ-FIN');
+    assert.equal(finRowApproved.billedRevenueUsd, finRowBefore.billedRevenueUsd + 11175);
+
+    // Finance reverses the invoice via credit note -> timesheets become unbilled again!
+    const reversedInv = await api(`/api/v1/invoices/${generatedInvId}/credit-note`, {
+      method: 'POST',
+      headers: authHeaders(fin.cookie),
+      body: JSON.stringify({ reason: 'Client requested revised billing split' }),
+    });
+    assert.equal(reversedInv.status, 200, reversedInv.text);
+    assert.equal(reversedInv.json.data.status, 'reversed');
+
+    const afterReverseProf = await api('/api/v1/reports/project-profitability', {
+      headers: authHeaders(pm.cookie),
+    });
+    const finRowReversed = afterReverseProf.json.data.rows.find((r) => r.code === 'PRJ-FIN');
+    assert.equal(finRowReversed.unbilledHours, 74.5);
+  });
 });

@@ -636,9 +636,26 @@ export function MyWorkspaceView({ section }: MyWorkspaceViewProps = {}) {
                         </td>
                         <td>{ts.note ?? '—'}</td>
                         <td>
-                          <span className={`${styles.badge} ${approvalStatusTone[ts.status]}`}>
-                            {t.approvalStatuses[ts.status]}
-                          </span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <span className={`${styles.badge} ${approvalStatusTone[ts.status]}`}>
+                              {t.approvalStatuses[ts.status]}
+                            </span>
+                            {ts.billedInvoiceId ? (
+                              <span
+                                className={`${styles.badge} ${styles.badgeIndigo}`}
+                                style={{ fontSize: 10.5, padding: '1px 7px' }}
+                              >
+                                {locale === 'vi' ? 'Đã xuất HĐ' : 'Billed'}
+                              </span>
+                            ) : !ts.isBillable ? (
+                              <span
+                                className={`${styles.badge} ${styles.badgeMuted}`}
+                                style={{ fontSize: 10.5, padding: '1px 7px' }}
+                              >
+                                {locale === 'vi' ? 'Nội bộ' : 'Non-billable'}
+                              </span>
+                            ) : null}
+                          </div>
                           {ts.status === 'rejected' && ts.rejectionReason && (
                             <div className={styles.reasonNote}>
                               {ts.rejectionReason}

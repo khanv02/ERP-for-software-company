@@ -4,6 +4,8 @@ import type {
   AgingSideSummary,
   DashboardSummary,
   NotificationSummary,
+  ProjectProfitabilityReport,
+  ProjectProfitabilityRow,
   ReportRow,
   UtilizationReport,
   UtilizationRow,
@@ -587,6 +589,124 @@ export class ReportsService {
 
     await this.redis.setJson(cacheKey, aggregated, REPORTS_CACHE_TTL_SEC);
     return aggregated;
+  }
+
+  /**
+   * GET /api/v1/reports/project-profitability — billed AR revenue vs. labor cost
+   * (approved/locked timesheets * hourly_rate_usd) aggregated strictly in PostgreSQL.
+   * PM callers are scoped strictly to projects where `pm_id = user.id` and never see
+   * individual employee hourly rates.
+   */
+  async getProjectProfitability(user: AuthUser): Promise<ProjectProfitabilityReport> {
+    const ver = await this.redis.getReportsVersion();
+    const cacheKey = `reports:profitability:v${ver}:${user.role === 'pm' ? `pm:${user.id}` : user.role}`;
+    const cached = await this.redis.getJson<ProjectProfitabilityReport>(cacheKey);
+    if (cached) return cached;
+
+    const pmScopeId = user.role === 'pm' ? user.id : null;
+    const res = await this.db.adminQuery<{
+      project_id: string;
+      code: string;
+      name: string;
+      client_name: string;
+      status: ProjectProfitabilityRow['status'];
+      budget_hours: string | number;
+      budget_usd: string | number;
+      billing_rate_usd: string | number;
+      logged_hours: string | number;
+      billable_hours: string | number;
+      unbilled_hours: string | number;
+      unbilled_amount_usd: string | number;
+      billed_revenue_usd: string | number;
+      pending_revenue_usd: string | number;
+      labor_cost_usd: string | number;
+      gross_margin_usd: string | number;
+      gross_margin_pct: string | number | null;
+    }>(
+      `WITH ts_agg AS (
+         SELECT
+           t.project_id,
+           coalesce(sum(t.hours), 0)::numeric(12, 2) AS logged_hours,
+           coalesce(sum(t.hours) FILTER (WHERE t.is_billable = true), 0)::numeric(12, 2) AS billable_hours,
+           coalesce(sum(t.hours) FILTER (WHERE t.is_billable = true AND t.billed_invoice_id IS NULL), 0)::numeric(12, 2) AS unbilled_hours,
+           coalesce(round(sum(t.hours * pr.hourly_rate_usd), 2), 0)::numeric(18, 2) AS labor_cost_usd
+         FROM public.timesheets t
+         JOIN public.profiles pr ON pr.id = t.employee_id
+         WHERE t.status IN ('approved', 'locked')
+         GROUP BY t.project_id
+       ),
+       inv_agg AS (
+         SELECT
+           i.project_id,
+           coalesce(round(sum(i.total_usd) FILTER (WHERE i.direction = 'ar' AND i.status IN ('approved', 'paid', 'locked')), 2), 0)::numeric(18, 2) AS billed_revenue_usd,
+           coalesce(round(sum(i.total_usd) FILTER (WHERE i.direction = 'ar' AND i.status IN ('draft', 'submitted')), 2), 0)::numeric(18, 2) AS pending_revenue_usd
+         FROM public.invoices i
+         WHERE i.project_id IS NOT NULL
+         GROUP BY i.project_id
+       )
+       SELECT
+         p.id AS project_id,
+         p.code,
+         p.name,
+         p.client_name,
+         p.status,
+         p.budget_hours,
+         p.budget_usd,
+         p.billing_rate_usd,
+         coalesce(ts.logged_hours, 0)::numeric(12, 2) AS logged_hours,
+         coalesce(ts.billable_hours, 0)::numeric(12, 2) AS billable_hours,
+         coalesce(ts.unbilled_hours, 0)::numeric(12, 2) AS unbilled_hours,
+         round(coalesce(ts.unbilled_hours, 0) * p.billing_rate_usd, 2)::numeric(18, 2) AS unbilled_amount_usd,
+         coalesce(inv.billed_revenue_usd, 0)::numeric(18, 2) AS billed_revenue_usd,
+         coalesce(inv.pending_revenue_usd, 0)::numeric(18, 2) AS pending_revenue_usd,
+         coalesce(ts.labor_cost_usd, 0)::numeric(18, 2) AS labor_cost_usd,
+         round(coalesce(inv.billed_revenue_usd, 0) - coalesce(ts.labor_cost_usd, 0), 2)::numeric(18, 2) AS gross_margin_usd,
+         CASE
+           WHEN coalesce(inv.billed_revenue_usd, 0) > 0
+             THEN round(((coalesce(inv.billed_revenue_usd, 0) - coalesce(ts.labor_cost_usd, 0)) / inv.billed_revenue_usd) * 100, 1)
+           ELSE NULL
+         END AS gross_margin_pct
+       FROM public.projects p
+       LEFT JOIN ts_agg ts ON ts.project_id = p.id
+       LEFT JOIN inv_agg inv ON inv.project_id = p.id
+       WHERE ($1::uuid IS NULL OR p.pm_id = $1)
+       ORDER BY (coalesce(inv.billed_revenue_usd, 0) - coalesce(ts.labor_cost_usd, 0)) DESC, p.code ASC`,
+      [pmScopeId],
+    );
+
+    const rows: ProjectProfitabilityRow[] = res.rows.map((r) => ({
+      projectId: r.project_id,
+      code: r.code,
+      name: r.name,
+      clientName: r.client_name,
+      status: r.status,
+      budgetHours: Number(r.budget_hours),
+      budgetUsd: Number(r.budget_usd),
+      billingRateUsd: Number(r.billing_rate_usd),
+      loggedHours: Number(r.logged_hours),
+      billableHours: Number(r.billable_hours),
+      unbilledHours: Number(r.unbilled_hours),
+      unbilledAmountUsd: Number(r.unbilled_amount_usd),
+      billedRevenueUsd: Number(r.billed_revenue_usd),
+      pendingRevenueUsd: Number(r.pending_revenue_usd),
+      laborCostUsd: Number(r.labor_cost_usd),
+      grossMarginUsd: Number(r.gross_margin_usd),
+      grossMarginPct: r.gross_margin_pct === null ? null : Number(r.gross_margin_pct),
+    }));
+
+    const round2 = (n: number) => Number(n.toFixed(2));
+    const report: ProjectProfitabilityReport = {
+      totalBilledRevenueUsd: round2(rows.reduce((s, r) => s + r.billedRevenueUsd, 0)),
+      totalPendingRevenueUsd: round2(rows.reduce((s, r) => s + r.pendingRevenueUsd, 0)),
+      totalLaborCostUsd: round2(rows.reduce((s, r) => s + r.laborCostUsd, 0)),
+      totalGrossMarginUsd: round2(rows.reduce((s, r) => s + r.grossMarginUsd, 0)),
+      totalUnbilledHours: round2(rows.reduce((s, r) => s + r.unbilledHours, 0)),
+      totalUnbilledAmountUsd: round2(rows.reduce((s, r) => s + r.unbilledAmountUsd, 0)),
+      rows,
+    };
+
+    await this.redis.setJson(cacheKey, report, REPORTS_CACHE_TTL_SEC);
+    return report;
   }
 
   /**

@@ -5,9 +5,12 @@ import {
   calculateWorkingDays,
   changePasswordSchema,
   createLeaveRequestSchema,
+  createProjectSchema,
+  createTimesheetSchema,
   creditNoteSchema,
   decideLeaveRequest,
   decideTimesheet,
+  generateProjectInvoiceSchema,
   getTimesheetPeriodAnchorDate,
   inviteUserSchema,
   invoiceSchema,
@@ -17,6 +20,7 @@ import {
   isTimesheetInPeriod,
   journalEntrySchema,
   lockPayrollPeriod,
+  projectProfitabilityReportSchema,
   submitLeaveRequest,
   submitTimesheet,
   updateUserSchema,
@@ -465,6 +469,91 @@ test('Phase 2 schemas validate paid/reversed invoices, credit notes, payment/cre
       afterData: { status: 'locked' },
       metadata: { lockedTimesheets: 2 },
       createdAt: '2026-12-31T17:00:00.123456Z',
+    }).success,
+    true,
+  );
+});
+
+test('Phase 1 PSA billing schemas validate billingRateUsd, isBillable, invoice generation, and profitability report', () => {
+  const parsedProject = createProjectSchema.safeParse({
+    code: 'PRJ-PSA',
+    name: 'PSA Billing Demo',
+    clientName: 'Acme Corp',
+    pmId: PM_ID,
+    budgetHours: 100,
+    budgetUsd: 15000,
+    status: 'active',
+  });
+  assert.equal(parsedProject.success, true);
+  assert.equal(parsedProject.data.billingRateUsd, 0);
+
+  assert.equal(
+    createTimesheetSchema.safeParse({
+      projectId: PRJ_ID,
+      weekStart: '2026-12-07',
+      hours: 32,
+      note: 'Client feature work',
+      isBillable: true,
+    }).success,
+    true,
+  );
+
+  assert.equal(
+    generateProjectInvoiceSchema.safeParse({
+      issueDate: '2026-12-10',
+      dueDate: '2027-01-09',
+      weekStartFrom: '2026-11-30',
+      weekStartTo: '2026-12-07',
+      billingRateOverride: 150,
+    }).success,
+    true,
+  );
+  assert.equal(
+    generateProjectInvoiceSchema.safeParse({
+      issueDate: '2026-12-10',
+      dueDate: '2026-12-01',
+    }).success,
+    false,
+  );
+  assert.equal(
+    generateProjectInvoiceSchema.safeParse({
+      issueDate: '2026-12-10',
+      dueDate: '2027-01-09',
+      weekStartFrom: '2026-12-14',
+      weekStartTo: '2026-12-07',
+    }).success,
+    false,
+  );
+
+  assert.equal(
+    projectProfitabilityReportSchema.safeParse({
+      totalBilledRevenueUsd: 48000,
+      totalPendingRevenueUsd: 5400,
+      totalLaborCostUsd: 5960,
+      totalGrossMarginUsd: 42040,
+      totalUnbilledHours: 36,
+      totalUnbilledAmountUsd: 5400,
+      rows: [
+        {
+          projectId: PRJ_ID,
+          code: 'PRJ-FIN',
+          name: 'FinTech Payment Gateway',
+          clientName: 'Northstar Financial',
+          status: 'active',
+          budgetHours: 320,
+          budgetUsd: 48000,
+          billingRateUsd: 150,
+          loggedHours: 74.5,
+          billableHours: 74.5,
+          unbilledHours: 36,
+          unbilledAmountUsd: 5400,
+          billedRevenueUsd: 48000,
+          pendingRevenueUsd: 0,
+          laborCostUsd: 5960,
+          grossMarginUsd: 42040,
+          grossMarginPct: 87.6,
+        },
+      ],
     }).success,
     true,
   );

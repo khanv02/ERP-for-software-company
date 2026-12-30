@@ -29,6 +29,7 @@ Build self-hosted Connected Modular Monolith ERP unifying Admin, Master Data, HR
 - `0004_search_indexes.sql`: `pg_trgm` + `unaccent` extensions, `immutable_unaccent(text)`, GIN trigram indexes ∀ searchable ERP tables.
 - `0005_project_tasks.sql`: `project_tasks` Kanban table, `erp_app` RLS policies (admin/pm/employee), board & `pg_trgm` indexes.
 - `0006_fix_pm_task_update_rls.sql`: allow `pm` assigned to task on other project → update `status|position` under RLS.
+- `0007_psa_project_billing.sql`: `projects.billing_rate_usd`, `timesheets.{is_billable,billed_invoice_id}` + CHECK constraint, `prevent_locked_timesheet_mutation()` (supports Order A bill, Order B payroll-lock, Order C credit-note unbill), `rpc_reverse_invoice` unbilling, owner RLS `billed_invoice_id IS NULL`, atomic `rpc_generate_project_invoice`.
 
 ### §I.api (`backend/` NestJS BFF `/api/v1/*`)
 - Envelope: `200/201 { data, meta?: { nextCursor: string | null, limit: number } }` | `4xx/5xx { error: { code: string, message: string, details?: unknown } }`
@@ -43,6 +44,7 @@ Build self-hosted Connected Modular Monolith ERP unifying Admin, Master Data, HR
 - `GET|POST|PATCH /api/v1/departments` → read `admin|hr|finance|pm`; write `admin|hr` (`?q=` supported)
 - `GET|POST|PATCH /api/v1/accounts` → read `admin|finance|hr`; write `admin|finance` (`?q=` supported)
 - `GET|POST|PATCH /api/v1/projects` → read all roles (employee directory-only, PM own-only); write `admin|pm` (`?q=` supported)
+- `POST /api/v1/projects/:id/generate-invoice` → `admin|pm|finance` (PM own-only; idempotent via `Idempotency-Key` + `FOR UPDATE` RPC; optional `offsetAccountId` defaults to active revenue account for PM least-privilege RLS)
 - `GET|POST|PATCH|DELETE /api/v1/tasks` → Kanban tasks; `admin|pm` manage (PM own projects only); `employee` reads/moves `status|position` on assigned tasks only (`?q=&projectId=&status=`)
 - `GET|POST|PATCH|DELETE /api/v1/timesheets` & `POST /:id/{submit|approve|reject}` → owner writes `draft|rejected`; assigned `pm|admin` decides (`?q=` supported)
 - `GET|POST|PATCH|DELETE /api/v1/leave-requests` & `POST /:id/{submit|approve|reject}` → owner writes `draft|rejected`; `hr|admin` decides (`?q=` supported)
@@ -52,6 +54,7 @@ Build self-hosted Connected Modular Monolith ERP unifying Admin, Master Data, HR
 - `GET /api/v1/dashboard` & `GET /api/v1/reports` → role-filtered KPIs & reports (versioned Redis cache-aside, PM keys include `userId`)
 - `GET /api/v1/reports/aging` → `admin|finance` SQL `GROUP BY` AR/AP aging buckets across 100% of approved unpaid invoices (versioned Redis cache-aside)
 - `GET /api/v1/reports/utilization` → `admin|hr|pm` PostgreSQL CTE weekly hours & leave utilization per employee (`pm` scoped to own projects via `erp_app` RLS, least-privilege `position: null`; versioned Redis cache-aside)
+- `GET /api/v1/reports/project-profitability` → `admin|finance|pm` SQL CTE billed AR revenue vs. labor cost & unbilled billable hours per project (`pm` scoped to own projects, zero employee-rate leak; versioned Redis cache-aside)
 - `GET /api/v1/notifications/summary` → all roles lightweight SQL `COUNT(*)` badges & latest locked/open payroll periods for Topbar (versioned Redis cache-aside keyed by `role:userId`)
 
 ### §I.ui (`frontend/src/app/`)
@@ -80,6 +83,7 @@ Build self-hosted Connected Modular Monolith ERP unifying Admin, Master Data, HR
 - `V13`: `POST /api/v1/leave-requests/:id/approve` (`leave_type = 'annual'`) → atomically verify `days ≤ profiles.annual_leave_balance` & decrement (`422` if insufficient).
 - `V14`: `createLeaveRequestSchema` computes Mon–Fri working days from `[startDate, endDate]`; rejects weekend-only ranges; `0.5` allowed only when `startDate === endDate` is a working day.
 - `V15`: `∀` Redis-cached role/user data (`dashboard`, `reports`, `search`, `auth:profile`) → cache key ! encode caller authorization scope (`userId` for `pm`/user-scoped data); Redis outage → graceful fallback to PostgreSQL.
+- `V16`: `∀` billable timesheet (`is_billable = true`, `status ∈ {'approved','locked'}`) → `billed_invoice_id` transitions strictly atomic via `rpc_generate_project_invoice` (`FOR UPDATE` ordered by `id`, prevents double-billing) & cleared only by `rpc_reverse_invoice` on AR credit-note reversal; billed timesheet `⊥` edit/delete.
 
 ## §T Tasks
 id|status|task|cites
@@ -91,6 +95,7 @@ T26|x|Add Global Search (`0004_search_indexes.sql`, `GET /api/v1/search`, Topbar
 T27|x|Add Vuexy-inspired grouped Sidebar & Dashboard (Statistics + diverging P&L Revenue Report), Admin Roles & Permissions Matrix, Company Calendar (`/calendar`), and Project Kanban Board (`0005_project_tasks.sql`, `/api/v1/tasks`)|V2,V3,V9,V10,V11
 T28|x|Phase A role upgrades & audit hardening: Employee 6-page Sidebar split (`/my-workspace/{timesheets,leaves,payslips,profile}`), PM Budget Burn & Team Workload, HR Utilization & Burnout (`computeTeamUtilization`), Finance AR/AP Aging (`computeAgingBuckets`), `0006_fix_pm_task_update_rls.sql`, tightened UI copy, minimalist monochrome `</>` logo|V2,V3,V5,V9,V10,V11
 T29|x|Migrate FE server state from monolithic `erp-store.tsx` to colocated TanStack Query hooks (`erpKeys`) & add SQL+Redis aggregation endpoints (`/reports/aging`, `/reports/utilization`, `/notifications/summary`) removing 50-row client caps in Reports, Projects, HR, and Topbar|V2,V3,V9,V10,V15
+T30|x|Add PSA Project Billing & Profitability (`0007_psa_project_billing.sql`, `POST /api/v1/projects/:id/generate-invoice`, `GET /api/v1/reports/project-profitability`, billable timesheet checkbox, `BillProjectModal`, Margin cards + CSV export)|V2,V3,V4,V7,V10,V11,V15,V16
 
 ## §B Bugs
 id|date|cause|fix

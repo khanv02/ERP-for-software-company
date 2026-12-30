@@ -46,6 +46,7 @@ export interface StoreJournalEntry extends Omit<UiJournalEntry, 'id' | 'lines'> 
 export interface StoreInvoice extends Omit<InteractiveInvoice, 'id' | 'status'> {
   id: string | number;
   status: InvoiceApiStatus;
+  projectId?: string | null;
   dueDate?: string;
   paidAt?: string | null;
   paymentJournalEntryId?: string | null;

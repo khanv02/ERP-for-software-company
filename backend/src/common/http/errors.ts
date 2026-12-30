@@ -44,6 +44,18 @@ const PG_HINT_MAP: Record<string, { status: HttpStatus; code: string }> = {
     status: HttpStatus.UNPROCESSABLE_ENTITY,
     code: 'INACTIVE_ACCOUNT',
   },
+  NO_BILLABLE_TIMESHEETS: {
+    status: HttpStatus.CONFLICT,
+    code: 'NO_BILLABLE_TIMESHEETS',
+  },
+  INVALID_BILLING_RATE: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    code: 'INVALID_BILLING_RATE',
+  },
+  INVALID_DATE_RANGE: {
+    status: HttpStatus.BAD_REQUEST,
+    code: 'INVALID_DATE_RANGE',
+  },
 };
 
 function isPgErrorLike(err: unknown): err is PgErrorLike {

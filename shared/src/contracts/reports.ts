@@ -111,3 +111,36 @@ export const notificationSummarySchema = z.object({
   latestOpenPeriodKey: z.string().nullable(),
 });
 export type NotificationSummary = z.infer<typeof notificationSummarySchema>;
+
+/** GET /api/v1/reports/project-profitability — billed revenue vs. labor cost per project. */
+export const projectProfitabilityRowSchema = z.object({
+  projectId: z.string().uuid(),
+  code: z.string(),
+  name: z.string(),
+  clientName: z.string(),
+  status: z.enum(['active', 'on_hold', 'closed']),
+  budgetHours: z.number().nonnegative(),
+  budgetUsd: z.number().finite(),
+  billingRateUsd: z.number().nonnegative(),
+  loggedHours: z.number().nonnegative(),
+  billableHours: z.number().nonnegative(),
+  unbilledHours: z.number().nonnegative(),
+  unbilledAmountUsd: z.number().finite(),
+  billedRevenueUsd: z.number().finite(),
+  pendingRevenueUsd: z.number().finite(),
+  laborCostUsd: z.number().finite(),
+  grossMarginUsd: z.number().finite(),
+  grossMarginPct: z.number().finite().nullable(),
+});
+export type ProjectProfitabilityRow = z.infer<typeof projectProfitabilityRowSchema>;
+
+export const projectProfitabilityReportSchema = z.object({
+  totalBilledRevenueUsd: z.number().finite(),
+  totalPendingRevenueUsd: z.number().finite(),
+  totalLaborCostUsd: z.number().finite(),
+  totalGrossMarginUsd: z.number().finite(),
+  totalUnbilledHours: z.number().nonnegative(),
+  totalUnbilledAmountUsd: z.number().finite(),
+  rows: z.array(projectProfitabilityRowSchema),
+});
+export type ProjectProfitabilityReport = z.infer<typeof projectProfitabilityReportSchema>;

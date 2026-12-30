@@ -54,6 +54,9 @@ export const erpKeys = {
   utilizationAll: ['reports-utilization'] as const,
   utilization: (role: string, sessionKey: number) =>
     ['reports-utilization', role, sessionKey] as const,
+  profitabilityAll: ['reports-profitability'] as const,
+  profitability: (role: string, sessionKey: number) =>
+    ['reports-profitability', role, sessionKey] as const,
   notificationSummaryAll: ['notifications-summary'] as const,
   notificationSummary: (role: string, sessionKey: number) =>
     ['notifications-summary', role, sessionKey] as const,
@@ -127,6 +130,13 @@ export function useErpInvalidation() {
       ) {
         promises.push(queryClient.invalidateQueries({ queryKey: erpKeys.utilizationAll }));
       }
+      if (
+        keys.includes('projects') ||
+        keys.includes('timesheets') ||
+        keys.includes('invoices')
+      ) {
+        promises.push(queryClient.invalidateQueries({ queryKey: erpKeys.profitabilityAll }));
+      }
       promises.push(queryClient.invalidateQueries({ queryKey: erpKeys.notificationSummaryAll }));
       return Promise.all(promises);
     },
@@ -138,6 +148,7 @@ export function useErpInvalidation() {
     void queryClient.invalidateQueries({ queryKey: erpKeys.reportsAll });
     void queryClient.invalidateQueries({ queryKey: erpKeys.agingAll });
     void queryClient.invalidateQueries({ queryKey: erpKeys.utilizationAll });
+    void queryClient.invalidateQueries({ queryKey: erpKeys.profitabilityAll });
     void queryClient.invalidateQueries({ queryKey: erpKeys.notificationSummaryAll });
   }, [queryClient]);
 

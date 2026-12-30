@@ -35,6 +35,12 @@ export class ReportsController {
     return { data: await this.reportsService.getUtilizationReport(user) };
   }
 
+  @Get('reports/project-profitability')
+  @Roles('admin', 'finance', 'pm')
+  async projectProfitability(@CurrentUser() user: AuthUser) {
+    return { data: await this.reportsService.getProjectProfitability(user) };
+  }
+
   @Get('notifications/summary')
   @Roles('admin', 'hr', 'finance', 'pm', 'employee')
   async notificationSummary(@CurrentUser() user: AuthUser) {
