@@ -1,11 +1,13 @@
 'use client';
 
 import { useMemo, useState, type FormEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Activity, AlertTriangle, CalendarPlus, Lock, Search, UserMinus } from 'lucide-react';
 import {
   createPayrollPeriodSchema,
   type LeaveRequest,
   type PayrollPeriod,
+  type UtilizationRow,
 } from '@erp/shared';
 import { Modal } from '@/components/ui/modal';
 import { Pagination } from '@/components/ui/pagination';
@@ -15,11 +17,13 @@ import { useCurrency } from '@/lib/currency-context';
 import { computeTeamUtilization } from '@/lib/erp-analytics';
 import { useLanguage } from '@/lib/i18n';
 import { paginate } from '@/lib/paginate';
+import { erpKeys, useLiveQueryGate } from '@/lib/query-keys';
 import { useRole } from '@/lib/role-context';
 import { useServerSearch } from '@/lib/use-query-search';
 import { fetchUsers } from '@/features/admin/api';
 import { useProfilesQuery } from '@/features/admin/queries';
 import { useTimesheetsQuery } from '@/features/projects/queries';
+import { fetchUtilizationReport } from '@/features/reports/api';
 import { fetchLeaveRequests } from './api';
 import {
   useCreatePayrollPeriodMutation,
@@ -37,10 +41,16 @@ export function HrView() {
   const { locale, t } = useLanguage();
   const { formatMoney } = useCurrency();
   const { profile, isDevAuth } = useRole();
+  const { role, liveReady, authSessionKey } = useLiveQueryGate();
   const profilesQuery = useProfilesQuery();
-  const timesheetsQuery = useTimesheetsQuery();
+  const timesheetsQuery = useTimesheetsQuery(isDevAuth);
   const leavesQuery = useLeaveRequestsQuery();
   const periodsQuery = usePayrollPeriodsQuery();
+  const { data: liveUtilization } = useQuery({
+    queryKey: erpKeys.utilization(role, authSessionKey),
+    queryFn: fetchUtilizationReport,
+    enabled: liveReady,
+  });
   const createPayrollPeriod = useCreatePayrollPeriodMutation();
   const decideLeaveRequest = useDecideLeaveRequestMutation();
   const lockPeriod = useLockPeriodMutation();
@@ -88,15 +98,29 @@ export function HrView() {
     [periods],
   );
 
-  // shortcut: computes HR utilization from loaded query rows (50/page); show Load More when timesheetsQuery.hasMore is true.
-  const hrAnalytics = useMemo(
-    () =>
-      computeTeamUtilization(profiles, timesheets, leaves, {
-        period: currentPeriod ?? null,
-        fallbackToAllWhenPeriodEmpty: true,
-      }),
-    [currentPeriod, leaves, profiles, timesheets],
-  );
+  const utilizationPeriodKey =
+    (!isDevAuth ? liveUtilization?.data.periodKey : currentPeriod?.periodKey) ??
+    currentPeriod?.periodKey;
+
+  const hrAnalytics = useMemo(() => {
+    if (!isDevAuth) {
+      const live = liveUtilization?.data;
+      const rows = live?.rows ?? [];
+      return {
+        rows,
+        byEmployeeId: new Map<string, UtilizationRow>(rows.map((r) => [r.id, r])),
+        avgUtilizationPct: live?.avgUtilizationPct ?? 0,
+        withLogsCount: live?.withLogsCount ?? 0,
+        activeCount: live?.activeCount ?? 0,
+        benchCount: live?.benchCount ?? 0,
+        burnoutCount: live?.burnoutCount ?? 0,
+      };
+    }
+    return computeTeamUtilization(profiles, timesheets, leaves, {
+      period: currentPeriod ?? null,
+      fallbackToAllWhenPeriodEmpty: true,
+    });
+  }, [currentPeriod, isDevAuth, leaves, liveUtilization, profiles, timesheets]);
 
   const filteredLeaves = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -334,39 +358,6 @@ export function HrView() {
           </p>
         )}
 
-        {tab === 'employees' && timesheetsQuery.hasMore && (
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 12,
-              marginBottom: 12,
-              flexWrap: 'wrap',
-            }}
-          >
-            <p className={styles.metaSubtext} style={{ margin: 0 }}>
-              {locale === 'vi'
-                ? `Hiệu suất đang tính trên ${timesheets.length} dòng timesheet đã tải.`
-                : `Utilization calculated from ${timesheets.length} loaded timesheets.`}
-            </p>
-            <button
-              type="button"
-              className={styles.secondaryBtn}
-              disabled={timesheetsQuery.loadingMore}
-              onClick={() => void timesheetsQuery.loadMore()}
-            >
-              {timesheetsQuery.loadingMore
-                ? locale === 'vi'
-                  ? 'Đang tải...'
-                  : 'Loading...'
-                : locale === 'vi'
-                  ? 'Tải thêm timesheet'
-                  : 'Load more timesheets'}
-            </button>
-          </div>
-        )}
-
         {tab === 'employees' && (
           <div
             aria-label={locale === 'vi' ? 'Hiệu suất đội ngũ' : 'Team Utilization'}
@@ -432,8 +423,8 @@ export function HrView() {
                 </p>
                 <p className={styles.metaSubtext} style={{ margin: '2px 0 0' }}>
                   {locale === 'vi'
-                    ? `0h (${currentPeriod?.periodKey ?? 'kỳ này'})`
-                    : `0h (${currentPeriod?.periodKey ?? 'current'})`}
+                    ? `0h (${utilizationPeriodKey ?? 'kỳ này'})`
+                    : `0h (${utilizationPeriodKey ?? 'current'})`}
                 </p>
               </div>
               <UserMinus

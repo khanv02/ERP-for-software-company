@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import {
@@ -26,14 +27,20 @@ import {
   UserCircle,
   type LucideIcon,
 } from 'lucide-react';
-import { CURRENCY_CODES, ROLES, getDefaultRoute, type UserRole } from '@erp/shared';
-import { useLeaveRequestsQuery, usePayrollPeriodsQuery } from '@/features/hr/queries';
-import { useTimesheetsQuery } from '@/features/projects/queries';
-import { useInvoicesQuery } from '@/features/transactions/queries';
+import {
+  CURRENCY_CODES,
+  ROLES,
+  getDefaultRoute,
+  type NotificationSummary,
+  type UserRole,
+} from '@erp/shared';
+import { fetchNotificationSummary } from '@/features/reports/api';
 import { ApiClientError, loginApi } from '@/lib/api-client';
 import { useCompanySettings } from '@/lib/company-settings';
 import { useCurrency } from '@/lib/currency-context';
+import { useDevMockStore } from '@/lib/dev-mock-store';
 import { useLanguage, type Locale } from '@/lib/i18n';
+import { erpKeys, useLiveQueryGate } from '@/lib/query-keys';
 import { ROLE_PROFILES, useRole } from '@/lib/role-context';
 import { useTheme } from '@/lib/theme-context';
 import { GlobalSearch } from './global-search';
@@ -84,15 +91,13 @@ export function Topbar() {
   const { currency, setCurrency } = useCurrency();
   const { settings } = useCompanySettings();
   const { role, setRole, profile, me, isDevAuth, refreshSession, logout } = useRole();
-  // shortcut: derives Topbar badge counts from first loaded page (50 rows/resource); add /notifications/summary endpoint if pending queues exceed 50 items.
-  const { data: leaveRequests } = useLeaveRequestsQuery(
-    role === 'admin' || role === 'hr' || role === 'employee',
-  );
-  const { data: timesheets } = useTimesheetsQuery(
-    role === 'admin' || role === 'pm' || role === 'employee',
-  );
-  const { data: invoices } = useInvoicesQuery(role === 'admin' || role === 'finance');
-  const { data: payrollPeriods } = usePayrollPeriodsQuery();
+  const { liveReady, authSessionKey } = useLiveQueryGate();
+  const devStore = useDevMockStore();
+  const { data: liveNotifSummary } = useQuery({
+    queryKey: erpKeys.notificationSummary(role, authSessionKey),
+    queryFn: fetchNotificationSummary,
+    enabled: liveReady,
+  });
   const { theme, toggleTheme } = useTheme();
 
   const [openPopover, setOpenPopover] = useState<OpenPopover>(null);
@@ -207,27 +212,63 @@ export function Topbar() {
     };
   }, [openPopover]);
 
+  const summary = useMemo<NotificationSummary>(() => {
+    if (!isDevAuth) {
+      return (
+        liveNotifSummary?.data ?? {
+          pendingLeaves: 0,
+          pendingTimesheets: 0,
+          pendingInvoices: 0,
+          myRejectedCount: 0,
+          mySubmittedCount: 0,
+          latestLockedPeriodKey: null,
+          latestOpenPeriodKey: null,
+        }
+      );
+    }
+    return {
+      pendingLeaves: devStore.leaveRequests.filter((l) => l.status === 'submitted').length,
+      pendingTimesheets: devStore.timesheets.filter((ts) => ts.status === 'submitted').length,
+      pendingInvoices: devStore.invoices.filter((inv) => inv.status === 'submitted').length,
+      myRejectedCount:
+        devStore.leaveRequests.filter(
+          (l) => l.employeeId === profile.profileId && l.status === 'rejected',
+        ).length +
+        devStore.timesheets.filter(
+          (ts) => ts.employeeId === profile.profileId && ts.status === 'rejected',
+        ).length,
+      mySubmittedCount:
+        devStore.leaveRequests.filter(
+          (l) => l.employeeId === profile.profileId && l.status === 'submitted',
+        ).length +
+        devStore.timesheets.filter(
+          (ts) => ts.employeeId === profile.profileId && ts.status === 'submitted',
+        ).length,
+      latestLockedPeriodKey:
+        devStore.payrollPeriods.find((p) => p.status === 'locked')?.periodKey ?? null,
+      latestOpenPeriodKey:
+        devStore.payrollPeriods.find((p) => p.status === 'open')?.periodKey ?? null,
+    };
+  }, [
+    devStore.invoices,
+    devStore.leaveRequests,
+    devStore.payrollPeriods,
+    devStore.timesheets,
+    isDevAuth,
+    liveNotifSummary,
+    profile.profileId,
+  ]);
+
   const notifications = useMemo<FeedItem[]>(() => {
     const items: FeedItem[] = [];
-    const pendingLeaves = leaveRequests.filter((l) => l.status === 'submitted');
-    const pendingTs = timesheets.filter((ts) => ts.status === 'submitted');
-    const pendingInv = invoices.filter((inv) => inv.status === 'submitted');
 
-    const myRejectedLeaves = leaveRequests.filter(
-      (l) => l.employeeId === profile.profileId && l.status === 'rejected',
-    );
-    const myRejectedTs = timesheets.filter(
-      (ts) => ts.employeeId === profile.profileId && ts.status === 'rejected',
-    );
-    const myRejectedCount = myRejectedLeaves.length + myRejectedTs.length;
-
-    if (myRejectedCount > 0) {
+    if (summary.myRejectedCount > 0) {
       items.push({
-        id: `notif-rejected-${myRejectedCount}`,
+        id: `notif-rejected-${summary.myRejectedCount}`,
         title:
           locale === 'vi'
-            ? `${myRejectedCount} mục bị từ chối`
-            : `${myRejectedCount} rejected item(s)`,
+            ? `${summary.myRejectedCount} mục bị từ chối`
+            : `${summary.myRejectedCount} rejected item(s)`,
         meta: locale === 'vi' ? 'Cá nhân · Cần xử lý' : 'Workspace · Action needed',
         href: '/my-workspace',
         tone: 'red',
@@ -235,13 +276,13 @@ export function Topbar() {
       });
     }
 
-    if ((role === 'admin' || role === 'hr') && pendingLeaves.length > 0) {
+    if ((role === 'admin' || role === 'hr') && summary.pendingLeaves > 0) {
       items.push({
-        id: `notif-leaves-${pendingLeaves.length}`,
+        id: `notif-leaves-${summary.pendingLeaves}`,
         title:
           locale === 'vi'
-            ? `${pendingLeaves.length} đơn phép chờ duyệt`
-            : `${pendingLeaves.length} leave request(s) pending`,
+            ? `${summary.pendingLeaves} đơn phép chờ duyệt`
+            : `${summary.pendingLeaves} leave request(s) pending`,
         meta: locale === 'vi' ? 'Nhân sự · HR' : 'HR',
         href: '/hr',
         tone: 'amber',
@@ -249,13 +290,13 @@ export function Topbar() {
       });
     }
 
-    if ((role === 'admin' || role === 'pm') && pendingTs.length > 0) {
+    if ((role === 'admin' || role === 'pm') && summary.pendingTimesheets > 0) {
       items.push({
-        id: `notif-ts-${pendingTs.length}`,
+        id: `notif-ts-${summary.pendingTimesheets}`,
         title:
           locale === 'vi'
-            ? `${pendingTs.length} timesheet chờ duyệt`
-            : `${pendingTs.length} timesheet(s) pending`,
+            ? `${summary.pendingTimesheets} timesheet chờ duyệt`
+            : `${summary.pendingTimesheets} timesheet(s) pending`,
         meta: locale === 'vi' ? 'Dự án · PM' : 'Projects',
         href: '/projects',
         tone: 'blue',
@@ -263,13 +304,13 @@ export function Topbar() {
       });
     }
 
-    if ((role === 'admin' || role === 'finance') && pendingInv.length > 0) {
+    if ((role === 'admin' || role === 'finance') && summary.pendingInvoices > 0) {
       items.push({
-        id: `notif-inv-${pendingInv.length}`,
+        id: `notif-inv-${summary.pendingInvoices}`,
         title:
           locale === 'vi'
-            ? `${pendingInv.length} hóa đơn chờ duyệt`
-            : `${pendingInv.length} invoice(s) pending`,
+            ? `${summary.pendingInvoices} hóa đơn chờ duyệt`
+            : `${summary.pendingInvoices} invoice(s) pending`,
         meta: locale === 'vi' ? 'Tài chính · Giao dịch' : 'Transactions',
         href: '/transactions',
         tone: 'emerald',
@@ -277,54 +318,45 @@ export function Topbar() {
       });
     }
 
-    if (role === 'employee') {
-      const mySubmitted =
-        timesheets.filter((ts) => ts.employeeId === profile.profileId && ts.status === 'submitted')
-          .length +
-        leaveRequests.filter((l) => l.employeeId === profile.profileId && l.status === 'submitted')
-          .length;
-      if (mySubmitted > 0) {
-        items.push({
-          id: `notif-my-${mySubmitted}`,
-          title:
-            locale === 'vi'
-              ? `${mySubmitted} yêu cầu chờ duyệt`
-              : `${mySubmitted} pending submission(s)`,
-          meta: locale === 'vi' ? 'Cá nhân' : 'Workspace',
-          href: '/my-workspace',
-          tone: 'indigo',
-          icon: Clock,
-        });
-      }
+    if (role === 'employee' && summary.mySubmittedCount > 0) {
+      items.push({
+        id: `notif-my-${summary.mySubmittedCount}`,
+        title:
+          locale === 'vi'
+            ? `${summary.mySubmittedCount} yêu cầu chờ duyệt`
+            : `${summary.mySubmittedCount} pending submission(s)`,
+        meta: locale === 'vi' ? 'Cá nhân' : 'Workspace',
+        href: '/my-workspace',
+        tone: 'indigo',
+        icon: Clock,
+      });
     }
 
     return items;
-  }, [invoices, leaveRequests, locale, profile.profileId, role, timesheets]);
+  }, [locale, role, summary]);
 
   const messages = useMemo<FeedItem[]>(() => {
     const items: FeedItem[] = [];
-    const latestLocked = payrollPeriods.find((p) => p.status === 'locked');
-    if (latestLocked) {
+    if (summary.latestLockedPeriodKey) {
       items.push({
-        id: `mail-payroll-${latestLocked.periodKey}`,
+        id: `mail-payroll-${summary.latestLockedPeriodKey}`,
         title:
           locale === 'vi'
-            ? `Đã chốt kỳ lương ${latestLocked.periodKey}`
-            : `Payroll ${latestLocked.periodKey} locked`,
+            ? `Đã chốt kỳ lương ${summary.latestLockedPeriodKey}`
+            : `Payroll ${summary.latestLockedPeriodKey} locked`,
         meta: 'HR',
         href: role === 'employee' ? '/my-workspace/payslips' : '/hr',
         tone: 'emerald',
         icon: Banknote,
       });
     }
-    const latestOpen = payrollPeriods.find((p) => p.status === 'open');
-    if (latestOpen) {
+    if (summary.latestOpenPeriodKey) {
       items.push({
-        id: `mail-open-${latestOpen.periodKey}`,
+        id: `mail-open-${summary.latestOpenPeriodKey}`,
         title:
           locale === 'vi'
-            ? `Nộp timesheet kỳ ${latestOpen.periodKey}`
-            : `Timesheet due · ${latestOpen.periodKey}`,
+            ? `Nộp timesheet kỳ ${summary.latestOpenPeriodKey}`
+            : `Timesheet due · ${summary.latestOpenPeriodKey}`,
         meta: locale === 'vi' ? 'PMO · Nhắc việc' : 'PMO · Reminder',
         href: role === 'employee' ? '/my-workspace/timesheets' : '/my-workspace',
         tone: 'indigo',
@@ -332,7 +364,7 @@ export function Topbar() {
       });
     }
     return items;
-  }, [locale, payrollPeriods, role]);
+  }, [locale, role, summary.latestLockedPeriodKey, summary.latestOpenPeriodKey]);
 
   const unreadNotifs = notifications.filter((item) => !readIds.has(item.id)).length;
   const unreadMails = messages.filter((item) => !readIds.has(item.id)).length;

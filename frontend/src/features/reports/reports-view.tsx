@@ -3,24 +3,29 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Download, Printer } from 'lucide-react';
-import type { UserRole } from '@erp/shared';
+import type { AgingBucket, AgingSideSummary, UserRole } from '@erp/shared';
 import { Pagination } from '@/components/ui/pagination';
 import styles from '@/components/ui/data-page.module.css';
 import { useAccountsQuery } from '@/features/master-data/queries';
 import { useInvoicesQuery } from '@/features/transactions/queries';
 import { downloadCsv } from '@/lib/csv';
 import { useCurrency } from '@/lib/currency-context';
-import {
-  computeAgingBuckets,
-  toLocalIsoDate,
-  type AgingBucket,
-} from '@/lib/erp-analytics';
+import { computeAgingBuckets, toLocalIsoDate } from '@/lib/erp-analytics';
 import { useLanguage } from '@/lib/i18n';
 import { paginate } from '@/lib/paginate';
 import { erpKeys, useLiveQueryGate } from '@/lib/query-keys';
 import { useRole } from '@/lib/role-context';
-import { fetchReports } from './api';
+import { fetchAgingReport, fetchReports } from './api';
 import { ReportsCharts } from './reports-charts';
+
+const EMPTY_AGING_BUCKET: AgingBucket = { count: 0, amountUsd: 0 };
+const EMPTY_AGING_SIDE: AgingSideSummary = {
+  current: EMPTY_AGING_BUCKET,
+  d1_30: EMPTY_AGING_BUCKET,
+  d31_60: EMPTY_AGING_BUCKET,
+  d60_plus: EMPTY_AGING_BUCKET,
+  total: EMPTY_AGING_BUCKET,
+};
 
 const REPORTS: Array<{
   id: number;
@@ -51,12 +56,7 @@ export function ReportsView() {
   const { liveReady, authSessionKey } = useLiveQueryGate();
   const canSeeFinanceKpi = role === 'admin' || role === 'finance';
   const { data: accounts } = useAccountsQuery(canSeeFinanceKpi);
-  const {
-    data: invoices,
-    hasMore: hasMoreInvoices,
-    loadingMore: loadingMoreInvoices,
-    loadMore: loadMoreInvoices,
-  } = useInvoicesQuery(canSeeFinanceKpi);
+  const { data: invoices } = useInvoicesQuery(isDevAuth && canSeeFinanceKpi);
   const [page, setPage] = useState(1);
   // SSR-safe post-mount current date (V11)
   const [todayIso, setTodayIso] = useState<string | null>(null);
@@ -64,11 +64,28 @@ export function ReportsView() {
     setTodayIso(toLocalIsoDate(new Date()));
   }, []);
 
-  // shortcut: computes AR/AP aging from loaded client query rows (50/page); show Load More when hasMoreInvoices is true.
-  const aging = useMemo(
-    () => computeAgingBuckets(invoices, todayIso ?? ''),
-    [invoices, todayIso],
-  );
+  const { data: liveAging } = useQuery({
+    queryKey: erpKeys.aging(role, authSessionKey),
+    queryFn: fetchAgingReport,
+    enabled: liveReady && canSeeFinanceKpi,
+  });
+
+  const aging = useMemo(() => {
+    if (!isDevAuth) {
+      return (
+        liveAging?.data ?? {
+          asOf: todayIso ?? '',
+          ar: EMPTY_AGING_SIDE,
+          ap: EMPTY_AGING_SIDE,
+        }
+      );
+    }
+    return {
+      asOf: todayIso ?? '',
+      ...computeAgingBuckets(invoices, todayIso ?? ''),
+    };
+  }, [invoices, isDevAuth, liveAging, todayIso]);
+  const agingAsOf = aging.asOf || todayIso || '—';
 
   const financeKpi = useMemo(() => {
     const revenue = accounts
@@ -160,27 +177,11 @@ export function ReportsView() {
               </h2>
               <p className={styles.subtitle}>
                 {locale === 'vi'
-                  ? `Hóa đơn chưa thanh toán tính đến ${todayIso ?? '—'}`
-                  : `Open invoices by days overdue (${todayIso ?? '—'})`}
+                  ? `Hóa đơn chưa thanh toán tính đến ${agingAsOf}`
+                  : `Open invoices by days overdue (${agingAsOf})`}
               </p>
             </div>
             <div className={styles.toolbar}>
-              {hasMoreInvoices && (
-                <button
-                  type="button"
-                  className={styles.secondaryBtn}
-                  disabled={loadingMoreInvoices}
-                  onClick={() => void loadMoreInvoices()}
-                >
-                  {loadingMoreInvoices
-                    ? locale === 'vi'
-                      ? 'Đang tải...'
-                      : 'Loading...'
-                    : locale === 'vi'
-                      ? 'Tải thêm hóa đơn'
-                      : 'Load more invoices'}
-                </button>
-              )}
               <button
                 type="button"
                 className={styles.secondaryBtn}
@@ -214,7 +215,7 @@ export function ReportsView() {
                       aging.ar.d60_plus.count,
                       aging.ar.total.amountUsd,
                       aging.ar.total.count,
-                      todayIso ?? '',
+                      aging.asOf || todayIso || '',
                     ],
                     [
                       'Accounts Payable (AP)',
@@ -228,7 +229,7 @@ export function ReportsView() {
                       aging.ap.d60_plus.count,
                       aging.ap.total.amountUsd,
                       aging.ap.total.count,
-                      todayIso ?? '',
+                      aging.asOf || todayIso || '',
                     ],
                   ],
                 )
@@ -239,14 +240,6 @@ export function ReportsView() {
             </button>
             </div>
           </div>
-
-          {hasMoreInvoices && (
-            <p className={styles.metaSubtext} style={{ margin: '0 0 12px' }}>
-              {locale === 'vi'
-                ? `Đang tính trên ${invoices.length} hóa đơn đã tải. Bấm "Tải thêm hóa đơn" để đủ dữ liệu.`
-                : `Calculated from ${invoices.length} loaded invoices. Load more for full totals.`}
-            </p>
-          )}
 
           <div className={styles.tableWrap}>
             <table className={styles.table}>

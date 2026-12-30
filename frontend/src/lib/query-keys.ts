@@ -49,6 +49,14 @@ export const erpKeys = {
     kind
       ? (['reports', role, sessionKey, kind] as const)
       : (['reports', role, sessionKey] as const),
+  agingAll: ['reports-aging'] as const,
+  aging: (role: string, sessionKey: number) => ['reports-aging', role, sessionKey] as const,
+  utilizationAll: ['reports-utilization'] as const,
+  utilization: (role: string, sessionKey: number) =>
+    ['reports-utilization', role, sessionKey] as const,
+  notificationSummaryAll: ['notifications-summary'] as const,
+  notificationSummary: (role: string, sessionKey: number) =>
+    ['notifications-summary', role, sessionKey] as const,
   search: (role: string, q: string) => ['global-search', role, q] as const,
   companySettingsAll: ['company-settings'] as const,
   companySettings: (sessionKey: number) => ['company-settings', sessionKey] as const,
@@ -104,16 +112,33 @@ export function useErpInvalidation() {
   const { authSessionKey } = useRole();
 
   const invalidateResources = useCallback(
-    (...keys: ErpResourceKey[]) =>
-      Promise.all(
-        keys.map((k) => queryClient.invalidateQueries({ queryKey: erpKeys.list(k, authSessionKey) })),
-      ),
+    (...keys: ErpResourceKey[]) => {
+      const promises: Array<Promise<void>> = keys.map((k) =>
+        queryClient.invalidateQueries({ queryKey: erpKeys.list(k, authSessionKey) }),
+      );
+      if (keys.includes('invoices')) {
+        promises.push(queryClient.invalidateQueries({ queryKey: erpKeys.agingAll }));
+      }
+      if (
+        keys.includes('timesheets') ||
+        keys.includes('leaveRequests') ||
+        keys.includes('profiles') ||
+        keys.includes('payrollPeriods')
+      ) {
+        promises.push(queryClient.invalidateQueries({ queryKey: erpKeys.utilizationAll }));
+      }
+      promises.push(queryClient.invalidateQueries({ queryKey: erpKeys.notificationSummaryAll }));
+      return Promise.all(promises);
+    },
     [authSessionKey, queryClient],
   );
 
   const invalidateDashboard = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: erpKeys.dashboardAll });
     void queryClient.invalidateQueries({ queryKey: erpKeys.reportsAll });
+    void queryClient.invalidateQueries({ queryKey: erpKeys.agingAll });
+    void queryClient.invalidateQueries({ queryKey: erpKeys.utilizationAll });
+    void queryClient.invalidateQueries({ queryKey: erpKeys.notificationSummaryAll });
   }, [queryClient]);
 
   const invalidateAuditLogs = useCallback(() => {
