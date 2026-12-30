@@ -1,5 +1,11 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { canAccessRoute, getDefaultRoute, isUserRole, type Profile } from '@erp/shared';
+import {
+  canAccessRouteWithPermissions,
+  DEFAULT_ROLE_PERMISSIONS,
+  getDefaultRouteForPermissions,
+  isUserRole,
+  type Profile,
+} from '@erp/shared';
 
 const SESSION_COOKIE = 'erp_session';
 const DEV_MODE_COOKIE = 'erp-dev-mode';
@@ -107,17 +113,21 @@ export async function middleware(request: NextRequest) {
   }
 
   const activeRole = profile.role;
+  const activePermissions =
+    Array.isArray(profile.permissions)
+      ? profile.permissions
+      : (DEFAULT_ROLE_PERMISSIONS[activeRole] ?? []);
 
   if (isSetPasswordRoute) {
     return NextResponse.next();
   }
 
   if (isLoginRoute || pathname === '/') {
-    return redirectTo(request, getDefaultRoute(activeRole));
+    return redirectTo(request, getDefaultRouteForPermissions(activePermissions));
   }
 
-  if (!canAccessRoute(activeRole, pathname)) {
-    return redirectTo(request, getDefaultRoute(activeRole));
+  if (!canAccessRouteWithPermissions(activePermissions, pathname)) {
+    return redirectTo(request, getDefaultRouteForPermissions(activePermissions));
   }
 
   return NextResponse.next();

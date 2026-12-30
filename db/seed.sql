@@ -8,11 +8,12 @@
 --               (Node default scrypt params: N=16384, r=8, p=1, keylen=64)
 --
 -- Pre-seeded Demo Accounts (password for ALL accounts: Password123!):
---   admin@acme.dev    (role: admin)
---   hr@acme.dev       (role: hr)
---   finance@acme.dev  (role: finance)
---   pm@acme.dev       (role: pm)
---   employee@acme.dev (role: employee)
+--   admin@acme.dev     (role: admin)
+--   hr@acme.dev        (role: hr)
+--   finance@acme.dev   (role: finance)
+--   pm@acme.dev        (role: pm)
+--   employee@acme.dev  (role: employee)
+--   executive@acme.dev (role: executive — read-only CFO/Leadership)
 
 do $$
 declare
@@ -24,6 +25,7 @@ declare
   v_emp_id      constant uuid := '10000000-0000-4000-8000-000000000005';
   v_maya_id     constant uuid := '10000000-0000-4000-8000-000000000006';
   v_liam_id     constant uuid := '10000000-0000-4000-8000-000000000007';
+  v_exec_id     constant uuid := '10000000-0000-4000-8000-000000000008';
 
   -- Deterministic UUIDs for departments
   v_dept_eng    uuid;
@@ -93,7 +95,8 @@ begin
     (v_pm_id,      'pm@acme.dev',       'scrypt$a1000000000000000000000000000004$d12da35ed0ecf7e208b801163d660f9d3692b58a2ed1da4f0d44d218f0c6bc655516ecc172455996f0533def6acb32265ad6b5a89a1789f8c979528bd0580ce7', true),
     (v_emp_id,     'employee@acme.dev', 'scrypt$a1000000000000000000000000000005$e472d80217cd82ceeab916a16ad700e2fd33accdb91fc5326f258412509af358054720158556733323730055800e0f9c04810e542d8782fb6f678ccb4cbe73d1', true),
     (v_maya_id,    'maya.lin@acme.dev', 'scrypt$a1000000000000000000000000000006$c3a14ea7e9095a874c18d6b781b82a55a54075a56c2adb805aefb5064cee3444ab0dcb89acd6f59fdc8cbb1895a92c849d258bfe1b0ef85825b86a690b15a735', true),
-    (v_liam_id,    'liam.chen@acme.dev','scrypt$a1000000000000000000000000000007$bf9a614a093982da728796d18d8c1c207c4b8aa932945a6ffd3e2d51aeef2ebd0097cbbb9e051674d41b2f3cd9360c8c8e937e49d0fbcec45d01475eaa356809', true)
+    (v_liam_id,    'liam.chen@acme.dev','scrypt$a1000000000000000000000000000007$bf9a614a093982da728796d18d8c1c207c4b8aa932945a6ffd3e2d51aeef2ebd0097cbbb9e051674d41b2f3cd9360c8c8e937e49d0fbcec45d01475eaa356809', true),
+    (v_exec_id,    'executive@acme.dev','scrypt$a1000000000000000000000000000008$3362c141a2057d20b9b3812238a43cf28dda42df3f2265f53dc3e77ae22aac36f23756d4c8ab440d583d1817533829ea8f07b028858011e3966a8b0776fb1349', true)
   on conflict (id) do nothing;
 
   insert into public.profiles (
@@ -106,7 +109,8 @@ begin
     (v_pm_id,      'Priya Nair',    'pm@acme.dev',       'pm',       v_dept_pmo, 'Senior Project Manager',   'full_time',  13.5, 85.00, 'active'),
     (v_emp_id,     'Evan Torres',   'employee@acme.dev', 'employee', v_dept_eng, 'Senior Software Engineer', 'full_time',  12.0, 65.00, 'active'),
     (v_maya_id,    'Maya Lin',      'maya.lin@acme.dev', 'employee', v_dept_eng, 'Staff Backend Engineer',   'full_time',  11.0, 80.00, 'active'),
-    (v_liam_id,    'Liam Chen',     'liam.chen@acme.dev','employee', v_dept_eng, 'Cloud Architect',          'contractor',  0.0, 90.00, 'active')
+    (v_liam_id,    'Liam Chen',     'liam.chen@acme.dev','employee', v_dept_eng, 'Cloud Architect',          'contractor',  0.0, 90.00, 'active'),
+    (v_exec_id,    'Elena Sterling','executive@acme.dev','executive',v_dept_fin, 'Chief Financial Officer',  'full_time',  15.0, 120.00, 'active')
   on conflict (id) do nothing;
 
   update public.departments set manager_id = v_admin_id   where code = 'ENG' and manager_id is null;

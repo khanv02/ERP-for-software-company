@@ -11,6 +11,11 @@ import type {
   UtilizationRow,
 } from '@erp/shared';
 import type { AuthUser } from '../../common/security/auth.types.js';
+import {
+  hasAllProjectsScope,
+  hasAnyPermission,
+  hasPermission,
+} from '../../common/security/permissions.js';
 import { DatabaseService } from '../../common/infra/database.service.js';
 import { AppException } from '../../common/http/errors.js';
 import { RedisService } from '../../common/infra/redis.service.js';
@@ -42,11 +47,17 @@ interface ScopedPmDashboardRow {
   over_budget_projects: string | number;
 }
 
-const REPORT_ALLOWED_ROLES: Record<ReportKind, readonly AuthUser['role'][]> = {
-  pnl: ['admin', 'finance'],
-  department_cost: ['admin', 'finance', 'hr'],
-  project_hours: ['admin', 'finance', 'hr', 'pm'],
-};
+function canAccessReportKind(user: AuthUser, kind: ReportKind): boolean {
+  if (kind === 'pnl') return hasPermission(user, 'reports:finance');
+  if (kind === 'department_cost') return hasAnyPermission(user, ['reports:finance', 'reports:hr']);
+  return hasPermission(user, 'reports:projects');
+}
+
+function getScopeKey(user: AuthUser, includePmScope: boolean): string {
+  return includePmScope && !hasAllProjectsScope(user)
+    ? `${user.role}:${user.id}`
+    : user.role;
+}
 
 @Injectable()
 export class ReportsService {
@@ -56,21 +67,26 @@ export class ReportsService {
   ) {}
 
   async getDashboard(user: AuthUser): Promise<DashboardSummary> {
+    const canFin = hasPermission(user, 'reports:finance');
+    const canHr = hasPermission(user, 'reports:hr');
+    const canProj = hasPermission(user, 'reports:projects');
+    const allProj = hasAllProjectsScope(user);
+
     const ver = await this.redis.getReportsVersion();
-    const cacheKey = `dashboard:v${ver}:${user.role === 'pm' ? `pm:${user.id}` : user.role}`;
+    const cacheKey = `dashboard:v${ver}:${getScopeKey(user, canProj)}`;
     const cached = await this.redis.getJson<DashboardSummary>(cacheKey);
     if (cached) return cached;
 
     const summary = await this.db.withUserTransaction(user.id, async (client) => {
       const result: DashboardSummary = {};
 
-      if (user.role === 'admin' || user.role === 'finance' || user.role === 'hr') {
+      if (canFin || canHr || (canProj && allProj)) {
         const res = await client.query<DashboardViewRow>(
           'SELECT * FROM public.v_dashboard_summary',
         );
         const row = res.rows[0];
 
-        if (row && (user.role === 'admin' || user.role === 'finance')) {
+        if (row && canFin) {
           result.finance = {
             cashUsd: Number(row.cash_usd),
             receivableUsd: Number(row.receivable_usd),
@@ -79,7 +95,7 @@ export class ReportsService {
           };
         }
 
-        if (row && (user.role === 'admin' || user.role === 'hr')) {
+        if (row && canHr) {
           result.hr = {
             headcount: Number(row.headcount),
             pendingLeaves: Number(row.pending_leaves),
@@ -89,7 +105,7 @@ export class ReportsService {
           };
         }
 
-        if (row && user.role === 'admin') {
+        if (row && canProj && allProj) {
           result.pm = {
             activeProjects: Number(row.active_projects),
             pendingTimesheets: Number(row.pending_timesheets),
@@ -99,9 +115,8 @@ export class ReportsService {
         }
       }
 
-      // Scope PM KPIs strictly to projects owned by this PM so a PM's personal timesheets
-      // logged on another PM's project never leak into their KPIs (Audit #4).
-      if (user.role === 'pm') {
+      // Scope PM KPIs strictly to projects owned by this caller when lacking full project scope
+      if (canProj && !allProj) {
         const pmRes = await client.query<ScopedPmDashboardRow>(
           `WITH current_month AS (
              SELECT
@@ -161,20 +176,19 @@ export class ReportsService {
   }
 
   async getReports(user: AuthUser, kind?: ReportKind): Promise<ReportRow[]> {
-    if (kind && !REPORT_ALLOWED_ROLES[kind].includes(user.role)) {
-      throw new AppException(HttpStatus.FORBIDDEN, 'FORBIDDEN', 'Insufficient role for report kind');
+    if (kind && !canAccessReportKind(user, kind)) {
+      throw new AppException(HttpStatus.FORBIDDEN, 'FORBIDDEN', 'Insufficient permissions for report kind');
     }
 
     const ver = await this.redis.getReportsVersion();
-    const cacheKey = `reports:v${ver}:${user.role === 'pm' ? `pm:${user.id}` : user.role}:${kind ?? 'all'}`;
+    const cacheKey = `reports:v${ver}:${getScopeKey(user, true)}:${kind ?? 'all'}`;
     const cached = await this.redis.getJson<ReportRow[]>(cacheKey);
     if (cached) return cached;
 
+    const allKinds: ReportKind[] = ['pnl', 'department_cost', 'project_hours'];
     const kinds: ReportKind[] = kind
       ? [kind]
-      : (Object.keys(REPORT_ALLOWED_ROLES) as ReportKind[]).filter((k) =>
-          REPORT_ALLOWED_ROLES[k].includes(user.role),
-        );
+      : allKinds.filter((k) => canAccessReportKind(user, k));
 
     const results: ReportRow[] = [];
 
@@ -206,21 +220,21 @@ export class ReportsService {
     }
 
     if (kinds.includes('department_cost')) {
-      // Finance role cannot directly SELECT public.profiles under RLS; aggregate view is safe via adminQuery.
-      const rows =
-        user.role === 'finance'
-          ? (
-              await this.db.adminQuery<{
-                period: string;
-                label: string;
-                amount_usd: string | number;
-              }>(
-                `SELECT period, label, amount_usd
-                 FROM public.v_reports_department_cost
-                 ORDER BY period DESC, label ASC`,
-              )
-            ).rows
-          : await this.db.withUserTransaction(user.id, async (client) => {
+      // Callers without hr:profiles:read cannot directly SELECT public.profiles under RLS;
+      // aggregate view returns zero PII and is safe via adminQuery.
+      const rows = !hasPermission(user, 'hr:profiles:read')
+        ? (
+            await this.db.adminQuery<{
+              period: string;
+              label: string;
+              amount_usd: string | number;
+            }>(
+              `SELECT period, label, amount_usd
+               FROM public.v_reports_department_cost
+               ORDER BY period DESC, label ASC`,
+            )
+          ).rows
+        : await this.db.withUserTransaction(user.id, async (client) => {
               const res = await client.query<{
                 period: string;
                 label: string;
@@ -248,7 +262,7 @@ export class ReportsService {
       // Aggregate directly in PostgreSQL via v_reports_project_hours (Audit #8)
       // and explicitly scope PMs to projects they manage (Audit #4).
       const rows = await this.db.withUserTransaction(user.id, async (client) => {
-        if (user.role === 'pm') {
+        if (!hasAllProjectsScope(user)) {
           const res = await client.query<{
             period: string;
             project_code: string;
@@ -379,8 +393,10 @@ export class ReportsService {
    * PM receives a least-privilege directory (position: null) and RLS-scoped timesheets/leaves.
    */
   async getUtilizationReport(user: AuthUser): Promise<UtilizationReport> {
+    const canFullProfiles = hasPermission(user, 'hr:profiles:read');
+    const pmScopedOnly = !hasAllProjectsScope(user) && !canFullProfiles;
     const ver = await this.redis.getReportsVersion();
-    const cacheKey = `reports:utilization:v${ver}:${user.role === 'pm' ? `pm:${user.id}` : user.role}`;
+    const cacheKey = `reports:utilization:v${ver}:${pmScopedOnly ? `${user.role}:${user.id}` : user.role}`;
     const cached = await this.redis.getJson<UtilizationReport>(cacheKey);
     if (cached) return cached;
 
@@ -392,17 +408,16 @@ export class ReportsService {
       status: string;
     }
 
-    // PM cannot directly SELECT public.profiles under RLS; expose non-sensitive directory fields only.
-    const directoryPromise =
-      user.role === 'pm'
-        ? this.db
-            .adminQuery<DirectoryRow>(
-              `SELECT id, full_name, role, NULL::text AS position, status
-               FROM public.profiles
-               ORDER BY full_name ASC`,
-            )
-            .then((r) => r.rows)
-        : null;
+    // Callers without hr:profiles:read receive a least-privilege directory (position: null).
+    const directoryPromise = !canFullProfiles
+      ? this.db
+          .adminQuery<DirectoryRow>(
+            `SELECT id, full_name, role, NULL::text AS position, status
+             FROM public.profiles
+             ORDER BY full_name ASC`,
+          )
+          .then((r) => r.rows)
+      : null;
 
     const aggregated = await this.db.withUserTransaction(user.id, async (client) => {
       const periodRes = await client.query<{
@@ -427,15 +442,14 @@ export class ReportsService {
             )
           ).rows;
 
-      const pmScopeClause =
-        user.role === 'pm'
-          ? `AND EXISTS (SELECT 1 FROM public.projects p WHERE p.id = t.project_id AND p.pm_id = $3)`
-          : '';
+      const pmScopeClause = pmScopedOnly
+        ? `AND EXISTS (SELECT 1 FROM public.projects p WHERE p.id = t.project_id AND p.pm_id = $3)`
+        : '';
       const tsParams: unknown[] = period
-        ? user.role === 'pm'
+        ? pmScopedOnly
           ? [period.start_date, period.end_date, user.id]
           : [period.start_date, period.end_date]
-        : user.role === 'pm'
+        : pmScopedOnly
           ? [user.id]
           : [];
 
@@ -479,7 +493,7 @@ export class ReportsService {
                SELECT t.employee_id, t.week_start, sum(t.hours) AS week_hours
                FROM public.timesheets t
                WHERE t.status IN ('submitted', 'approved', 'locked')
-                 ${user.role === 'pm' ? 'AND EXISTS (SELECT 1 FROM public.projects p WHERE p.id = t.project_id AND p.pm_id = $1)' : ''}
+                 ${pmScopedOnly ? 'AND EXISTS (SELECT 1 FROM public.projects p WHERE p.id = t.project_id AND p.pm_id = $1)' : ''}
                GROUP BY t.employee_id, t.week_start
              )
              SELECT
@@ -598,12 +612,13 @@ export class ReportsService {
    * individual employee hourly rates.
    */
   async getProjectProfitability(user: AuthUser): Promise<ProjectProfitabilityReport> {
+    const allProj = hasAllProjectsScope(user);
     const ver = await this.redis.getReportsVersion();
-    const cacheKey = `reports:profitability:v${ver}:${user.role === 'pm' ? `pm:${user.id}` : user.role}`;
+    const cacheKey = `reports:profitability:v${ver}:${getScopeKey(user, true)}`;
     const cached = await this.redis.getJson<ProjectProfitabilityReport>(cacheKey);
     if (cached) return cached;
 
-    const pmScopeId = user.role === 'pm' ? user.id : null;
+    const pmScopeId = allProj ? null : user.id;
     const res = await this.db.adminQuery<{
       project_id: string;
       code: string;
@@ -720,9 +735,14 @@ export class ReportsService {
     if (cached) return cached;
 
     const summary = await this.db.withUserTransaction(user.id, async (client) => {
-      const canLeaves = user.role === 'admin' || user.role === 'hr';
-      const canTimesheets = user.role === 'admin' || user.role === 'pm';
-      const canInvoices = user.role === 'admin' || user.role === 'finance';
+      const canLeaves = hasPermission(user, 'hr:leaves:approve');
+      const canManageAllProjects = hasPermission(user, 'projects:manage_all');
+      const canTimesheets =
+        canManageAllProjects || hasPermission(user, 'projects:manage_own');
+      const canInvoices = hasAnyPermission(user, [
+        'finance:invoices:approve',
+        'finance:invoices:read',
+      ]);
 
       const [
         myCountsRes,
@@ -749,7 +769,7 @@ export class ReportsService {
             )
           : Promise.resolve({ rows: [{ cnt: 0 }] }),
         canTimesheets
-          ? user.role === 'pm'
+          ? !canManageAllProjects
             ? client.query<{ cnt: number }>(
                 `SELECT count(*)::int AS cnt
                  FROM public.timesheets t

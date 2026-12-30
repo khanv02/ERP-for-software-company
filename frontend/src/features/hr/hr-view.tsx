@@ -40,7 +40,9 @@ const PAGE_SIZE = 5;
 export function HrView() {
   const { locale, t } = useLanguage();
   const { formatMoney } = useCurrency();
-  const { profile, isDevAuth } = useRole();
+  const { profile, isDevAuth, hasPermission } = useRole();
+  const canApproveLeaves = hasPermission('hr:leaves:approve');
+  const canManagePayroll = hasPermission('hr:payroll:manage');
   const { role, liveReady, authSessionKey } = useLiveQueryGate();
   const profilesQuery = useProfilesQuery();
   const timesheetsQuery = useTimesheetsQuery(isDevAuth);
@@ -314,7 +316,7 @@ export function HrView() {
               />
               <Search size={15} aria-hidden />
             </label>
-          ) : (
+          ) : canManagePayroll ? (
             <button
               type="button"
               className={styles.primaryBtn}
@@ -326,7 +328,7 @@ export function HrView() {
               <CalendarPlus size={15} aria-hidden />
               {locale === 'vi' ? 'Tạo kỳ lương' : 'New Period'}
             </button>
-          )}
+          ) : null}
         </div>
 
         <div className={styles.tabs} role="tablist">
@@ -528,7 +530,7 @@ export function HrView() {
                         </span>
                       </td>
                       <td className={styles.alignRight}>
-                        {leave.status === 'submitted' ? (
+                        {leave.status === 'submitted' && canApproveLeaves ? (
                           <div className={styles.actionGroup}>
                             <button
                               type="button"
@@ -668,7 +670,7 @@ export function HrView() {
                         </span>
                       </td>
                       <td className={styles.alignRight}>
-                        {period.status === 'open' ? (
+                        {period.status === 'open' && canManagePayroll ? (
                           <button
                             type="button"
                             className={styles.lockBtn}

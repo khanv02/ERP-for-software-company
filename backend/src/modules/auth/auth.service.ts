@@ -5,6 +5,7 @@ import {
   isUserRole,
   type ChangePasswordInput,
   type LoginInput,
+  type PermissionCode,
   type Profile,
 } from '@erp/shared';
 import type { AuthUser } from '../../common/security/auth.types.js';
@@ -45,6 +46,8 @@ interface AuthLookupRow {
   full_name: string;
   email: string;
   role: string;
+  role_name?: string;
+  permissions?: PermissionCode[];
   department_id: string | null;
   position: string | null;
   contract_type: Profile['contractType'];
@@ -62,6 +65,8 @@ function toProfile(row: AuthLookupRow): Profile {
     fullName: row.full_name,
     email: row.email,
     role: row.role,
+    ...(row.role_name ? { roleName: row.role_name } : {}),
+    permissions: Array.isArray(row.permissions) ? row.permissions : [],
     departmentId: row.department_id,
     position: row.position,
     contractType: row.contract_type,
@@ -132,6 +137,8 @@ export class AuthService {
          p.full_name,
          p.email,
          p.role,
+         r.name AS role_name,
+         coalesce(array_agg(rp.permission_code ORDER BY rp.permission_code) FILTER (WHERE rp.permission_code IS NOT NULL), '{}') AS permissions,
          p.department_id,
          p.position,
          p.contract_type,
@@ -140,7 +147,11 @@ export class AuthService {
          p.status
        FROM public.users u
        JOIN public.profiles p ON p.id = u.id
+       LEFT JOIN public.roles r ON r.slug = p.role
+       LEFT JOIN public.role_permissions rp ON rp.role_slug = p.role
        WHERE lower(u.email) = $1
+       GROUP BY u.id, u.password_hash, u.is_active, p.full_name, p.email, p.role, r.name,
+                p.department_id, p.position, p.contract_type, p.annual_leave_balance, p.hourly_rate_usd, p.status
        LIMIT 1`,
       [email],
     );
@@ -193,6 +204,7 @@ export class AuthService {
            p.full_name,
            p.email,
            p.role,
+           r.name AS role_name,
            p.department_id,
            p.position,
            p.contract_type,
@@ -201,12 +213,20 @@ export class AuthService {
            p.status
          FROM public.users u
          JOIN public.profiles p ON p.id = u.id
+         LEFT JOIN public.roles r ON r.slug = p.role
          WHERE u.id = $1
          FOR UPDATE OF u, p`,
         [authUser.id],
       );
 
       const row = res.rows[0];
+      if (row) {
+        const permRes = await client.query<{ permission_code: PermissionCode }>(
+          'SELECT permission_code FROM public.role_permissions WHERE role_slug = $1 ORDER BY permission_code ASC',
+          [row.role],
+        );
+        row.permissions = permRes.rows.map((p) => p.permission_code);
+      }
       if (!row) {
         throw new AppException(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'User account not found');
       }

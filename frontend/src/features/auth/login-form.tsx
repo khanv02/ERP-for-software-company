@@ -14,11 +14,17 @@ import {
   Sun,
   Users,
 } from 'lucide-react';
-import { getDefaultRoute, loginSchema, type UserRole } from '@erp/shared';
+import {
+  DEFAULT_ROLE_PERMISSIONS,
+  getDefaultRoute,
+  getDefaultRouteForPermissions,
+  loginSchema,
+  type UserRole,
+} from '@erp/shared';
 import { BrandLogo } from '@/components/ui/brand-logo';
 import { ApiClientError, loginApi } from '@/lib/api-client';
 import { useLanguage } from '@/lib/i18n';
-import { ROLE_PROFILES, useRole } from '@/lib/role-context';
+import { getRoleProfileMeta, useRole } from '@/lib/role-context';
 import { useTheme } from '@/lib/theme-context';
 import styles from './login.module.css';
 
@@ -30,6 +36,7 @@ interface DemoAccount {
 
 const DEMO_ACCOUNTS: readonly DemoAccount[] = [
   { role: 'admin', email: 'admin@acme.dev', password: 'Password123!' },
+  { role: 'executive', email: 'executive@acme.dev', password: 'Password123!' },
   { role: 'hr', email: 'hr@acme.dev', password: 'Password123!' },
   { role: 'finance', email: 'finance@acme.dev', password: 'Password123!' },
   { role: 'pm', email: 'pm@acme.dev', password: 'Password123!' },
@@ -70,8 +77,10 @@ export function LoginForm({ devModeAvailable = false }: LoginFormProps) {
     }
   }, [locale]);
 
-  const roleLabel = (r: UserRole) =>
-    locale === 'vi' ? ROLE_PROFILES[r].labelVi : ROLE_PROFILES[r].labelEn;
+  const roleLabel = (r: UserRole) => {
+    const meta = getRoleProfileMeta(r);
+    return locale === 'vi' ? meta.labelVi : meta.labelEn;
+  };
 
   const performLogin = async (credEmail: string, credPassword: string, demoRole?: UserRole) => {
     setError(null);
@@ -94,7 +103,9 @@ export function LoginForm({ devModeAvailable = false }: LoginFormProps) {
       if (data.requiresPasswordChange || data.user.status === 'invited') {
         router.push('/set-password');
       } else {
-        router.push(getDefaultRoute(data.user.role));
+        const nextPerms =
+          data.user.permissions ?? DEFAULT_ROLE_PERMISSIONS[data.user.role] ?? [];
+        router.push(getDefaultRouteForPermissions(nextPerms));
       }
       router.refresh();
     } catch (err) {
@@ -334,6 +345,7 @@ export function LoginForm({ devModeAvailable = false }: LoginFormProps) {
               <div className={styles.demoGrid}>
                 {DEMO_ACCOUNTS.map((account) => {
                   const active = activeDemoRole === account.role;
+                  const meta = getRoleProfileMeta(account.role);
                   return (
                     <button
                       key={account.role}
@@ -349,13 +361,13 @@ export function LoginForm({ devModeAvailable = false }: LoginFormProps) {
                     >
                       <span
                         className={styles.roleDot}
-                        style={{ background: ROLE_PROFILES[account.role].accent }}
+                        style={{ background: meta.accent }}
                         aria-hidden
                       />
                       <span className={styles.demoPillText}>
                         <span className={styles.demoPillLabel}>{roleLabel(account.role)}</span>
                         <span className={styles.demoPillEmail}>
-                          {quickMode === 'dev' ? ROLE_PROFILES[account.role].name : account.email}
+                          {quickMode === 'dev' ? meta.name : account.email}
                         </span>
                       </span>
                     </button>

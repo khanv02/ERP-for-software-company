@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { getDefaultRoute } from '@erp/shared';
+import { DEFAULT_ROLE_PERMISSIONS, getDefaultRouteForPermissions } from '@erp/shared';
 import { ApiClientError, changePasswordApi } from '@/lib/api-client';
 import { useLanguage } from '@/lib/i18n';
 import { useRole } from '@/lib/role-context';
@@ -48,7 +48,9 @@ export function SetPasswordForm() {
         newPassword: password,
       });
       await refreshSession();
-      router.push(getDefaultRoute(data.user.role));
+      const nextPerms =
+        data.user.permissions ?? DEFAULT_ROLE_PERMISSIONS[data.user.role] ?? [];
+      router.push(getDefaultRouteForPermissions(nextPerms));
       router.refresh();
     } catch (err) {
       if (err instanceof ApiClientError) {

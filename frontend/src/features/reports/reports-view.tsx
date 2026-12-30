@@ -56,11 +56,16 @@ const PAGE_SIZE = 5;
 export function ReportsView() {
   const { locale, t } = useLanguage();
   const { formatMoney } = useCurrency();
-  const { role, profile, isDevAuth } = useRole();
+  const { role, profile, isDevAuth, hasPermission } = useRole();
   const { liveReady, authSessionKey } = useLiveQueryGate();
-  const canSeeFinanceKpi = role === 'admin' || role === 'finance';
-  const canSeeProfitability = role === 'admin' || role === 'finance' || role === 'pm';
-  const { data: accounts } = useAccountsQuery(canSeeFinanceKpi);
+  const canSeeFinanceKpi = hasPermission('reports:finance');
+  const canSeeProfitability =
+    hasPermission('reports:projects') || hasPermission('reports:finance');
+  const canReadAllProjects =
+    hasPermission('projects:read_all') || hasPermission('projects:manage_all');
+  const { data: accounts } = useAccountsQuery(
+    canSeeFinanceKpi && hasPermission('master_data:accounts:read'),
+  );
   const { data: invoices } = useInvoicesQuery(isDevAuth && canSeeFinanceKpi);
   const { data: devProjects } = useProjectsQuery(isDevAuth && canSeeProfitability);
   const { data: devTimesheets } = useTimesheetsQuery(isDevAuth && canSeeProfitability);
@@ -126,9 +131,10 @@ export function ReportsView() {
       devTimesheets,
       devProfiles,
       devStoreInvoices,
-      role === 'pm' ? profile.profileId : null,
+      !canReadAllProjects ? profile.profileId : null,
     );
   }, [
+    canReadAllProjects,
     canSeeProfitability,
     devProfiles,
     devProjects,
@@ -137,7 +143,6 @@ export function ReportsView() {
     isDevAuth,
     liveProfitability,
     profile.profileId,
-    role,
   ]);
 
   const visibleReports = useMemo<

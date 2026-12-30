@@ -25,19 +25,19 @@ import {
   type UpdateInvoiceInput,
 } from '@erp/shared';
 import type { AuthUser } from '../../common/security/auth.types.js';
-import { CurrentUser, Roles } from '../../common/security/decorators.js';
+import { CurrentUser, RequirePermission } from '../../common/security/decorators.js';
 import { IdempotencyInterceptor } from '../../common/http/idempotency.interceptor.js';
 import { ZodValidationPipe } from '../../common/http/zod-validation.pipe.js';
 import { TransactionsService } from './transactions.service.js';
 
 @Controller('invoices')
-@Roles('admin', 'finance')
 export class InvoicesController {
   constructor(
     @Inject(TransactionsService) private readonly transactions: TransactionsService,
   ) {}
 
   @Get()
+  @RequirePermission('finance:invoices:read')
   async list(
     @CurrentUser() user: AuthUser,
     @Query(new ZodValidationPipe(cursorQuerySchema)) query: CursorQuery,
@@ -47,6 +47,7 @@ export class InvoicesController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
+  @RequirePermission('finance:invoices:write')
   @UseInterceptors(IdempotencyInterceptor)
   async create(
     @CurrentUser() user: AuthUser,
@@ -56,6 +57,7 @@ export class InvoicesController {
   }
 
   @Patch(':id')
+  @RequirePermission('finance:invoices:write')
   async update(
     @CurrentUser() user: AuthUser,
     @Param('id', new ZodValidationPipe(idSchema)) id: string,
@@ -66,6 +68,7 @@ export class InvoicesController {
 
   @Post(':id/approve')
   @HttpCode(HttpStatus.OK)
+  @RequirePermission('finance:invoices:approve')
   @UseInterceptors(IdempotencyInterceptor)
   async approve(
     @CurrentUser() user: AuthUser,
@@ -76,6 +79,7 @@ export class InvoicesController {
 
   @Post(':id/pay')
   @HttpCode(HttpStatus.OK)
+  @RequirePermission('finance:invoices:approve')
   @UseInterceptors(IdempotencyInterceptor)
   async pay(
     @CurrentUser() user: AuthUser,
@@ -86,6 +90,7 @@ export class InvoicesController {
 
   @Post(':id/credit-note')
   @HttpCode(HttpStatus.OK)
+  @RequirePermission('finance:invoices:approve')
   @UseInterceptors(IdempotencyInterceptor)
   async creditNote(
     @CurrentUser() user: AuthUser,
@@ -97,13 +102,13 @@ export class InvoicesController {
 }
 
 @Controller('journal-entries')
-@Roles('admin', 'finance')
 export class JournalEntriesController {
   constructor(
     @Inject(TransactionsService) private readonly transactions: TransactionsService,
   ) {}
 
   @Get()
+  @RequirePermission('finance:journals:read')
   async list(
     @CurrentUser() user: AuthUser,
     @Query(new ZodValidationPipe(cursorQuerySchema)) query: CursorQuery,
@@ -113,6 +118,7 @@ export class JournalEntriesController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
+  @RequirePermission('finance:journals:write')
   @UseInterceptors(IdempotencyInterceptor)
   async create(
     @CurrentUser() user: AuthUser,

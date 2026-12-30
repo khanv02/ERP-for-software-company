@@ -1,6 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { GlobalSearchQuery, SearchHit } from '@erp/shared';
 import type { AuthUser } from '../../common/security/auth.types.js';
+import {
+  hasAllProjectsScope,
+  hasAnyPermission,
+  hasPermission,
+} from '../../common/security/permissions.js';
 import { buildIlikePattern, unaccentLike } from '../../common/http/cursor.js';
 import { DatabaseService } from '../../common/infra/database.service.js';
 import { RedisService } from '../../common/infra/redis.service.js';
@@ -26,7 +31,26 @@ export class SearchService {
     const limit = query.limit;
     const hits: SearchHit[] = [];
 
-    if (user.role === 'employee') {
+    const canReadAllProjects = hasAllProjectsScope(user);
+    const canManageOwnProjects = hasPermission(user, 'projects:manage_own');
+    const canReadInvoices = hasPermission(user, 'finance:invoices:read');
+    const canReadJournals = hasPermission(user, 'finance:journals:read');
+    const canReadDepartments = hasPermission(user, 'master_data:departments:read');
+    const canReadAccounts = hasPermission(user, 'master_data:accounts:read');
+    const canReadProfiles = hasPermission(user, 'hr:profiles:read');
+    const canManageUsers = hasPermission(user, 'admin:users');
+    const canManageAllProjects = hasPermission(user, 'projects:manage_all');
+
+    const isSelfServiceOnly =
+      !canReadAllProjects &&
+      !canManageOwnProjects &&
+      !canReadInvoices &&
+      !canReadJournals &&
+      !canReadDepartments &&
+      !canReadAccounts &&
+      !canReadProfiles;
+
+    if (isSelfServiceOnly) {
       // Employee only accesses /my-workspace; return own timesheets/leaves via RLS + project directory codes.
       await this.db.withUserTransaction(user.id, async (client) => {
         const [tsRes, leaveRes, taskRes] = await Promise.all([
@@ -113,8 +137,8 @@ export class SearchService {
     }
 
     await this.db.withUserTransaction(user.id, async (client) => {
-      // Projects (admin, pm, finance, hr) — PM scoped strictly to own projects
-      if (user.role === 'pm') {
+      // Projects — scoped to own projects when caller lacks full project scope
+      if (canManageOwnProjects && !canReadAllProjects) {
         const res = await client.query<{ id: string; code: string; name: string; client_name: string; status: string }>(
           `SELECT id, code, name, client_name, status
            FROM public.projects
@@ -134,7 +158,7 @@ export class SearchService {
             href: `/projects?q=${encodeURIComponent(r.code)}`,
           });
         }
-      } else {
+      } else if (canReadAllProjects) {
         const res = await client.query<{ id: string; code: string; name: string; client_name: string; status: string }>(
           `SELECT id, code, name, client_name, status
            FROM public.projects
@@ -143,7 +167,7 @@ export class SearchService {
            LIMIT $2`,
           [pattern, limit],
         );
-        const projectHref = user.role === 'admin' ? '/projects' : '/reports';
+        const projectHref = canManageAllProjects ? '/projects' : '/reports';
         for (const r of res.rows) {
           hits.push({
             entityType: 'project',
@@ -156,8 +180,8 @@ export class SearchService {
         }
       }
 
-      // Project Tasks (admin, pm, finance, hr) — PM scoped strictly to owned projects or self-assigned
-      if (user.role === 'pm') {
+      // Project Tasks — scoped strictly to owned projects or self-assigned when lacking full project scope
+      if (canManageOwnProjects && !canReadAllProjects) {
         const taskRes = await client.query<{
           id: string;
           title: string;
@@ -184,7 +208,7 @@ export class SearchService {
             href: `/projects?tab=kanban&q=${encodeURIComponent(r.title)}`,
           });
         }
-      } else {
+      } else if (canReadAllProjects) {
         const taskRes = await client.query<{
           id: string;
           title: string;
@@ -207,33 +231,36 @@ export class SearchService {
             title: r.title,
             subtitle: r.project_code ? `${r.project_code} · ${r.priority}` : r.priority,
             badge: r.status,
-            href:
-              user.role === 'admin'
-                ? `/projects?tab=kanban&q=${encodeURIComponent(r.title)}`
-                : `/reports?q=${encodeURIComponent(r.project_code || r.title)}`,
+            href: canManageAllProjects
+              ? `/projects?tab=kanban&q=${encodeURIComponent(r.title)}`
+              : `/reports?q=${encodeURIComponent(r.project_code || r.title)}`,
           });
         }
       }
 
-      // Invoices & Journal Entries (admin, finance)
-      if (user.role === 'admin' || user.role === 'finance') {
+      // Invoices & Journal Entries
+      if (hasAnyPermission(user, ['finance:invoices:read', 'finance:journals:read'])) {
         const [invRes, jeRes] = await Promise.all([
-          client.query<{ id: string; invoice_no: string; counterparty: string; direction: string; status: string }>(
-            `SELECT id, invoice_no, counterparty, direction, status
-             FROM public.invoices
-             WHERE ${unaccentLike("invoice_no || ' ' || counterparty || ' ' || status", 1)}
-             ORDER BY created_at DESC, id DESC
-             LIMIT $2`,
-            [pattern, limit],
-          ),
-          client.query<{ id: string; reference_no: string; description: string; status: string }>(
-            `SELECT id, reference_no, description, status
-             FROM public.journal_entries
-             WHERE ${unaccentLike("reference_no || ' ' || description || ' ' || status", 1)}
-             ORDER BY created_at DESC, id DESC
-             LIMIT $2`,
-            [pattern, limit],
-          ),
+          canReadInvoices
+            ? client.query<{ id: string; invoice_no: string; counterparty: string; direction: string; status: string }>(
+                `SELECT id, invoice_no, counterparty, direction, status
+                 FROM public.invoices
+                 WHERE ${unaccentLike("invoice_no || ' ' || counterparty || ' ' || status", 1)}
+                 ORDER BY created_at DESC, id DESC
+                 LIMIT $2`,
+                [pattern, limit],
+              )
+            : Promise.resolve({ rows: [] }),
+          canReadJournals
+            ? client.query<{ id: string; reference_no: string; description: string; status: string }>(
+                `SELECT id, reference_no, description, status
+                 FROM public.journal_entries
+                 WHERE ${unaccentLike("reference_no || ' ' || description || ' ' || status", 1)}
+                 ORDER BY created_at DESC, id DESC
+                 LIMIT $2`,
+                [pattern, limit],
+              )
+            : Promise.resolve({ rows: [] }),
         ]);
 
         for (const r of invRes.rows) {
@@ -258,8 +285,8 @@ export class SearchService {
         }
       }
 
-      // Departments (roles with /master-data access: admin, hr, finance)
-      if (user.role === 'admin' || user.role === 'hr' || user.role === 'finance') {
+      // Departments
+      if (canReadDepartments && (canReadProfiles || canReadInvoices || canManageAllProjects)) {
         const deptRes = await client.query<{ id: string; code: string; name: string; is_active: boolean }>(
           `SELECT id, code, name, is_active
            FROM public.departments
@@ -280,8 +307,8 @@ export class SearchService {
         }
       }
 
-      // Accounts (admin, finance, hr)
-      if (user.role === 'admin' || user.role === 'finance' || user.role === 'hr') {
+      // Accounts
+      if (canReadAccounts) {
         const accRes = await client.query<{ id: string; code: string; name: string; type: string }>(
           `SELECT id, code, name, type
            FROM public.accounts
@@ -301,8 +328,8 @@ export class SearchService {
         }
       }
 
-      // Users / Profiles (admin, hr — via RLS)
-      if (user.role === 'admin' || user.role === 'hr') {
+      // Users / Profiles
+      if (canReadProfiles) {
         const userRes = await client.query<{ id: string; full_name: string; email: string; role: string; status: string }>(
           `SELECT id, full_name, email, role, status
            FROM public.profiles
@@ -318,10 +345,9 @@ export class SearchService {
             title: r.full_name,
             subtitle: `${r.email} · ${r.role}`,
             badge: r.status,
-            href:
-              user.role === 'admin'
-                ? `/admin?q=${encodeURIComponent(r.email)}`
-                : `/hr?tab=employees&q=${encodeURIComponent(r.email)}`,
+            href: canManageUsers
+              ? `/admin?q=${encodeURIComponent(r.email)}`
+              : `/hr?tab=employees&q=${encodeURIComponent(r.email)}`,
           });
         }
       }

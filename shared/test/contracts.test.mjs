@@ -3,14 +3,19 @@ import test from 'node:test';
 import {
   auditLogSchema,
   calculateWorkingDays,
+  canAccessRouteWithPermissions,
   changePasswordSchema,
   createLeaveRequestSchema,
   createProjectSchema,
+  createRoleSchema,
   createTimesheetSchema,
   creditNoteSchema,
   decideLeaveRequest,
   decideTimesheet,
+  DEFAULT_ROLE_PERMISSIONS,
   generateProjectInvoiceSchema,
+  getDefaultRouteForPermissions,
+  getRoutesForPermissions,
   getTimesheetPeriodAnchorDate,
   inviteUserSchema,
   invoiceSchema,
@@ -556,5 +561,53 @@ test('Phase 1 PSA billing schemas validate billingRateUsd, isBillable, invoice g
       ],
     }).success,
     true,
+  );
+});
+
+test('Phase 2 Dynamic RBAC schemas and permission route derivation', () => {
+  assert.equal(
+    createRoleSchema.safeParse({
+      slug: 'junior_accountant',
+      name: 'Junior Accountant',
+      description: 'Creates draft invoices only',
+      permissions: ['finance:invoices:read', 'finance:invoices:write'],
+    }).success,
+    true,
+  );
+  assert.equal(
+    createRoleSchema.safeParse({
+      slug: 'Invalid Role!',
+      name: 'Bad',
+      permissions: [],
+    }).success,
+    false,
+  );
+
+  // Employee (empty permissions) -> self-service only
+  assert.deepEqual(getRoutesForPermissions(DEFAULT_ROLE_PERMISSIONS.employee), [
+    '/calendar',
+    '/my-workspace',
+  ]);
+  assert.equal(getDefaultRouteForPermissions(DEFAULT_ROLE_PERMISSIONS.employee), '/my-workspace');
+  assert.equal(canAccessRouteWithPermissions([], '/transactions'), false);
+  assert.equal(canAccessRouteWithPermissions([], '/my-workspace/timesheets'), true);
+
+  // Executive -> dashboard + all read modules + admin (audit logs)
+  const execRoutes = getRoutesForPermissions(DEFAULT_ROLE_PERMISSIONS.executive);
+  assert.ok(execRoutes.includes('/dashboard'));
+  assert.ok(execRoutes.includes('/admin'));
+  assert.ok(execRoutes.includes('/transactions'));
+  assert.ok(execRoutes.includes('/reports'));
+  assert.equal(getDefaultRouteForPermissions(DEFAULT_ROLE_PERMISSIONS.executive), '/dashboard');
+
+  // Custom role: Junior Accountant -> only transactions, calendar, my-workspace
+  assert.deepEqual(getRoutesForPermissions(['finance:invoices:read', 'finance:invoices:write']), [
+    '/calendar',
+    '/transactions',
+    '/my-workspace',
+  ]);
+  assert.equal(
+    getDefaultRouteForPermissions(['finance:invoices:read', 'finance:invoices:write']),
+    '/my-workspace',
   );
 });

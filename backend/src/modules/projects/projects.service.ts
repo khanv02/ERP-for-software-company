@@ -20,6 +20,11 @@ import type {
   UpdateTimesheetInput,
 } from '@erp/shared';
 import type { AuthUser } from '../../common/security/auth.types.js';
+import {
+  hasAllProjectsScope,
+  hasAnyPermission,
+  hasPermission,
+} from '../../common/security/permissions.js';
 import { AuditService } from '../../common/infra/audit.service.js';
 import { buildIlikePattern, paginateQuery, unaccentLike } from '../../common/http/cursor.js';
 import { DatabaseService } from '../../common/infra/database.service.js';
@@ -338,8 +343,10 @@ export class ProjectsService {
   }
 
   async listProjects(user: AuthUser, query: CursorQuery): Promise<Paginated<Project>> {
-    if (user.role === 'employee') {
-      // Least-privilege projection: employees only need project code & name for timesheet selection.
+    const canReadAll = hasAllProjectsScope(user);
+    const canManageOwn = hasPermission(user, 'projects:manage_own');
+    if (!canReadAll && !canManageOwn) {
+      // Least-privilege projection: employees/basic roles only need project code & name for timesheet selection.
       return this.db.withAdminTransaction(async (client) => {
         const where: string[] = [];
         const params: unknown[] = [];
@@ -376,7 +383,7 @@ export class ProjectsService {
       // Defense-in-depth PM scoping alongside PostgreSQL RLS (Audit #4)
       const where: string[] = [];
       const params: unknown[] = [];
-      if (user.role === 'pm') {
+      if (!canReadAll) {
         params.push(user.id);
         where.push(`pm_id = $${params.length}`);
       }
@@ -407,7 +414,7 @@ export class ProjectsService {
   }
 
   async createProject(user: AuthUser, input: CreateProjectInput): Promise<Project> {
-    if (user.role === 'pm' && input.pmId !== user.id) {
+    if (!hasPermission(user, 'projects:manage_all') && input.pmId !== user.id) {
       throw new AppException(
         HttpStatus.FORBIDDEN,
         'FORBIDDEN',
@@ -458,7 +465,8 @@ export class ProjectsService {
     if (input.status !== undefined) patch.status = input.status;
     assertNonEmptyPatch(patch);
 
-    if (user.role === 'pm' && input.pmId !== undefined && input.pmId !== user.id) {
+    const canManageAll = hasPermission(user, 'projects:manage_all');
+    if (!canManageAll && input.pmId !== undefined && input.pmId !== user.id) {
       throw new AppException(
         HttpStatus.FORBIDDEN,
         'FORBIDDEN',
@@ -474,7 +482,7 @@ export class ProjectsService {
       let whereSql = `id = $${values.length}`;
 
       // Defense-in-depth PM scoping alongside PostgreSQL RLS (Audit #4)
-      if (user.role === 'pm') {
+      if (!canManageAll) {
         values.push(user.id);
         whereSql += ` AND pm_id = $${values.length}`;
       }
@@ -517,7 +525,7 @@ export class ProjectsService {
     if (!project) {
       throw new AppException(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'Project not found');
     }
-    if (user.role === 'pm' && project.pm_id !== user.id) {
+    if (!hasAllProjectsScope(user) && project.pm_id !== user.id) {
       throw new AppException(
         HttpStatus.FORBIDDEN,
         'FORBIDDEN',
@@ -613,14 +621,16 @@ export class ProjectsService {
       const where: string[] = [];
       const params: unknown[] = [];
 
-      if (user.role === 'employee') {
-        params.push(user.id);
-        where.push(`t.employee_id = $${params.length}`);
-      } else if (user.role === 'pm') {
-        params.push(user.id);
-        where.push(
-          `(t.employee_id = $${params.length} OR EXISTS (SELECT 1 FROM public.projects p WHERE p.id = t.project_id AND p.pm_id = $${params.length}))`,
-        );
+      if (!hasAllProjectsScope(user) && !hasPermission(user, 'hr:profiles:read')) {
+        if (hasPermission(user, 'projects:manage_own')) {
+          params.push(user.id);
+          where.push(
+            `(t.employee_id = $${params.length} OR EXISTS (SELECT 1 FROM public.projects p WHERE p.id = t.project_id AND p.pm_id = $${params.length}))`,
+          );
+        } else {
+          params.push(user.id);
+          where.push(`t.employee_id = $${params.length}`);
+        }
       }
       if (query.q) {
         params.push(buildIlikePattern(query.q));
@@ -798,7 +808,7 @@ export class ProjectsService {
         );
       }
 
-      if (user.role !== 'admin') {
+      if (!hasPermission(user, 'projects:manage_all')) {
         if (row.employee_id !== user.id) {
           throw new AppException(
             HttpStatus.FORBIDDEN,
@@ -817,7 +827,7 @@ export class ProjectsService {
 
       const params: unknown[] = [id];
       let scopeSql = " AND status IN ('draft', 'rejected')";
-      if (user.role !== 'admin') {
+      if (!hasPermission(user, 'projects:manage_all')) {
         params.push(user.id);
         scopeSql = ` AND employee_id = $${params.length} AND status = 'draft'`;
       }
@@ -924,8 +934,9 @@ export class ProjectsService {
         throw new AppException(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'Timesheet not found');
       }
 
+      const canManageAll = hasPermission(user, 'projects:manage_all');
       // Explicit PM ownership check alongside PostgreSQL RLS (Audit #4)
-      if (user.role === 'pm' && existing.pm_id !== user.id) {
+      if (!canManageAll && existing.pm_id !== user.id) {
         throw new AppException(
           HttpStatus.FORBIDDEN,
           'FORBIDDEN',
@@ -964,7 +975,7 @@ export class ProjectsService {
         id,
       ];
       let pmClause = '';
-      if (user.role === 'pm') {
+      if (!canManageAll) {
         params.push(user.id);
         pmClause = ` AND EXISTS (SELECT 1 FROM public.projects p WHERE p.id = public.timesheets.project_id AND p.pm_id = $${params.length})`;
       }
@@ -1007,14 +1018,16 @@ export class ProjectsService {
       const params: unknown[] = [];
 
       // Defense-in-depth explicit scoping alongside PostgreSQL RLS
-      if (user.role === 'employee') {
-        params.push(user.id);
-        where.push(`t.assignee_id = $${params.length}`);
-      } else if (user.role === 'pm') {
-        params.push(user.id);
-        where.push(
-          `(t.assignee_id = $${params.length} OR EXISTS (SELECT 1 FROM public.projects p WHERE p.id = t.project_id AND p.pm_id = $${params.length}))`,
-        );
+      if (!hasAllProjectsScope(user)) {
+        if (hasPermission(user, 'projects:manage_own')) {
+          params.push(user.id);
+          where.push(
+            `(t.assignee_id = $${params.length} OR EXISTS (SELECT 1 FROM public.projects p WHERE p.id = t.project_id AND p.pm_id = $${params.length}))`,
+          );
+        } else {
+          params.push(user.id);
+          where.push(`t.assignee_id = $${params.length}`);
+        }
       }
 
       if (query.projectId) {
@@ -1068,11 +1081,12 @@ export class ProjectsService {
   }
 
   async createTask(user: AuthUser, input: CreateProjectTaskInput): Promise<ProjectTask> {
-    if (user.role !== 'admin' && user.role !== 'pm') {
+    const canManageAll = hasPermission(user, 'projects:manage_all');
+    if (!canManageAll && !hasPermission(user, 'projects:manage_own')) {
       throw new AppException(
         HttpStatus.FORBIDDEN,
         'FORBIDDEN',
-        'Only admin or PM can create project tasks',
+        'You do not have permission to create project tasks',
       );
     }
 
@@ -1084,7 +1098,7 @@ export class ProjectsService {
     if (!project) {
       throw new AppException(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'Project not found');
     }
-    if (user.role === 'pm' && project.pm_id !== user.id) {
+    if (!canManageAll && project.pm_id !== user.id) {
       throw new AppException(
         HttpStatus.FORBIDDEN,
         'FORBIDDEN',
@@ -1133,15 +1147,25 @@ export class ProjectsService {
     id: string,
     input: UpdateProjectTaskInput,
   ): Promise<ProjectTask> {
-    if (user.role !== 'admin' && user.role !== 'pm' && user.role !== 'employee') {
-      throw new AppException(
-        HttpStatus.FORBIDDEN,
-        'FORBIDDEN',
-        'You do not have permission to update project tasks',
+    const canManageAll = hasPermission(user, 'projects:manage_all');
+    const canManageOwn = hasPermission(user, 'projects:manage_own');
+    const isSelfOnlyRole = !canManageAll && !canManageOwn;
+
+    // Read-only roles (e.g. executive) without write/manage permission can only move tasks assigned to them.
+    if (isSelfOnlyRole && hasAnyPermission(user, ['projects:read_all'])) {
+      const hasForbiddenField = Object.entries(input).some(
+        ([key, value]) => value !== undefined && !EMPLOYEE_ALLOWED_TASK_FIELDS.has(key),
       );
+      if (hasForbiddenField) {
+        throw new AppException(
+          HttpStatus.FORBIDDEN,
+          'FORBIDDEN',
+          'You do not have permission to edit project tasks',
+        );
+      }
     }
 
-    if (user.role === 'employee') {
+    if (isSelfOnlyRole) {
       const hasForbiddenField = Object.entries(input).some(
         ([key, value]) => value !== undefined && !EMPLOYEE_ALLOWED_TASK_FIELDS.has(key),
       );
@@ -1174,7 +1198,7 @@ export class ProjectsService {
         throw new AppException(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'Task not found');
       }
 
-      if (user.role === 'employee' && existing.assignee_id !== user.id) {
+      if (isSelfOnlyRole && existing.assignee_id !== user.id) {
         throw new AppException(
           HttpStatus.FORBIDDEN,
           'FORBIDDEN',
@@ -1183,7 +1207,7 @@ export class ProjectsService {
       }
 
       let pmOwnsProject = false;
-      if (user.role === 'pm') {
+      if (!canManageAll && canManageOwn) {
         const ownerRes = await client.query<{ id: string }>(
           `SELECT id FROM public.projects WHERE id = $1 AND pm_id = $2`,
           [existing.project_id, user.id],
@@ -1220,10 +1244,10 @@ export class ProjectsService {
       values.push(id);
       let whereSql = `id = $${values.length}`;
 
-      if (user.role === 'employee') {
+      if (isSelfOnlyRole) {
         values.push(user.id);
         whereSql += ` AND assignee_id = $${values.length}`;
-      } else if (user.role === 'pm') {
+      } else if (!canManageAll) {
         values.push(user.id);
         whereSql += pmOwnsProject
           ? ` AND EXISTS (SELECT 1 FROM public.projects p WHERE p.id = public.project_tasks.project_id AND p.pm_id = $${values.length})`
@@ -1239,7 +1263,7 @@ export class ProjectsService {
       );
       const updated = res.rows[0];
       if (!updated) {
-        if (user.role === 'pm') {
+        if (!canManageAll && canManageOwn) {
           throw new AppException(
             HttpStatus.FORBIDDEN,
             'FORBIDDEN',
@@ -1271,18 +1295,19 @@ export class ProjectsService {
   }
 
   async deleteTask(user: AuthUser, id: string): Promise<{ id: string; deleted: true }> {
-    if (user.role !== 'admin' && user.role !== 'pm') {
+    const canManageAll = hasPermission(user, 'projects:manage_all');
+    if (!canManageAll && !hasPermission(user, 'projects:manage_own')) {
       throw new AppException(
         HttpStatus.FORBIDDEN,
         'FORBIDDEN',
-        'Only admin or PM can delete project tasks',
+        'You do not have permission to delete project tasks',
       );
     }
 
     const deletedRow = await this.db.withUserTransaction(user.id, async (client) => {
       const params: unknown[] = [id];
       let scopeSql = '';
-      if (user.role === 'pm') {
+      if (!canManageAll) {
         params.push(user.id);
         scopeSql = ` AND EXISTS (SELECT 1 FROM public.projects p WHERE p.id = public.project_tasks.project_id AND p.pm_id = $${params.length})`;
       }

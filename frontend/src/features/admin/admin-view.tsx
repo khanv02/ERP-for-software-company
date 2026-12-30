@@ -11,6 +11,7 @@ import { fetchUsers, listAuditLogsApi } from "@/features/admin/api";
 import {
   useCreateUserMutation,
   useProfilesQuery,
+  useRolesQuery,
   useUpdateUserMutation,
 } from "@/features/admin/queries";
 import { RolesPermissionsPanel } from "@/features/admin/roles-permissions-panel";
@@ -37,6 +38,7 @@ const AUDIT_ENTITY_TYPES = [
   "account",
   "auth",
   "company_settings",
+  "role",
 ] as const;
 
 function formatJson(value: Record<string, unknown> | null): string {
@@ -51,16 +53,36 @@ function formatJson(value: Record<string, unknown> | null): string {
 export function AdminView() {
   const { locale, t } = useLanguage();
   const queryClient = useQueryClient();
-  const { profile: me, me: meAccount, isDevAuth, authLoading, authSessionKey } = useRole();
+  const { profile: me, me: meAccount, isDevAuth, authLoading, authSessionKey, hasPermission } = useRole();
+  const canUsers = hasPermission("admin:users");
+  const canRoles = hasPermission("admin:roles");
+  const canSettings = hasPermission("admin:settings");
+  const canAudit = hasPermission("admin:audit_logs");
+  const visibleTabs = useMemo<AdminTab[]>(() => {
+    const list: AdminTab[] = [];
+    if (canUsers) list.push("users");
+    if (canRoles) list.push("roles");
+    if (canSettings) list.push("settings");
+    if (canAudit) list.push("audit");
+    return list;
+  }, [canAudit, canRoles, canSettings, canUsers]);
   const { settings, updateSettings, resetSettings } = useCompanySettings();
-  const profilesQuery = useProfilesQuery();
+  const profilesQuery = useProfilesQuery(canUsers);
+  const rolesQuery = useRolesQuery(canRoles || canUsers);
   const departmentsQuery = useDepartmentsQuery();
   const createUser = useCreateUserMutation();
   const updateUser = useUpdateUserMutation();
   const profiles = profilesQuery.data;
+  const availableRoles = rolesQuery.data;
   const departments = departmentsQuery.data;
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [tab, setTab] = useState<AdminTab>("users");
+
+  useEffect(() => {
+    if (visibleTabs.length > 0 && !visibleTabs.includes(tab)) {
+      setTab(visibleTabs[0]);
+    }
+  }, [tab, visibleTabs]);
   const [roleSearchMode, setRoleSearchMode] = useState(false);
   const { query, setQuery, serverData: searchedUsers } = useServerSearch({
     queryKey: "admin-users",
@@ -141,9 +163,14 @@ export function AdminView() {
     [departments, locale],
   );
 
+  const roleSlugs = useMemo(
+    () => (availableRoles.length > 0 ? availableRoles.map((r) => r.slug) : [...ROLES]),
+    [availableRoles],
+  );
+
   const isExactRoleQuery = useMemo(
-    () => (ROLES as readonly string[]).includes(query.trim().toLowerCase()),
-    [query],
+    () => roleSlugs.includes(query.trim().toLowerCase()),
+    [query, roleSlugs],
   );
 
   useEffect(() => {
@@ -311,7 +338,7 @@ export function AdminView() {
         </div>
 
         <div className={styles.tabs} role="tablist">
-          {(["users", "roles", "settings", "audit"] as const).map((key) => (
+          {visibleTabs.map((key) => (
             <button
               key={key}
               type="button"
@@ -381,7 +408,7 @@ export function AdminView() {
                             );
                           }}
                         >
-                          {ROLES.map((item) => (
+                          {roleSlugs.map((item) => (
                             <option key={item} value={item}>
                               {item.toUpperCase()}
                             </option>
@@ -761,7 +788,7 @@ export function AdminView() {
                   value={role}
                   onChange={(e) => setRole(e.target.value as UserRole)}
                 >
-                  {ROLES.map((item) => (
+                  {roleSlugs.map((item) => (
                     <option key={item} value={item}>
                       {item.toUpperCase()}
                     </option>

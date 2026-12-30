@@ -24,7 +24,7 @@ import {
   type UpdateDepartmentInput,
 } from '@erp/shared';
 import type { AuthUser } from '../../common/security/auth.types.js';
-import { CurrentUser, Roles } from '../../common/security/decorators.js';
+import { CurrentUser, RequirePermission } from '../../common/security/decorators.js';
 import { ZodValidationPipe } from '../../common/http/zod-validation.pipe.js';
 import { MasterDataService } from './master-data.service.js';
 
@@ -33,7 +33,7 @@ export class DepartmentsController {
   constructor(@Inject(MasterDataService) private readonly masterData: MasterDataService) {}
 
   @Get()
-  @Roles('admin', 'hr', 'finance', 'pm')
+  @RequirePermission('master_data:departments:read')
   async list(
     @CurrentUser() user: AuthUser,
     @Query(new ZodValidationPipe(cursorQuerySchema)) query: CursorQuery,
@@ -43,7 +43,7 @@ export class DepartmentsController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
-  @Roles('admin', 'hr')
+  @RequirePermission('master_data:departments:write')
   async create(
     @CurrentUser() user: AuthUser,
     @Body(new ZodValidationPipe(createDepartmentSchema)) body: CreateDepartmentInput,
@@ -52,7 +52,7 @@ export class DepartmentsController {
   }
 
   @Patch(':id')
-  @Roles('admin', 'hr')
+  @RequirePermission('master_data:departments:write')
   async update(
     @CurrentUser() user: AuthUser,
     @Param('id', new ZodValidationPipe(idSchema)) id: string,
@@ -67,7 +67,7 @@ export class AccountsController {
   constructor(@Inject(MasterDataService) private readonly masterData: MasterDataService) {}
 
   @Get()
-  @Roles('admin', 'finance', 'hr')
+  @RequirePermission('master_data:accounts:read')
   async list(
     @CurrentUser() user: AuthUser,
     @Query(new ZodValidationPipe(cursorQuerySchema)) query: CursorQuery,
@@ -77,7 +77,7 @@ export class AccountsController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
-  @Roles('admin', 'finance')
+  @RequirePermission('master_data:accounts:write')
   async create(
     @CurrentUser() user: AuthUser,
     @Body(new ZodValidationPipe(createAccountSchema)) body: CreateAccountInput,
@@ -86,7 +86,7 @@ export class AccountsController {
   }
 
   @Patch(':id')
-  @Roles('admin', 'finance')
+  @RequirePermission('master_data:accounts:write')
   async update(
     @CurrentUser() user: AuthUser,
     @Param('id', new ZodValidationPipe(idSchema)) id: string,

@@ -476,6 +476,7 @@ test('JwtAuthGuard caches AuthProfileRow while still enforcing revocation, inact
               role: 'employee',
               status: 'active',
               user_is_active: true,
+              permissions: [],
             },
           ],
         };
@@ -524,7 +525,7 @@ test('JwtAuthGuard caches AuthProfileRow while still enforcing revocation, inact
     await redis.del(`revoked:user:${USER_A}`);
     await redis.setJson(
       AUTH_PROFILE_KEY(USER_A),
-      { id: USER_A, email: 'dev@erp.test', role: 'employee', status: 'inactive', user_is_active: false },
+      { id: USER_A, email: 'dev@erp.test', role: 'employee', status: 'inactive', user_is_active: false, permissions: [] },
       180,
     );
     await assert.rejects(
@@ -540,7 +541,7 @@ test('JwtAuthGuard caches AuthProfileRow while still enforcing revocation, inact
     // Cached invited profile without @AllowInvited -> 403 ACCOUNT_NOT_ACTIVATED
     await redis.setJson(
       AUTH_PROFILE_KEY(USER_A),
-      { id: USER_A, email: 'dev@erp.test', role: 'employee', status: 'invited', user_is_active: true },
+      { id: USER_A, email: 'dev@erp.test', role: 'employee', status: 'invited', user_is_active: true, permissions: [] },
       180,
     );
     await assert.rejects(

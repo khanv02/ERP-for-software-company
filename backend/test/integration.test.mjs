@@ -799,4 +799,191 @@ describe('ERP Backend Phase 2 Integration Suite (PostgreSQL 16 + Redis 7)', () =
     const finRowReversed = afterReverseProf.json.data.rows.find((r) => r.code === 'PRJ-FIN');
     assert.equal(finRowReversed.unbilledHours, 74.5);
   });
+
+  it('Dynamic RBAC: executive read-only access, custom role creation, live Redis permission revocation, and system-role guards', async () => {
+    const admin = await loginAs('admin@acme.dev');
+    const exec = await loginAs('executive@acme.dev');
+
+    // Executive reads across modules (200)
+    for (const path of [
+      '/api/v1/dashboard',
+      '/api/v1/reports',
+      '/api/v1/reports/aging',
+      '/api/v1/reports/utilization',
+      '/api/v1/reports/project-profitability',
+      '/api/v1/projects?limit=20',
+      '/api/v1/invoices?limit=20',
+      '/api/v1/journal-entries?limit=20',
+      '/api/v1/audit-logs?limit=10',
+    ]) {
+      const res = await api(path, { headers: authHeaders(exec.cookie) });
+      assert.equal(res.status, 200, `Executive GET ${path} failed: ${res.text}`);
+    }
+
+    // Executive is blocked from mutations (403)
+    const execCreateInv = await api('/api/v1/invoices', {
+      method: 'POST',
+      headers: authHeaders(exec.cookie),
+      body: JSON.stringify({
+        invoiceNo: 'INV-EXEC-BLOCK',
+        direction: 'ar',
+        projectId: null,
+        offsetAccountId: '00000000-0000-4000-8000-000000000001',
+        counterparty: 'Blocked',
+        issueDate: '2026-12-10',
+        dueDate: '2026-12-20',
+        totalUsd: 100,
+      }),
+    });
+    assert.equal(execCreateInv.status, 403);
+
+    const execInvite = await api('/api/v1/users', {
+      method: 'POST',
+      headers: authHeaders(exec.cookie),
+      body: JSON.stringify({
+        email: 'nope@acme.dev',
+        fullName: 'Nope',
+        role: 'employee',
+        departmentId: null,
+        position: null,
+      }),
+    });
+    assert.equal(execInvite.status, 403);
+
+    // System role & admin permission protections (409)
+    const lockAdmin = await api('/api/v1/roles/admin', {
+      method: 'PATCH',
+      headers: authHeaders(admin.cookie),
+      body: JSON.stringify({ permissions: ['admin:users'] }),
+    });
+    assert.equal(lockAdmin.status, 409);
+    assert.equal(lockAdmin.json.error.code, 'SYSTEM_ROLE_PROTECTED');
+
+    const delSys = await api('/api/v1/roles/pm', {
+      method: 'DELETE',
+      headers: authHeaders(admin.cookie),
+    });
+    assert.equal(delSys.status, 409);
+    assert.equal(delSys.json.error.code, 'SYSTEM_ROLE_PROTECTED');
+
+    // Admin creates custom role `junior_accountant` (read/write invoices, NO approve)
+    const createRole = await api('/api/v1/roles', {
+      method: 'POST',
+      headers: authHeaders(admin.cookie),
+      body: JSON.stringify({
+        slug: 'junior_accountant',
+        name: 'Junior Accountant',
+        description: 'Creates draft invoices only',
+        permissions: [
+          'master_data:accounts:read',
+          'finance:invoices:read',
+          'finance:invoices:write',
+        ],
+      }),
+    });
+    assert.equal(createRole.status, 201, createRole.text);
+
+    // Admin creates active user with custom role
+    const jrEmail = `jr.acct.${Date.now()}@acme.dev`;
+    const jrPass = 'Password123!';
+    const createJr = await api('/api/v1/users', {
+      method: 'POST',
+      headers: authHeaders(admin.cookie),
+      body: JSON.stringify({
+        email: jrEmail,
+        fullName: 'Junior Acct Test',
+        role: 'junior_accountant',
+        departmentId: null,
+        position: 'Junior Accountant',
+        password: jrPass,
+      }),
+    });
+    assert.equal(createJr.status, 201, createJr.text);
+    const jrId = createJr.json.data.id;
+
+    // Cannot delete role while user is assigned (409 ROLE_IN_USE)
+    const delInUse = await api('/api/v1/roles/junior_accountant', {
+      method: 'DELETE',
+      headers: authHeaders(admin.cookie),
+    });
+    assert.equal(delInUse.status, 409);
+    assert.equal(delInUse.json.error.code, 'ROLE_IN_USE');
+
+    const jr = await loginAs(jrEmail, jrPass);
+    assert.deepEqual(jr.user.permissions, [
+      'finance:invoices:read',
+      'finance:invoices:write',
+      'master_data:accounts:read',
+    ]);
+
+    const accountsRes = await api('/api/v1/accounts?limit=20', {
+      headers: authHeaders(jr.cookie),
+    });
+    assert.equal(accountsRes.status, 200);
+    const revAccount = accountsRes.json.data.find((a) => a.type === 'revenue');
+    assert.ok(revAccount);
+
+    // Junior accountant CAN create invoice (201), CANNOT approve (403)
+    const jrInv = await api('/api/v1/invoices', {
+      method: 'POST',
+      headers: authHeaders(jr.cookie),
+      body: JSON.stringify({
+        invoiceNo: `INV-JR-${Date.now()}`,
+        direction: 'ar',
+        projectId: null,
+        offsetAccountId: revAccount.id,
+        counterparty: 'Test Client LLC',
+        issueDate: '2026-12-10',
+        dueDate: '2027-01-09',
+        totalUsd: 500,
+      }),
+    });
+    assert.equal(jrInv.status, 201, jrInv.text);
+
+    const jrApprove = await api(`/api/v1/invoices/${jrInv.json.data.id}/approve`, {
+      method: 'POST',
+      headers: authHeaders(jr.cookie),
+    });
+    assert.equal(jrApprove.status, 403);
+
+    // Admin revokes `finance:invoices:write` -> Redis invalidation takes effect on SAME session!
+    const revokeWrite = await api('/api/v1/roles/junior_accountant', {
+      method: 'PATCH',
+      headers: authHeaders(admin.cookie),
+      body: JSON.stringify({
+        permissions: ['master_data:accounts:read', 'finance:invoices:read'],
+      }),
+    });
+    assert.equal(revokeWrite.status, 200, revokeWrite.text);
+
+    const jrBlocked = await api('/api/v1/invoices', {
+      method: 'POST',
+      headers: authHeaders(jr.cookie),
+      body: JSON.stringify({
+        invoiceNo: `INV-JR-BLOCK-${Date.now()}`,
+        direction: 'ar',
+        projectId: null,
+        offsetAccountId: revAccount.id,
+        counterparty: 'Blocked After Revoke',
+        issueDate: '2026-12-10',
+        dueDate: '2027-01-09',
+        totalUsd: 250,
+      }),
+    });
+    assert.equal(jrBlocked.status, 403);
+
+    // Reassign user to employee & delete custom role (200)
+    const reassign = await api(`/api/v1/users/${jrId}`, {
+      method: 'PATCH',
+      headers: authHeaders(admin.cookie),
+      body: JSON.stringify({ role: 'employee' }),
+    });
+    assert.equal(reassign.status, 200);
+
+    const delOk = await api('/api/v1/roles/junior_accountant', {
+      method: 'DELETE',
+      headers: authHeaders(admin.cookie),
+    });
+    assert.equal(delOk.status, 200, delOk.text);
+  });
 });

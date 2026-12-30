@@ -102,6 +102,8 @@ test('handlePgError maps all 13 P0001 hints, SQLSTATE codes, and redacts raw 500
     [{ message: 'no billable', hint: 'NO_BILLABLE_TIMESHEETS', code: 'P0001' }, 409, 'NO_BILLABLE_TIMESHEETS'],
     [{ message: 'bad rate', hint: 'INVALID_BILLING_RATE', code: 'P0001' }, 422, 'INVALID_BILLING_RATE'],
     [{ message: 'bad range', hint: 'INVALID_DATE_RANGE', code: 'P0001' }, 400, 'INVALID_DATE_RANGE'],
+    [{ message: 'system role', hint: 'SYSTEM_ROLE_PROTECTED', code: 'P0001' }, 409, 'SYSTEM_ROLE_PROTECTED'],
+    [{ message: 'role in use', hint: 'ROLE_IN_USE', code: 'P0001' }, 409, 'ROLE_IN_USE'],
     [{ message: 'dup', code: '23505', detail: 'Key (email)=(a@b.c) already exists' }, 409, 'DUPLICATE_RECORD'],
     [{ message: 'fk', code: '23503' }, 422, 'INVALID_REFERENCE'],
     [{ message: 'chk', code: '23514' }, 422, 'CONSTRAINT_VIOLATION'],
@@ -152,6 +154,23 @@ test('RolesGuard enforces allowed roles and allows public or unrestricted routes
   });
   assert.equal(guardWithRoles.canActivate(makeCtx('finance')), true);
   assert.throws(() => guardWithRoles.canActivate(makeCtx('employee')), (err) => {
+    assert.ok(err instanceof AppException);
+    assert.equal(err.getStatus(), 403);
+    return true;
+  });
+
+  const guardWithPerms = new RolesGuard({
+    getAllAndOverride: (key) => (key === 'permissions' ? ['finance:invoices:approve'] : false),
+  });
+  const makePermCtx = (role, permissions) => ({
+    getHandler: () => ({}),
+    getClass: () => ({}),
+    switchToHttp: () => ({
+      getRequest: () => ({ user: { role, permissions } }),
+    }),
+  });
+  assert.equal(guardWithPerms.canActivate(makePermCtx('custom_approver', ['finance:invoices:approve'])), true);
+  assert.throws(() => guardWithPerms.canActivate(makePermCtx('junior_accountant', ['finance:invoices:write'])), (err) => {
     assert.ok(err instanceof AppException);
     assert.equal(err.getStatus(), 403);
     return true;

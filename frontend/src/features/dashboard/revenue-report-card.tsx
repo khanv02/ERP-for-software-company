@@ -72,7 +72,7 @@ function formatPeriodTick(period: string, locale: 'en' | 'vi'): string {
 
 export function RevenueReportCard() {
   const { locale, t } = useLanguage();
-  const { role, isDevAuth } = useRole();
+  const { role, isDevAuth, hasPermission } = useRole();
   const { liveReady, authSessionKey } = useLiveQueryGate();
   const { currency, rates, formatMoney } = useCurrency();
   const rootRef = useRef<HTMLElement>(null);
@@ -81,7 +81,7 @@ export function RevenueReportCard() {
   const { data: livePnl } = useQuery({
     queryKey: erpKeys.reports(role, authSessionKey, 'pnl'),
     queryFn: () => fetchReports('pnl'),
-    enabled: liveReady && (role === 'admin' || role === 'finance'),
+    enabled: liveReady && hasPermission('reports:finance'),
   });
 
   const series = useMemo<readonly PnlPeriodPoint[]>(() => {
