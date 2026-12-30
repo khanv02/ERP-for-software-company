@@ -20,12 +20,13 @@ FROM node:24-alpine AS runner
 ENV NODE_ENV=production
 ENV PORT=4000
 WORKDIR /app
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/shared/dist ./shared/dist
-COPY --from=builder /app/shared/package.json ./shared/package.json
-COPY --from=builder /app/backend/node_modules ./backend/node_modules
-COPY --from=builder /app/backend/dist ./backend/dist
-COPY --from=builder /app/backend/package.json ./backend/package.json
-COPY db ./db
+COPY --from=builder --chown=node:node /app/node_modules ./node_modules
+COPY --from=builder --chown=node:node /app/shared/dist ./shared/dist
+COPY --from=builder --chown=node:node /app/shared/package.json ./shared/package.json
+COPY --from=builder --chown=node:node /app/backend/node_modules ./backend/node_modules
+COPY --from=builder --chown=node:node /app/backend/dist ./backend/dist
+COPY --from=builder --chown=node:node /app/backend/package.json ./backend/package.json
+COPY --chown=node:node db ./db
+USER node
 EXPOSE 4000
 CMD ["node", "backend/dist/main.js"]

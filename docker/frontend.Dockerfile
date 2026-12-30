@@ -25,7 +25,8 @@ FROM node:24-alpine AS runner
 ENV NODE_ENV=production
 ENV PORT=3000
 WORKDIR /app
-COPY --from=builder /app/frontend/.next/standalone ./
-COPY --from=builder /app/frontend/.next/static ./frontend/.next/static
+COPY --from=builder --chown=node:node /app/frontend/.next/standalone ./
+COPY --from=builder --chown=node:node /app/frontend/.next/static ./frontend/.next/static
+USER node
 EXPOSE 3000
 CMD ["node", "frontend/server.js"]
