@@ -68,6 +68,9 @@ declare
   -- Invoice IDs
   v_inv_1_id uuid;
   v_inv_3_id uuid;
+  v_inv_5_id uuid;
+  v_inv_6_id uuid;
+  v_inv_7_id uuid;
 begin
   -- ==========================================================================
   -- 1. Departments
@@ -280,6 +283,72 @@ begin
     );
   end if;
 
+  -- Multi-month historical P&L journals for Dashboard Revenue Report trend (m-3, m-2, m-1)
+  if not exists (select 1 from public.journal_entries where reference_no = 'JE-SEED-REV-M3') then
+    perform public.rpc_create_journal_entry(
+      'JE-SEED-REV-M3',
+      (v_cur_month_start - interval '3 months' + interval '12 days')::date,
+      'Q3 software services retainer revenue',
+      v_finance_id,
+      jsonb_build_array(
+        jsonb_build_object('accountId', v_acc_cash,    'debitUsd', 52000.00, 'creditUsd', 0),
+        jsonb_build_object('accountId', v_acc_rev_svc, 'debitUsd', 0,        'creditUsd', 52000.00)
+      )
+    );
+  end if;
+
+  if not exists (select 1 from public.journal_entries where reference_no = 'JE-SEED-EXP-M3') then
+    perform public.rpc_create_journal_entry(
+      'JE-SEED-EXP-M3',
+      (v_cur_month_start - interval '3 months' + interval '20 days')::date,
+      'Engineering payroll disbursement (m-3)',
+      v_finance_id,
+      jsonb_build_array(
+        jsonb_build_object('accountId', v_acc_exp_pay, 'debitUsd', 36000.00, 'creditUsd', 0),
+        jsonb_build_object('accountId', v_acc_cash,    'debitUsd', 0,        'creditUsd', 36000.00)
+      )
+    );
+  end if;
+
+  if not exists (select 1 from public.journal_entries where reference_no = 'JE-SEED-REV-M2') then
+    perform public.rpc_create_journal_entry(
+      'JE-SEED-REV-M2',
+      (v_cur_month_start - interval '2 months' + interval '14 days')::date,
+      'Enterprise delivery milestone revenue (m-2)',
+      v_finance_id,
+      jsonb_build_array(
+        jsonb_build_object('accountId', v_acc_cash,    'debitUsd', 61500.00, 'creditUsd', 0),
+        jsonb_build_object('accountId', v_acc_rev_svc, 'debitUsd', 0,        'creditUsd', 61500.00)
+      )
+    );
+  end if;
+
+  if not exists (select 1 from public.journal_entries where reference_no = 'JE-SEED-EXP-M2') then
+    perform public.rpc_create_journal_entry(
+      'JE-SEED-EXP-M2',
+      (v_cur_month_start - interval '2 months' + interval '22 days')::date,
+      'Engineering payroll disbursement (m-2)',
+      v_finance_id,
+      jsonb_build_array(
+        jsonb_build_object('accountId', v_acc_exp_pay, 'debitUsd', 38200.00, 'creditUsd', 0),
+        jsonb_build_object('accountId', v_acc_cash,    'debitUsd', 0,        'creditUsd', 38200.00)
+      )
+    );
+  end if;
+
+  if not exists (select 1 from public.journal_entries where reference_no = 'JE-SEED-REV-M1') then
+    perform public.rpc_create_journal_entry(
+      'JE-SEED-REV-M1',
+      (v_prev_month_start + 15)::date,
+      'SaaS licensing annual renewals (m-1)',
+      v_finance_id,
+      jsonb_build_array(
+        jsonb_build_object('accountId', v_acc_cash,    'debitUsd', 58000.00, 'creditUsd', 0),
+        jsonb_build_object('accountId', v_acc_rev_lic, 'debitUsd', 0,        'creditUsd', 58000.00)
+      )
+    );
+  end if;
+
   -- ==========================================================================
   -- 8. Invoices (AR / AP) + idempotent approval via rpc_approve_invoice
   --    Created by Admin so Finance (non-admin) can approve without self-approval violation.
@@ -291,11 +360,17 @@ begin
     ('INV-2026-001', 'ar', v_prj_fin,  v_acc_rev_svc, 'Northstar Financial', v_cur_month_start + 3,  v_cur_month_start + 33, 48000.00, 'submitted', v_admin_id),
     ('INV-2026-002', 'ar', v_prj_ai,   v_acc_rev_lic, 'Vertex Retail',       v_cur_month_start + 10, v_cur_month_start + 40, 24500.00, 'submitted', v_admin_id),
     ('INV-2026-003', 'ap', v_prj_core, v_acc_exp_cld, 'AWS Cloud Services',  v_cur_month_start + 4,  v_cur_month_start + 34,  6200.00, 'submitted', v_admin_id),
-    ('INV-2026-004', 'ap', null,       v_acc_exp_cld, 'Figma Enterprise',    v_cur_month_start + 8,  v_cur_month_start + 38,  1800.00, 'submitted', v_admin_id)
+    ('INV-2026-004', 'ap', null,       v_acc_exp_cld, 'Figma Enterprise',    v_cur_month_start + 8,  v_cur_month_start + 38,  1800.00, 'submitted', v_admin_id),
+    ('INV-2026-005', 'ar', v_prj_ai,   v_acc_rev_svc, 'Vertex Retail',       v_cur_month_start - 50, v_cur_month_start - 20, 14200.00, 'submitted', v_admin_id),
+    ('INV-2026-006', 'ap', null,       v_acc_exp_cld, 'Datadog Monitoring',  v_cur_month_start - 70, v_cur_month_start - 40,  3450.00, 'submitted', v_admin_id),
+    ('INV-2026-007', 'ar', v_prj_ai,   v_acc_rev_svc, 'Vertex Retail',       v_prev_month_start + 2, v_prev_month_start + 25,19500.00, 'submitted', v_admin_id)
   on conflict (invoice_no) do nothing;
 
   select id into v_inv_1_id from public.invoices where invoice_no = 'INV-2026-001';
   select id into v_inv_3_id from public.invoices where invoice_no = 'INV-2026-003';
+  select id into v_inv_5_id from public.invoices where invoice_no = 'INV-2026-005';
+  select id into v_inv_6_id from public.invoices where invoice_no = 'INV-2026-006';
+  select id into v_inv_7_id from public.invoices where invoice_no = 'INV-2026-007';
 
   -- Approve INV-2026-001 (AR) & INV-2026-003 (AP) idempotently so AR/AP/Revenue/Expense balances are live
   if v_inv_1_id is not null then
@@ -304,6 +379,24 @@ begin
 
   if v_inv_3_id is not null then
     perform public.rpc_approve_invoice(v_inv_3_id, v_finance_id);
+  end if;
+
+  -- Overdue aging buckets (1-30d AR, 31-60d AP) + settled paid invoice (PRJ-AI positive margin)
+  if v_inv_5_id is not null then
+    perform public.rpc_approve_invoice(v_inv_5_id, v_finance_id);
+  end if;
+
+  if v_inv_6_id is not null then
+    perform public.rpc_approve_invoice(v_inv_6_id, v_finance_id);
+  end if;
+
+  if v_inv_7_id is not null then
+    if exists (select 1 from public.invoices where id = v_inv_7_id and status = 'submitted') then
+      perform public.rpc_approve_invoice(v_inv_7_id, v_finance_id);
+    end if;
+    if exists (select 1 from public.invoices where id = v_inv_7_id and status = 'approved') then
+      perform public.rpc_pay_invoice(v_inv_7_id, v_finance_id);
+    end if;
   end if;
 
   -- ==========================================================================
