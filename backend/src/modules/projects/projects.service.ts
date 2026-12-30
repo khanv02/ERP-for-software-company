@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import type {
@@ -5,6 +6,9 @@ import type {
   CreateProjectTaskInput,
   CreateTimesheetInput,
   CursorQuery,
+  GenerateProjectInvoiceInput,
+  GenerateProjectInvoiceResult,
+  Invoice,
   Paginated,
   Project,
   ProjectTask,
@@ -34,6 +38,7 @@ interface ProjectRow {
   pm_id: string;
   budget_hours: string | number;
   budget_usd: string | number;
+  billing_rate_usd: string | number;
   status: Project['status'];
   created_at: string;
 }
@@ -54,9 +59,30 @@ interface TimesheetRow {
   hours: string | number;
   note: string | null;
   rejection_reason: string | null;
+  is_billable: boolean;
+  billed_invoice_id: string | null;
   status: Timesheet['status'];
   approved_by: string | null;
   payroll_period_id: string | null;
+  created_at: string;
+}
+
+interface InvoiceRow {
+  id: string;
+  invoice_no: string;
+  direction: Invoice['direction'];
+  project_id: string | null;
+  offset_account_id: string;
+  counterparty: string;
+  issue_date: string;
+  due_date: string;
+  total_usd: string | number;
+  status: Invoice['status'];
+  journal_entry_id: string | null;
+  paid_at: string | null;
+  payment_journal_entry_id: string | null;
+  reversal_journal_entry_id: string | null;
+  reversal_reason: string | null;
   created_at: string;
 }
 
@@ -80,12 +106,15 @@ interface ProjectTaskRow {
 }
 
 const PROJECT_COLUMNS =
-  'id, code, name, client_name, pm_id, budget_hours, budget_usd, status, created_at';
+  'id, code, name, client_name, pm_id, budget_hours, budget_usd, billing_rate_usd, status, created_at';
 
 const PROJECT_DIRECTORY_COLUMNS = 'id, code, name, status, created_at';
 
 const TIMESHEET_COLUMNS =
-  'id, employee_id, project_id, week_start, hours, note, rejection_reason, status, approved_by, payroll_period_id, created_at';
+  'id, employee_id, project_id, week_start, hours, note, rejection_reason, is_billable, billed_invoice_id, status, approved_by, payroll_period_id, created_at';
+
+const INVOICE_COLUMNS =
+  'id, invoice_no, direction, project_id, offset_account_id, counterparty, issue_date, due_date, total_usd, status, journal_entry_id, paid_at, payment_journal_entry_id, reversal_journal_entry_id, reversal_reason, created_at';
 
 const PROJECT_TASK_COLUMNS =
   'id, project_id, title, description, status, priority, assignee_id, due_date, position, created_by, created_at, updated_at';
@@ -105,7 +134,29 @@ function toProject(row: ProjectRow, loggedHours = 0, pmName = ''): Project {
     budgetHours: Number(row.budget_hours),
     loggedHours: Number(loggedHours.toFixed(2)),
     budgetUsd: Number(row.budget_usd),
+    billingRateUsd: Number(row.billing_rate_usd ?? 0),
     status: row.status,
+  };
+}
+
+function toInvoice(row: InvoiceRow): Invoice {
+  return {
+    id: row.id,
+    invoiceNo: row.invoice_no,
+    direction: row.direction,
+    projectId: row.project_id,
+    offsetAccountId: row.offset_account_id,
+    counterparty: row.counterparty,
+    issueDate: row.issue_date,
+    dueDate: row.due_date,
+    totalUsd: Number(row.total_usd),
+    status: row.status,
+    journalEntryId: row.journal_entry_id,
+    paidAt: row.paid_at ?? null,
+    paymentJournalEntryId: row.payment_journal_entry_id ?? null,
+    reversalJournalEntryId: row.reversal_journal_entry_id ?? null,
+    reversalReason: row.reversal_reason ?? null,
+    createdAt: row.created_at,
   };
 }
 
@@ -124,6 +175,8 @@ function toTimesheet(
     hours: Number(row.hours),
     note: row.note,
     rejectionReason: row.rejection_reason ?? null,
+    isBillable: Boolean(row.is_billable ?? true),
+    billedInvoiceId: row.billed_invoice_id ?? null,
     status: row.status,
     approvedBy: row.approved_by,
     payrollPeriodId: row.payroll_period_id,
@@ -311,6 +364,7 @@ export class ProjectsService {
             budgetHours: 0,
             loggedHours: 0,
             budgetUsd: 0,
+            billingRateUsd: 0,
             status: row.status,
           })),
           meta,
@@ -364,9 +418,9 @@ export class ProjectsService {
     const row = await this.db.withUserTransaction(user.id, async (client) => {
       const res = await client.query<ProjectRow>(
         `INSERT INTO public.projects (
-           code, name, client_name, pm_id, budget_hours, budget_usd, status
+           code, name, client_name, pm_id, budget_hours, budget_usd, billing_rate_usd, status
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          RETURNING ${PROJECT_COLUMNS}`,
         [
           input.code,
@@ -375,6 +429,7 @@ export class ProjectsService {
           input.pmId,
           input.budgetHours,
           input.budgetUsd,
+          input.billingRateUsd ?? 0,
           input.status,
         ],
       );
@@ -399,6 +454,7 @@ export class ProjectsService {
     if (input.pmId !== undefined) patch.pm_id = input.pmId;
     if (input.budgetHours !== undefined) patch.budget_hours = input.budgetHours;
     if (input.budgetUsd !== undefined) patch.budget_usd = input.budgetUsd;
+    if (input.billingRateUsd !== undefined) patch.billing_rate_usd = input.billingRateUsd;
     if (input.status !== undefined) patch.status = input.status;
     assertNonEmptyPatch(patch);
 
@@ -441,6 +497,94 @@ export class ProjectsService {
       this.fetchProfileNames([row.pm_id]),
     ]);
     return toProject(row, hoursMap.get(id) ?? 0, pmNames.get(row.pm_id) ?? '');
+  }
+
+  /**
+   * POST /api/v1/projects/:id/generate-invoice — atomically bill unbilled
+   * approved/locked billable timesheets into a submitted AR invoice via RPC.
+   */
+  async generateProjectInvoice(
+    user: AuthUser,
+    projectId: string,
+    input: GenerateProjectInvoiceInput,
+  ): Promise<GenerateProjectInvoiceResult> {
+    const projectCheck = await this.db.adminQuery<{
+      id: string;
+      code: string;
+      pm_id: string;
+    }>('SELECT id, code, pm_id FROM public.projects WHERE id = $1', [projectId]);
+    const project = projectCheck.rows[0];
+    if (!project) {
+      throw new AppException(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'Project not found');
+    }
+    if (user.role === 'pm' && project.pm_id !== user.id) {
+      throw new AppException(
+        HttpStatus.FORBIDDEN,
+        'FORBIDDEN',
+        'You can only generate invoices for projects you manage',
+      );
+    }
+
+    const invoiceNo =
+      input.invoiceNo?.trim() ||
+      `INV-${project.code.replace(/[^A-Z0-9-]/gi, '')}-${input.issueDate.replace(/-/g, '')}-${randomUUID().slice(0, 4).toUpperCase()}`;
+
+    const result = await this.db.withAdminTransaction(async (client) => {
+      const rpcRes = await client.query<{
+        result: {
+          invoiceId: string;
+          billedTimesheetCount: number;
+          billedHours: number | string;
+          billingRateUsd: number | string;
+          totalUsd: number | string;
+        };
+      }>(
+        `SELECT public.rpc_generate_project_invoice(
+           $1, $2, $3, $4, $5::date, $6::date, $7::date, $8::date, $9
+         ) AS result`,
+        [
+          projectId,
+          user.id,
+          invoiceNo,
+          input.offsetAccountId ?? null,
+          input.issueDate,
+          input.dueDate,
+          input.weekStartFrom ?? null,
+          input.weekStartTo ?? null,
+          input.billingRateOverride ?? null,
+        ],
+      );
+      const summary = rpcRes.rows[0].result;
+      const invRes = await client.query<InvoiceRow>(
+        `SELECT ${INVOICE_COLUMNS} FROM public.invoices WHERE id = $1`,
+        [summary.invoiceId],
+      );
+      return {
+        invoice: toInvoice(invRes.rows[0]),
+        billedTimesheetCount: Number(summary.billedTimesheetCount),
+        billedHours: Number(summary.billedHours),
+        billingRateUsd: Number(summary.billingRateUsd),
+        totalUsd: Number(summary.totalUsd),
+      };
+    });
+
+    await this.redis.bumpReportsVersion();
+
+    await this.audit.record({
+      actor: user,
+      action: 'project.generate_invoice',
+      entityType: 'invoice',
+      entityId: result.invoice.id,
+      afterData: result.invoice as unknown as Record<string, unknown>,
+      metadata: {
+        projectId,
+        billedTimesheetCount: result.billedTimesheetCount,
+        billedHours: result.billedHours,
+        billingRateUsd: result.billingRateUsd,
+      },
+    });
+
+    return result;
   }
 
   async listTimesheets(user: AuthUser, query: CursorQuery): Promise<Paginated<Timesheet>> {
@@ -524,11 +668,18 @@ export class ProjectsService {
 
       const res = await client.query<TimesheetRow>(
         `INSERT INTO public.timesheets (
-           employee_id, project_id, week_start, hours, note, status
+           employee_id, project_id, week_start, hours, note, is_billable, status
          )
-         VALUES ($1, $2, $3::date, $4, $5, 'draft')
+         VALUES ($1, $2, $3::date, $4, $5, $6, 'draft')
          RETURNING ${TIMESHEET_COLUMNS}`,
-        [user.id, input.projectId, input.weekStart, input.hours, input.note],
+        [
+          user.id,
+          input.projectId,
+          input.weekStart,
+          input.hours,
+          input.note,
+          input.isBillable ?? true,
+        ],
       );
       return res.rows[0];
     });
@@ -547,6 +698,7 @@ export class ProjectsService {
     if (input.weekStart !== undefined) patch.week_start = input.weekStart;
     if (input.hours !== undefined) patch.hours = input.hours;
     if (input.note !== undefined) patch.note = input.note;
+    if (input.isBillable !== undefined) patch.is_billable = input.isBillable;
     assertNonEmptyPatch(patch);
 
     const row = await this.db.withUserTransaction(user.id, async (client) => {
@@ -558,6 +710,13 @@ export class ProjectsService {
         [id, user.id],
       );
       const existing = existingRes.rows[0];
+      if (existing?.billed_invoice_id) {
+        throw new AppException(
+          HttpStatus.CONFLICT,
+          'LOCKED_RECORD',
+          'Billed timesheet cannot be modified',
+        );
+      }
       if (!existing || (existing.status !== 'draft' && existing.status !== 'rejected')) {
         await throwStatusTransitionError(
           client,
@@ -622,11 +781,11 @@ export class ProjectsService {
       if (!row) {
         throw new AppException(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'Timesheet not found');
       }
-      if (row.status === 'locked') {
+      if (row.status === 'locked' || row.billed_invoice_id) {
         throw new AppException(
           HttpStatus.CONFLICT,
           'LOCKED_RECORD',
-          'Locked timesheet cannot be deleted',
+          'Locked or billed timesheet cannot be deleted',
         );
       }
 
@@ -751,7 +910,8 @@ export class ProjectsService {
       const existingRes = await client.query<TimesheetWithPmRow>(
         `SELECT
            t.id, t.employee_id, t.project_id, t.week_start, t.hours, t.note,
-           t.rejection_reason, t.status, t.approved_by, t.payroll_period_id, t.created_at,
+           t.rejection_reason, t.is_billable, t.billed_invoice_id, t.status,
+           t.approved_by, t.payroll_period_id, t.created_at,
            p.pm_id
          FROM public.timesheets t
          LEFT JOIN public.projects p ON p.id = t.project_id

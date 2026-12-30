@@ -10,12 +10,14 @@ import {
   Patch,
   Post,
   Query,
+  UseInterceptors,
 } from '@nestjs/common';
 import {
   createProjectSchema,
   createProjectTaskSchema,
   createTimesheetSchema,
   cursorQuerySchema,
+  generateProjectInvoiceSchema,
   idSchema,
   rejectSchema,
   taskQuerySchema,
@@ -26,6 +28,7 @@ import {
   type CreateProjectTaskInput,
   type CreateTimesheetInput,
   type CursorQuery,
+  type GenerateProjectInvoiceInput,
   type RejectInput,
   type TaskQuery,
   type UpdateProjectInput,
@@ -34,6 +37,7 @@ import {
 } from '@erp/shared';
 import type { AuthUser } from '../../common/security/auth.types.js';
 import { CurrentUser, Roles } from '../../common/security/decorators.js';
+import { IdempotencyInterceptor } from '../../common/http/idempotency.interceptor.js';
 import { ZodValidationPipe } from '../../common/http/zod-validation.pipe.js';
 import { ProjectsService } from './projects.service.js';
 
@@ -68,6 +72,19 @@ export class ProjectsController {
     @Body(new ZodValidationPipe(updateProjectSchema)) body: UpdateProjectInput,
   ) {
     return { data: await this.projectsService.updateProject(user, id, body) };
+  }
+
+  @Post(':id/generate-invoice')
+  @HttpCode(HttpStatus.CREATED)
+  @Roles('admin', 'pm', 'finance')
+  @UseInterceptors(IdempotencyInterceptor)
+  async generateInvoice(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ZodValidationPipe(idSchema)) id: string,
+    @Body(new ZodValidationPipe(generateProjectInvoiceSchema))
+    body: GenerateProjectInvoiceInput,
+  ) {
+    return { data: await this.projectsService.generateProjectInvoice(user, id, body) };
   }
 }
 
