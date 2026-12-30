@@ -21,19 +21,20 @@
 
 ## Kiến trúc & Tech Stack
 
-- **Frontend:** Next.js 15 (App Router), React 19, TypeScript (`strict`), TanStack React Query, SSR RBAC Middleware, song ngữ `VI/EN`, Dual-Theme.
-- **Backend (BFF):** NestJS 12, REST API `/api/v1/*`, `pg` (parameterized SQL), Zod validation (`@erp/shared`), `HttpOnly` JWT Cookie + `scrypt`, OpenAPI/Swagger.
-- **Database:** PostgreSQL 16 với **Row-Level Security (RLS)** (`erp_app` `NOBYPASSRLS`), immutability triggers, `DEFERRABLE` double-entry balance trigger, PL/pgSQL RPCs và `pg_trgm`/`unaccent` full-text search.
-- **Cache & Security:** Redis 7 cho cache-aside, distributed rate limiting, login lockout, JWT revocation và `Idempotency-Key` (tự động fallback về PostgreSQL khi Redis offline).
+- **Frontend:** Next.js 15 (App Router), React 19, TypeScript (`strict`), TanStack React Query (lazy per-feature server state + keyset pagination), SSR RBAC Middleware, song ngữ `VI/EN`, Dual-Theme.
+- **Backend (BFF):** NestJS 12, REST API `/api/v1/*`, `pg` (parameterized SQL), Zod validation (`@erp/shared`), `HttpOnly` JWT Cookie + `scrypt`, keyset/cursor pagination và server-side SQL aggregation (`/reports/aging`, `/reports/utilization`, `/notifications/summary`), OpenAPI/Swagger.
+- **Database:** PostgreSQL 16 với **Row-Level Security (RLS)** (`erp_app` `NOBYPASSRLS`), immutability triggers, `DEFERRABLE` double-entry balance trigger, PL/pgSQL RPCs, composite cursor indexes và `pg_trgm`/`unaccent` full-text search.
+- **Cache & Security:** Redis 7 cho versioned cache-aside (dashboard, reports, aging, utilization, notifications, search), distributed rate limiting, login lockout, JWT revocation và `Idempotency-Key` (tự động fallback về PostgreSQL khi Redis offline).
 
 ---
 
 ## Quick Start
 
-**Yêu cầu:** `Node.js >= 20`, `pnpm >= 9`, `Docker` + `Docker Compose`.
+**Yêu cầu:** `Node.js >= 22`, `pnpm >= 9`, `Docker` + `Docker Compose`.
 
 ### Local Development (hot-reload)
 ```bash
+cp .env.example .env
 pnpm install
 docker compose -f docker/docker-compose.yml up -d postgres redis
 pnpm dev
@@ -67,7 +68,7 @@ Trang `/login` hỗ trợ đăng nhập 1-click ở cả **Live Demo** (gọi Ne
 | :--- | :--- | :--- |
 | `admin` | `admin@acme.dev` | Toàn quyền hệ thống, user provisioning, RBAC matrix, settings & `audit_logs` |
 | `hr` | `hr@acme.dev` | Directory, leave approval, team utilization & atomic payroll lock |
-| `finance` | `finance@acme.dev` | Chart of Accounts, AR/AP invoices, credit notes, double-entry ledger & reports |
+| `finance` | `finance@acme.dev` | Chart of Accounts, AR/AP invoices, credit notes, double-entry ledger & aging reports |
 | `pm` | `pm@acme.dev` | Owned projects, Kanban tasks, budget burn, team workload & timesheet approval |
 | `employee` | `employee@acme.dev` | My Tasks, timesheets, leave requests, calendar, payslips (CSV/PDF) & profile |
 
@@ -77,7 +78,7 @@ Trang `/login` hỗ trợ đăng nhập 1-click ở cả **Live Demo** (gọi Ne
 
 | Workspace / Dir | Mô tả |
 | :--- | :--- |
-| `frontend/` | Next.js 15 App Router, middleware RBAC và domain feature slices |
+| `frontend/` | Next.js 15 App Router, middleware RBAC, TanStack Query hooks và domain feature slices |
 | `backend/` | NestJS 12 REST BFF, guards/interceptors, DB/Redis infra và domain modules |
 | `shared/` | Package `@erp/shared` — Zod contracts, DTOs, `ROLE_ROUTES` và business rules |
 | `db/` | SQL migrations, `migrate.mjs` runner và `seed.sql` |
@@ -88,13 +89,13 @@ Trang `/login` hỗ trợ đăng nhập 1-click ở cả **Live Demo** (gọi Ne
 ## Scripts
 
 ```bash
-pnpm dev                # Chạy song song Frontend (:3000) và Backend (:4000)
-pnpm dev:fe             # Chỉ chạy Frontend (:3000)
-pnpm dev:be             # Chỉ chạy Backend (:4000)
-pnpm typecheck          # Kiểm tra TypeScript strict toàn monorepo
-pnpm build              # Build @erp/shared, backend và frontend
-node db/migrate.mjs     # Chạy SQL migrations (thêm --seed để nạp seed.sql)
-pnpm -r test            # Chạy unit tests của các workspaces
+pnpm dev                     # Chạy song song Frontend (:3000) và Backend (:4000)
+pnpm dev:fe                  # Chỉ chạy Frontend (:3000)
+pnpm dev:be                  # Chỉ chạy Backend (:4000)
+pnpm typecheck               # Kiểm tra TypeScript strict toàn monorepo
+pnpm build                   # Build @erp/shared, backend và frontend
+node db/migrate.mjs          # Chạy SQL migrations (thêm --seed để nạp seed.sql)
+pnpm build && pnpm -r test   # Build và chạy unit tests các workspaces
 ```
 
 ## Tài liệu kỹ thuật

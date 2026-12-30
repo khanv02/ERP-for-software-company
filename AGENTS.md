@@ -59,9 +59,9 @@ erp/
 └── frontend/src/
     ├── middleware.ts     # SSR RBAC route guard (4s timeout to /api/v1/me)
     ├── app/              # Next.js App Router (login/, set-password/, health/, dev-mode/, (app)/{dashboard,admin,master-data,hr,projects,transactions,reports,my-workspace})
-    ├── features/         # Colocated domain slices (<domain>/{*-view.tsx, *-modals.tsx, api.ts, mock-data.ts})
-    ├── components/       # Shared UI reused across >= 2 features (layout/ incl. global-search, ui/)
-    └── lib/              # api-client, app-providers, erp-store, role-context, theme-context, currency-context, company-settings, use-query-search, csv, paginate, i18n/
+    ├── features/         # Colocated domain slices (<domain>/{*-view.tsx, *-modals.tsx, api.ts, queries.ts, mock-data.ts})
+    ├── components/       # Shared UI reused across >= 2 features (layout/ incl. global-search, ui/ incl. brand-logo)
+    └── lib/              # api-client, app-providers, query-keys, sync-error-context, dev-mock-store, erp-analytics, role-context, theme-context, currency-context, company-settings, use-query-search, csv, paginate, i18n/
 ```
 
 ---

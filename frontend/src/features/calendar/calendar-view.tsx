@@ -17,13 +17,15 @@ import {
   type TaskPriority,
   type TaskStatus,
 } from '@erp/shared';
-import { useCurrency } from '@/lib/currency-context';
-import { useErpStore } from '@/lib/erp-store';
-import { useLanguage } from '@/lib/i18n';
-import { useRole } from '@/lib/role-context';
+import { useLeaveRequestsQuery, usePayrollPeriodsQuery } from '@/features/hr/queries';
 import { fetchTasks } from '@/features/projects/api';
 import { INITIAL_DEV_TASKS } from '@/features/projects/kanban-board';
 import type { InvoiceApiStatus } from '@/features/transactions/api';
+import { useInvoicesQuery } from '@/features/transactions/queries';
+import { useCurrency } from '@/lib/currency-context';
+import { useLanguage } from '@/lib/i18n';
+import { erpKeys } from '@/lib/query-keys';
+import { useRole } from '@/lib/role-context';
 import styles from './calendar.module.css';
 
 type EventCategory = 'leave' | 'payroll' | 'invoice' | 'task';
@@ -231,7 +233,10 @@ export function CalendarView() {
   const { locale } = useLanguage();
   const { formatMoney } = useCurrency();
   const { role, me, isDevAuth, authLoading, authSessionKey, canAccess } = useRole();
-  const { leaveRequests, payrollPeriods, invoices } = useErpStore();
+  const canSeeInvoices = role === 'admin' || role === 'finance';
+  const { data: leaveRequests } = useLeaveRequestsQuery();
+  const { data: payrollPeriods } = usePayrollPeriodsQuery();
+  const { data: invoices } = useInvoicesQuery(canSeeInvoices);
 
   // Deterministic SSR initial state (V11: never call new Date() in useState initializer)
   const [viewYear, setViewYear] = useState(2026);
@@ -256,7 +261,6 @@ export function CalendarView() {
     setSelectedDate(iso);
   }, []);
 
-  const canSeeInvoices = role === 'admin' || role === 'finance';
   const visibleCategories: EventCategory[] = canSeeInvoices
     ? ['leave', 'payroll', 'invoice', 'task']
     : ['leave', 'payroll', 'task'];
@@ -265,7 +269,7 @@ export function CalendarView() {
     !isDevAuth && !authLoading && Boolean(me) && me?.status === 'active';
 
   const tasksQuery = useQuery({
-    queryKey: ['tasks-calendar', authSessionKey],
+    queryKey: erpKeys.tasksCalendar(authSessionKey),
     queryFn: () => fetchTasks(undefined, 100),
     enabled: liveTasksEnabled,
     staleTime: 30_000,

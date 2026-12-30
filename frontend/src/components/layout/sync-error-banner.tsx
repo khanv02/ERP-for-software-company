@@ -1,10 +1,10 @@
 'use client';
 
 import { AlertCircle, X } from 'lucide-react';
-import { useErpStore } from '@/lib/erp-store';
+import { useSyncError } from '@/lib/sync-error-context';
 
 export function SyncErrorBanner() {
-  const { lastSyncError, clearSyncError } = useErpStore();
+  const { lastSyncError, clearSyncError } = useSyncError();
   if (!lastSyncError) return null;
 
   return (

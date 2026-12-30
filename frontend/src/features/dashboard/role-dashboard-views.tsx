@@ -4,12 +4,16 @@ import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 import { isTimesheetInPeriod } from '@erp/shared';
 import styles from '@/components/ui/data-page.module.css';
-import { useErpStore } from '@/lib/erp-store';
+import { useProfilesQuery } from '@/features/admin/queries';
+import { useLeaveRequestsQuery, usePayrollPeriodsQuery } from '@/features/hr/queries';
+import { useProjectsQuery, useTimesheetsQuery } from '@/features/projects/queries';
 import { useLanguage } from '@/lib/i18n';
 
 export function HrDashboardView() {
   const { t } = useLanguage();
-  const { profiles, leaveRequests, payrollPeriods } = useErpStore();
+  const { data: profiles } = useProfilesQuery();
+  const { data: leaveRequests } = useLeaveRequestsQuery();
+  const { data: payrollPeriods } = usePayrollPeriodsQuery();
   const pendingLeaves = leaveRequests.filter((l) => l.status === 'submitted');
   const currentPeriod = payrollPeriods[0];
 
@@ -87,7 +91,9 @@ export function HrDashboardView() {
 
 export function PmDashboardView() {
   const { t } = useLanguage();
-  const { projects, timesheets, payrollPeriods } = useErpStore();
+  const { data: projects } = useProjectsQuery();
+  const { data: timesheets } = useTimesheetsQuery();
+  const { data: payrollPeriods } = usePayrollPeriodsQuery();
   const activeProjects = projects.filter((p) => p.status === 'active');
   const pendingTimesheets = timesheets.filter((ts) => ts.status === 'submitted');
   const activePeriod = payrollPeriods[0];

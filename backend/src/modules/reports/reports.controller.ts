@@ -22,4 +22,22 @@ export class ReportsController {
   ) {
     return { data: await this.reportsService.getReports(user, query.kind) };
   }
+
+  @Get('reports/aging')
+  @Roles('admin', 'finance')
+  async aging(@CurrentUser() user: AuthUser) {
+    return { data: await this.reportsService.getAgingReport(user) };
+  }
+
+  @Get('reports/utilization')
+  @Roles('admin', 'hr', 'pm')
+  async utilization(@CurrentUser() user: AuthUser) {
+    return { data: await this.reportsService.getUtilizationReport(user) };
+  }
+
+  @Get('notifications/summary')
+  @Roles('admin', 'hr', 'finance', 'pm', 'employee')
+  async notificationSummary(@CurrentUser() user: AuthUser) {
+    return { data: await this.reportsService.getNotificationSummary(user) };
+  }
 }

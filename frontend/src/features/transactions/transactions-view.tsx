@@ -19,21 +19,28 @@ import {
 import { Pagination } from '@/components/ui/pagination';
 import { invoiceStatusTone } from '@/components/ui/status-badge';
 import dataStyles from '@/components/ui/data-page.module.css';
+import { useAccountsQuery } from '@/features/master-data/queries';
 import { useCompanySettings } from '@/lib/company-settings';
 import { downloadCsv } from '@/lib/csv';
 import { useCurrency } from '@/lib/currency-context';
-import {
-  mapApiInvoices,
-  mapApiJournalEntries,
-  useErpStore,
-  type StoreInvoice,
-} from '@/lib/erp-store';
 import { useLanguage } from '@/lib/i18n';
 import { paginate } from '@/lib/paginate';
 import { useRole } from '@/lib/role-context';
 import { useServerSearch } from '@/lib/use-query-search';
 import { fetchInvoices, fetchJournalEntries } from './api';
 import { corporateCard } from './mock-data';
+import {
+  mapApiInvoices,
+  mapApiJournalEntries,
+  useApproveInvoiceMutation,
+  useCreateInvoiceMutation,
+  useCreateJournalEntryMutation,
+  useInvoicesQuery,
+  useJournalEntriesQuery,
+  usePayInvoiceMutation,
+  useReverseInvoiceMutation,
+  type StoreInvoice,
+} from './queries';
 import { CreditNoteModal, InvoiceModal, JournalEntryModal } from './transaction-modals';
 import styles from './transactions.module.css';
 
@@ -48,19 +55,24 @@ export function TransactionsView() {
   const { formatMoney } = useCurrency();
   const { role, isDevAuth } = useRole();
   const { settings } = useCompanySettings();
+  const { data: accounts } = useAccountsQuery();
   const {
-    accounts,
-    journalEntries: entries,
-    invoices,
-    hasMore,
-    loadingMore,
-    loadMore,
-    createJournalEntry,
-    createInvoice,
-    approveInvoice,
-    payInvoice,
-    reverseInvoice,
-  } = useErpStore();
+    data: entries,
+    hasMore: hasMoreJournalEntries,
+    loadingMore: loadingMoreJournalEntries,
+    loadMore: loadMoreJournalEntries,
+  } = useJournalEntriesQuery();
+  const {
+    data: invoices,
+    hasMore: hasMoreInvoices,
+    loadingMore: loadingMoreInvoices,
+    loadMore: loadMoreInvoices,
+  } = useInvoicesQuery();
+  const createJournalEntry = useCreateJournalEntryMutation();
+  const createInvoice = useCreateInvoiceMutation();
+  const approveInvoice = useApproveInvoiceMutation();
+  const payInvoice = usePayInvoiceMutation();
+  const reverseInvoice = useReverseInvoiceMutation();
   const paymentRef = useRef<HTMLElement>(null);
   const { query, setQuery, serverData: searchedData } = useServerSearch({
     queryKey: 'transactions',
@@ -403,14 +415,14 @@ export function TransactionsView() {
           </table>
         </div>
 
-        {(journalTotalPages > 1 || hasMore.journalEntries) && (
+        {(journalTotalPages > 1 || hasMoreJournalEntries) && (
           <Pagination
             page={currentJournalPage}
             totalPages={journalTotalPages}
             onChange={setJournalPage}
-            hasMore={hasMore.journalEntries}
-            loadingMore={loadingMore.journalEntries}
-            onLoadMore={() => void loadMore('journalEntries')}
+            hasMore={hasMoreJournalEntries}
+            loadingMore={loadingMoreJournalEntries}
+            onLoadMore={() => void loadMoreJournalEntries()}
           />
         )}
       </section>
@@ -558,14 +570,14 @@ export function TransactionsView() {
               </tbody>
             </table>
           </div>
-          {(invoiceTotalPages > 1 || hasMore.invoices) && (
+          {(invoiceTotalPages > 1 || hasMoreInvoices) && (
             <Pagination
               page={currentInvoicePage}
               totalPages={invoiceTotalPages}
               onChange={setInvoicePage}
-              hasMore={hasMore.invoices}
-              loadingMore={loadingMore.invoices}
-              onLoadMore={() => void loadMore('invoices')}
+              hasMore={hasMoreInvoices}
+              loadingMore={loadingMoreInvoices}
+              onLoadMore={() => void loadMoreInvoices()}
             />
           )}
         </section>

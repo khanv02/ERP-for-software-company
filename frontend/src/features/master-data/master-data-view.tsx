@@ -12,13 +12,20 @@ import { Modal } from '@/components/ui/modal';
 import { Pagination } from '@/components/ui/pagination';
 import styles from '@/components/ui/data-page.module.css';
 import { useCurrency } from '@/lib/currency-context';
-import { mapApiAccounts, mapApiDepartments, useErpStore } from '@/lib/erp-store';
 import { useLanguage } from '@/lib/i18n';
 import { paginate } from '@/lib/paginate';
-import { ACCOUNT_TYPE_LABELS } from './mock-data';
 import { useRole } from '@/lib/role-context';
 import { useServerSearch } from '@/lib/use-query-search';
 import { fetchAccounts, fetchDepartments } from './api';
+import { ACCOUNT_TYPE_LABELS } from './mock-data';
+import {
+  mapApiAccounts,
+  mapApiDepartments,
+  useAccountsQuery,
+  useCreateAccountMutation,
+  useCreateDepartmentMutation,
+  useDepartmentsQuery,
+} from './queries';
 
 const PAGE_SIZE = 5;
 
@@ -26,9 +33,14 @@ export function MasterDataView() {
   const { locale, t } = useLanguage();
   const { formatMoney } = useCurrency();
   const { role, isDevAuth } = useRole();
-  const { accounts, departments, hasMore, loadingMore, loadMore, createAccount, createDepartment } =
-    useErpStore();
+  const accountsQuery = useAccountsQuery();
+  const departmentsQuery = useDepartmentsQuery();
+  const createAccount = useCreateAccountMutation();
+  const createDepartment = useCreateDepartmentMutation();
+  const accounts = accountsQuery.data;
+  const departments = departmentsQuery.data;
   const [tab, setTab] = useState<'accounts' | 'departments'>('accounts');
+  const activeQuery = tab === 'accounts' ? accountsQuery : departmentsQuery;
   const { query, setQuery, serverData: searchedRows } = useServerSearch({
     queryKey: `master-data-${tab}`,
     enabled: !isDevAuth,
@@ -272,14 +284,14 @@ export function MasterDataView() {
           </table>
         </div>
 
-        {(totalPages > 1 || hasMore[tab]) && (
+        {(totalPages > 1 || activeQuery.hasMore) && (
           <Pagination
             page={currentPage}
             totalPages={totalPages}
             onChange={setPage}
-            hasMore={hasMore[tab]}
-            loadingMore={loadingMore[tab]}
-            onLoadMore={() => void loadMore(tab)}
+            hasMore={activeQuery.hasMore}
+            loadingMore={activeQuery.loadingMore}
+            onLoadMore={() => void activeQuery.loadMore()}
           />
         )}
       </section>

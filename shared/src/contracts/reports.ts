@@ -46,3 +46,68 @@ export const reportQuerySchema = z.object({
   kind: z.enum(REPORT_KINDS).optional(),
 });
 export type ReportQuery = z.infer<typeof reportQuerySchema>;
+
+/** GET /api/v1/reports/aging — AR/AP aging buckets aggregated across 100% of approved unpaid invoices. */
+export const agingBucketSchema = z.object({
+  count: z.number().int().nonnegative(),
+  amountUsd: z.number().finite(),
+});
+export type AgingBucket = z.infer<typeof agingBucketSchema>;
+
+export const agingSideSummarySchema = z.object({
+  current: agingBucketSchema,
+  d1_30: agingBucketSchema,
+  d31_60: agingBucketSchema,
+  d60_plus: agingBucketSchema,
+  total: agingBucketSchema,
+});
+export type AgingSideSummary = z.infer<typeof agingSideSummarySchema>;
+
+export const agingReportSchema = z.object({
+  asOf: z.string(),
+  ar: agingSideSummarySchema,
+  ap: agingSideSummarySchema,
+});
+export type AgingReport = z.infer<typeof agingReportSchema>;
+
+/** GET /api/v1/reports/utilization — per-employee weekly load & burnout for PM and HR. */
+export const utilizationRowSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  role: z.string(),
+  position: z.string().nullable(),
+  isActive: z.boolean(),
+  totalHours: z.number().nonnegative(),
+  weeksLogged: z.number().int().nonnegative(),
+  avgWeeklyHours: z.number().nonnegative(),
+  peakWeeklyHours: z.number().nonnegative(),
+  utilPercent: z.number().int().nonnegative(),
+  hasBurnout: z.boolean(),
+  approvedLeaveDays: z.number().nonnegative(),
+  isOnLeaveToday: z.boolean(),
+  isBench: z.boolean(),
+});
+export type UtilizationRow = z.infer<typeof utilizationRowSchema>;
+
+export const utilizationReportSchema = z.object({
+  periodKey: z.string().nullable(),
+  avgUtilizationPct: z.number().int().nonnegative(),
+  withLogsCount: z.number().int().nonnegative(),
+  activeCount: z.number().int().nonnegative(),
+  benchCount: z.number().int().nonnegative(),
+  burnoutCount: z.number().int().nonnegative(),
+  rows: z.array(utilizationRowSchema),
+});
+export type UtilizationReport = z.infer<typeof utilizationReportSchema>;
+
+/** GET /api/v1/notifications/summary — lightweight role-scoped counts for Topbar badges. */
+export const notificationSummarySchema = z.object({
+  pendingLeaves: z.number().int().nonnegative(),
+  pendingTimesheets: z.number().int().nonnegative(),
+  pendingInvoices: z.number().int().nonnegative(),
+  myRejectedCount: z.number().int().nonnegative(),
+  mySubmittedCount: z.number().int().nonnegative(),
+  latestLockedPeriodKey: z.string().nullable(),
+  latestOpenPeriodKey: z.string().nullable(),
+});
+export type NotificationSummary = z.infer<typeof notificationSummarySchema>;

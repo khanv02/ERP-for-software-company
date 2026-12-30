@@ -3,10 +3,11 @@
 import type { ReactNode } from 'react';
 import { CompanySettingsProvider } from './company-settings';
 import { CurrencyProvider } from './currency-context';
-import { ErpStoreProvider } from './erp-store';
+import { DevMockStoreProvider } from './dev-mock-store';
 import { LanguageProvider } from './i18n';
 import { QueryProvider } from './query-provider';
 import { RoleProvider } from './role-context';
+import { SyncErrorProvider } from './sync-error-context';
 import { ThemeProvider } from './theme-context';
 
 export function AppProviders({ children }: { children: ReactNode }) {
@@ -16,9 +17,11 @@ export function AppProviders({ children }: { children: ReactNode }) {
         <LanguageProvider>
           <CurrencyProvider>
             <RoleProvider>
-              <CompanySettingsProvider>
-                <ErpStoreProvider>{children}</ErpStoreProvider>
-              </CompanySettingsProvider>
+              <SyncErrorProvider>
+                <DevMockStoreProvider>
+                  <CompanySettingsProvider>{children}</CompanySettingsProvider>
+                </DevMockStoreProvider>
+              </SyncErrorProvider>
             </RoleProvider>
           </CurrencyProvider>
         </LanguageProvider>

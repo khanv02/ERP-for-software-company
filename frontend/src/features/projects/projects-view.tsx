@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { FolderPlus, Search, Users } from 'lucide-react';
 import {
   createProjectSchema,
@@ -19,13 +20,22 @@ import {
   toLocalIsoDate,
   type BudgetBurnStatus,
 } from '@/lib/erp-analytics';
-import { useErpStore } from '@/lib/erp-store';
+import { useProfilesQuery } from '@/features/admin/queries';
+import { useLeaveRequestsQuery, usePayrollPeriodsQuery } from '@/features/hr/queries';
+import { fetchUtilizationReport } from '@/features/reports/api';
 import { useLanguage } from '@/lib/i18n';
 import { paginate } from '@/lib/paginate';
+import { erpKeys, useLiveQueryGate } from '@/lib/query-keys';
 import { ROLE_PROFILES, useRole } from '@/lib/role-context';
 import { useServerSearch } from '@/lib/use-query-search';
 import { fetchProjects, fetchTimesheets } from './api';
 import { KanbanBoard } from './kanban-board';
+import {
+  useCreateProjectMutation,
+  useDecideTimesheetMutation,
+  useProjectsQuery,
+  useTimesheetsQuery,
+} from './queries';
 
 type ProjectsTab = 'projects' | 'timesheets' | 'kanban';
 
@@ -67,18 +77,22 @@ export function ProjectsView() {
   const { locale, t } = useLanguage();
   const { formatMoney } = useCurrency();
   const { role, profile, isDevAuth } = useRole();
-  const {
-    profiles,
-    projects,
-    timesheets,
-    leaveRequests,
-    payrollPeriods,
-    hasMore,
-    loadingMore,
-    loadMore,
-    createProject,
-    decideTimesheet,
-  } = useErpStore();
+  const { liveReady, authSessionKey } = useLiveQueryGate();
+  const { data: profiles } = useProfilesQuery();
+  const projectsQuery = useProjectsQuery();
+  const timesheetsQuery = useTimesheetsQuery();
+  const { data: leaveRequests } = useLeaveRequestsQuery(isDevAuth);
+  const { data: payrollPeriods } = usePayrollPeriodsQuery();
+  const { data: liveUtilization } = useQuery({
+    queryKey: erpKeys.utilization(role, authSessionKey),
+    queryFn: fetchUtilizationReport,
+    enabled: liveReady,
+  });
+  const createProject = useCreateProjectMutation();
+  const decideTimesheet = useDecideTimesheetMutation();
+
+  const projects = projectsQuery.data;
+  const timesheets = timesheetsQuery.data;
   const [todayIso, setTodayIso] = useState<string | null>(null);
   useEffect(() => {
     setTodayIso(toLocalIsoDate(new Date()));
@@ -144,15 +158,20 @@ export function ProjectsView() {
     : approvedTimesheets.reduce((sum, ts) => sum + ts.hours, 0);
   const pendingTimesheets = timesheets.filter((ts) => ts.status === 'submitted').length;
 
-  // shortcut: computes team workload from loaded store rows (50/page); show Load More when hasMore.timesheets is true.
+  const workloadPeriodKey =
+    (!isDevAuth ? liveUtilization?.data.periodKey : activePeriod?.periodKey) ??
+    activePeriod?.periodKey;
+
   const teamWorkload = useMemo(() => {
-    const report = computeTeamUtilization(profiles, timesheets, leaveRequests, {
-      period: activePeriod ?? null,
-      todayIso,
-      includeUnlistedEmployees: true,
-      weeklyTargetHours: WEEKLY_TARGET_HOURS,
-      burnoutThresholdHours: OVERLOAD_WEEKLY_HOURS,
-    });
+    const sourceRows = !isDevAuth
+      ? (liveUtilization?.data.rows ?? [])
+      : computeTeamUtilization(profiles, timesheets, leaveRequests, {
+          period: activePeriod ?? null,
+          todayIso,
+          includeUnlistedEmployees: true,
+          weeklyTargetHours: WEEKLY_TARGET_HOURS,
+          burnoutThresholdHours: OVERLOAD_WEEKLY_HOURS,
+        }).rows;
 
     const roleFallbackLabel = (roleKey: string): string => {
       if (isUserRole(roleKey)) {
@@ -162,7 +181,7 @@ export function ProjectsView() {
       return locale === 'vi' ? 'Thành viên' : 'Team Member';
     };
 
-    return report.rows
+    return sourceRows
       .filter((m) => m.isActive)
       .map((m) => {
         const burn = computeBudgetBurn(m.avgWeeklyHours, WEEKLY_TARGET_HOURS);
@@ -182,7 +201,7 @@ export function ProjectsView() {
         };
       })
       .sort((a, b) => b.peakWeeklyHours - a.peakWeeklyHours || a.name.localeCompare(b.name));
-  }, [activePeriod, leaveRequests, locale, profiles, timesheets, todayIso]);
+  }, [activePeriod, isDevAuth, leaveRequests, liveUtilization, locale, profiles, timesheets, todayIso]);
 
   const filteredProjects = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -215,6 +234,7 @@ export function ProjectsView() {
   const projectSlice = paginate(filteredProjects, page, PAGE_SIZE);
   const timesheetSlice = paginate(filteredTimesheets, page, PAGE_SIZE);
   const activeSlice = tab === 'projects' ? projectSlice : timesheetSlice;
+  const activeTabQuery = tab === 'projects' ? projectsQuery : timesheetsQuery;
   const totalPages = activeSlice.totalPages;
   const currentPage = activeSlice.page;
   const paginatedProjects = projectSlice.items;
@@ -568,14 +588,14 @@ export function ProjectsView() {
           </div>
         )}
 
-        {tab !== 'kanban' && (totalPages > 1 || hasMore[tab]) && (
+        {tab !== 'kanban' && (totalPages > 1 || activeTabQuery.hasMore) && (
           <Pagination
             page={currentPage}
             totalPages={totalPages}
             onChange={setPage}
-            hasMore={hasMore[tab]}
-            loadingMore={loadingMore[tab]}
-            onLoadMore={() => void loadMore(tab)}
+            hasMore={activeTabQuery.hasMore}
+            loadingMore={activeTabQuery.loadingMore}
+            onLoadMore={() => void activeTabQuery.loadMore()}
           />
         )}
       </section>
@@ -594,40 +614,16 @@ export function ProjectsView() {
               </h2>
               <p className={styles.subtitle}>
                 {locale === 'vi'
-                  ? `Kỳ ${activePeriod?.periodKey ?? 'hiện tại'} · định mức 40h/tuần`
-                  : `${activePeriod?.periodKey ?? 'Current period'} · 40h/wk target`}
+                  ? `Kỳ ${workloadPeriodKey ?? 'hiện tại'} · định mức 40h/tuần`
+                  : `${workloadPeriodKey ?? 'Current period'} · 40h/wk target`}
               </p>
             </div>
             <div className={styles.toolbar}>
-              {hasMore.timesheets && (
-                <button
-                  type="button"
-                  className={styles.secondaryBtn}
-                  disabled={loadingMore.timesheets}
-                  onClick={() => void loadMore('timesheets')}
-                >
-                  {loadingMore.timesheets
-                    ? locale === 'vi'
-                      ? 'Đang tải...'
-                      : 'Loading...'
-                    : locale === 'vi'
-                      ? 'Tải thêm timesheet'
-                      : 'Load more timesheets'}
-                </button>
-              )}
               <span className={`${styles.badge} ${styles.badgeMuted}`}>
                 {teamWorkload.length} {locale === 'vi' ? 'nhân sự' : 'members'}
               </span>
             </div>
           </div>
-
-          {hasMore.timesheets && (
-            <p className={styles.metaSubtext} style={{ margin: '0 0 12px' }}>
-              {locale === 'vi'
-                ? `Đang tính trên ${timesheets.length} dòng timesheet đã tải.`
-                : `Calculated from ${timesheets.length} loaded timesheets.`}
-            </p>
-          )}
 
           <div className={styles.tableWrap}>
             <table className={styles.table}>
