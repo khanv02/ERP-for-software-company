@@ -36,7 +36,7 @@ import {
   type UpdateTimesheetInput,
 } from '@erp/shared';
 import type { AuthUser } from '../../common/security/auth.types.js';
-import { CurrentUser, Roles } from '../../common/security/decorators.js';
+import { CurrentUser, RequirePermission } from '../../common/security/decorators.js';
 import { IdempotencyInterceptor } from '../../common/http/idempotency.interceptor.js';
 import { ZodValidationPipe } from '../../common/http/zod-validation.pipe.js';
 import { ProjectsService } from './projects.service.js';
@@ -46,7 +46,6 @@ export class ProjectsController {
   constructor(@Inject(ProjectsService) private readonly projectsService: ProjectsService) {}
 
   @Get()
-  @Roles('admin', 'pm', 'finance', 'hr', 'employee')
   async list(
     @CurrentUser() user: AuthUser,
     @Query(new ZodValidationPipe(cursorQuerySchema)) query: CursorQuery,
@@ -56,7 +55,7 @@ export class ProjectsController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
-  @Roles('admin', 'pm')
+  @RequirePermission('projects:manage_all', 'projects:manage_own')
   async create(
     @CurrentUser() user: AuthUser,
     @Body(new ZodValidationPipe(createProjectSchema)) body: CreateProjectInput,
@@ -65,7 +64,7 @@ export class ProjectsController {
   }
 
   @Patch(':id')
-  @Roles('admin', 'pm')
+  @RequirePermission('projects:manage_all', 'projects:manage_own')
   async update(
     @CurrentUser() user: AuthUser,
     @Param('id', new ZodValidationPipe(idSchema)) id: string,
@@ -76,7 +75,7 @@ export class ProjectsController {
 
   @Post(':id/generate-invoice')
   @HttpCode(HttpStatus.CREATED)
-  @Roles('admin', 'pm', 'finance')
+  @RequirePermission('projects:bill')
   @UseInterceptors(IdempotencyInterceptor)
   async generateInvoice(
     @CurrentUser() user: AuthUser,
@@ -138,7 +137,7 @@ export class TimesheetsController {
 
   @Post(':id/approve')
   @HttpCode(HttpStatus.OK)
-  @Roles('admin', 'pm')
+  @RequirePermission('projects:manage_all', 'projects:manage_own')
   async approve(
     @CurrentUser() user: AuthUser,
     @Param('id', new ZodValidationPipe(idSchema)) id: string,
@@ -148,7 +147,7 @@ export class TimesheetsController {
 
   @Post(':id/reject')
   @HttpCode(HttpStatus.OK)
-  @Roles('admin', 'pm')
+  @RequirePermission('projects:manage_all', 'projects:manage_own')
   async reject(
     @CurrentUser() user: AuthUser,
     @Param('id', new ZodValidationPipe(idSchema)) id: string,
@@ -163,7 +162,6 @@ export class TasksController {
   constructor(@Inject(ProjectsService) private readonly projectsService: ProjectsService) {}
 
   @Get()
-  @Roles('admin', 'pm', 'finance', 'hr', 'employee')
   async list(
     @CurrentUser() user: AuthUser,
     @Query(new ZodValidationPipe(taskQuerySchema)) query: TaskQuery,
@@ -173,7 +171,7 @@ export class TasksController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
-  @Roles('admin', 'pm')
+  @RequirePermission('projects:manage_all', 'projects:manage_own')
   async create(
     @CurrentUser() user: AuthUser,
     @Body(new ZodValidationPipe(createProjectTaskSchema)) body: CreateProjectTaskInput,
@@ -182,7 +180,6 @@ export class TasksController {
   }
 
   @Patch(':id')
-  @Roles('admin', 'pm', 'employee')
   async update(
     @CurrentUser() user: AuthUser,
     @Param('id', new ZodValidationPipe(idSchema)) id: string,
@@ -193,7 +190,7 @@ export class TasksController {
 
   @Delete(':id')
   @HttpCode(HttpStatus.OK)
-  @Roles('admin', 'pm')
+  @RequirePermission('projects:manage_all', 'projects:manage_own')
   async remove(
     @CurrentUser() user: AuthUser,
     @Param('id', new ZodValidationPipe(idSchema)) id: string,

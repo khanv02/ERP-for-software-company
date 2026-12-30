@@ -12,6 +12,7 @@ import {
   type UpdateLeaveRequestInput,
 } from '@erp/shared';
 import type { AuthUser } from '../../common/security/auth.types.js';
+import { hasAnyPermission, hasPermission } from '../../common/security/permissions.js';
 import { AuditService } from '../../common/infra/audit.service.js';
 import { buildIlikePattern, paginateQuery, unaccentLike } from '../../common/http/cursor.js';
 import { DatabaseService } from '../../common/infra/database.service.js';
@@ -159,7 +160,7 @@ export class HrService {
       // Defense-in-depth explicit scoping alongside PostgreSQL RLS (Audit #4)
       const where: string[] = [];
       const params: unknown[] = [];
-      if (user.role !== 'admin' && user.role !== 'hr') {
+      if (!hasAnyPermission(user, ['hr:profiles:read', 'hr:leaves:approve'])) {
         params.push(user.id);
         where.push(`lr.employee_id = $${params.length}`);
       }
@@ -350,7 +351,7 @@ export class HrService {
         );
       }
 
-      if (user.role !== 'admin') {
+      if (!hasPermission(user, 'admin:users')) {
         if (row.employee_id !== user.id) {
           throw new AppException(
             HttpStatus.FORBIDDEN,
@@ -369,7 +370,7 @@ export class HrService {
 
       const params: unknown[] = [id];
       let scopeSql = " AND status IN ('draft', 'rejected')";
-      if (user.role !== 'admin') {
+      if (!hasPermission(user, 'admin:users')) {
         params.push(user.id);
         scopeSql = ` AND employee_id = $${params.length} AND status = 'draft'`;
       }

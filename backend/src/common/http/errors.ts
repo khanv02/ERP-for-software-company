@@ -56,6 +56,14 @@ const PG_HINT_MAP: Record<string, { status: HttpStatus; code: string }> = {
     status: HttpStatus.BAD_REQUEST,
     code: 'INVALID_DATE_RANGE',
   },
+  SYSTEM_ROLE_PROTECTED: {
+    status: HttpStatus.CONFLICT,
+    code: 'SYSTEM_ROLE_PROTECTED',
+  },
+  ROLE_IN_USE: {
+    status: HttpStatus.CONFLICT,
+    code: 'ROLE_IN_USE',
+  },
 };
 
 function isPgErrorLike(err: unknown): err is PgErrorLike {

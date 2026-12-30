@@ -1,21 +1,22 @@
 import { Controller, Get, Inject, Query } from '@nestjs/common';
 import { reportQuerySchema, type ReportQuery } from '@erp/shared';
 import type { AuthUser } from '../../common/security/auth.types.js';
-import { CurrentUser, Roles } from '../../common/security/decorators.js';
+import { CurrentUser, RequirePermission } from '../../common/security/decorators.js';
 import { ZodValidationPipe } from '../../common/http/zod-validation.pipe.js';
 import { ReportsService } from './reports.service.js';
 
 @Controller()
-@Roles('admin', 'finance', 'hr', 'pm')
 export class ReportsController {
   constructor(@Inject(ReportsService) private readonly reportsService: ReportsService) {}
 
   @Get('dashboard')
+  @RequirePermission('reports:dashboard')
   async dashboard(@CurrentUser() user: AuthUser) {
     return { data: await this.reportsService.getDashboard(user) };
   }
 
   @Get('reports')
+  @RequirePermission('reports:finance', 'reports:hr', 'reports:projects')
   async reports(
     @CurrentUser() user: AuthUser,
     @Query(new ZodValidationPipe(reportQuerySchema)) query: ReportQuery,
@@ -24,25 +25,24 @@ export class ReportsController {
   }
 
   @Get('reports/aging')
-  @Roles('admin', 'finance')
+  @RequirePermission('reports:finance')
   async aging(@CurrentUser() user: AuthUser) {
     return { data: await this.reportsService.getAgingReport(user) };
   }
 
   @Get('reports/utilization')
-  @Roles('admin', 'hr', 'pm')
+  @RequirePermission('reports:hr', 'reports:projects')
   async utilization(@CurrentUser() user: AuthUser) {
     return { data: await this.reportsService.getUtilizationReport(user) };
   }
 
   @Get('reports/project-profitability')
-  @Roles('admin', 'finance', 'pm')
+  @RequirePermission('reports:projects', 'reports:finance')
   async projectProfitability(@CurrentUser() user: AuthUser) {
     return { data: await this.reportsService.getProjectProfitability(user) };
   }
 
   @Get('notifications/summary')
-  @Roles('admin', 'hr', 'finance', 'pm', 'employee')
   async notificationSummary(@CurrentUser() user: AuthUser) {
     return { data: await this.reportsService.getNotificationSummary(user) };
   }

@@ -4,13 +4,18 @@ import type {
   AuditLog,
   AuditLogQuery,
   CompanySettings,
+  CreateRoleInput,
   CursorQuery,
   InviteUserInput,
   Paginated,
+  PermissionCode,
   Profile,
+  RoleDefinition,
+  UpdateRoleInput,
   UpdateUserInput,
 } from '@erp/shared';
 import type { AuthUser } from '../../common/security/auth.types.js';
+import { hasPermission } from '../../common/security/permissions.js';
 import { AuditService } from '../../common/infra/audit.service.js';
 import { buildIlikePattern, paginateQuery, unaccentLike } from '../../common/http/cursor.js';
 import { DatabaseService } from '../../common/infra/database.service.js';
@@ -61,6 +66,30 @@ interface AuditLogRow {
   after_data: Record<string, unknown> | null;
   metadata: Record<string, unknown> | null;
   created_at: string;
+}
+
+interface RoleRow {
+  slug: string;
+  name: string;
+  description: string | null;
+  is_system: boolean;
+  permissions: PermissionCode[];
+  user_count: string | number;
+  created_at: string;
+  updated_at: string;
+}
+
+function toRoleDefinition(row: RoleRow): RoleDefinition {
+  return {
+    slug: row.slug,
+    name: row.name,
+    description: row.description,
+    isSystem: Boolean(row.is_system),
+    permissions: Array.isArray(row.permissions) ? row.permissions : [],
+    userCount: Number(row.user_count ?? 0),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
 }
 
 const COMPANY_SETTINGS_TTL_SEC = 600;
@@ -144,7 +173,7 @@ export class AdminService {
   ) {}
 
   async getMe(user: AuthUser): Promise<Profile> {
-    return this.db.withUserTransaction(user.id, async (client) => {
+    const profile = await this.db.withUserTransaction(user.id, async (client) => {
       const res = await client.query<ProfileRow>(
         `SELECT ${PROFILE_COLUMNS} FROM public.profiles WHERE id = $1`,
         [user.id],
@@ -155,6 +184,26 @@ export class AdminService {
       }
       return toProfile(row);
     });
+
+    const metaRes = await this.db.adminQuery<{
+      role_name: string | null;
+      permissions: PermissionCode[];
+    }>(
+      `SELECT
+         r.name AS role_name,
+         coalesce(array_agg(rp.permission_code ORDER BY rp.permission_code) FILTER (WHERE rp.permission_code IS NOT NULL), '{}') AS permissions
+       FROM public.roles r
+       LEFT JOIN public.role_permissions rp ON rp.role_slug = r.slug
+       WHERE r.slug = $1
+       GROUP BY r.name`,
+      [profile.role],
+    );
+    const meta = metaRes.rows[0];
+    return {
+      ...profile,
+      ...(meta?.role_name ? { roleName: meta.role_name } : {}),
+      permissions: Array.isArray(meta?.permissions) ? meta.permissions : [],
+    };
   }
 
   async listUsers(user: AuthUser, query: CursorQuery): Promise<Paginated<Profile>> {
@@ -167,8 +216,8 @@ export class AdminService {
       );
     }
 
-    if (user.role === 'pm') {
-      // Least-privilege projection: PM needs only directory fields for project assignment,
+    if (!hasPermission(user, 'hr:profiles:read')) {
+      // Least-privilege projection: callers without hr:profiles:read get only directory fields,
       // never hourly_rate_usd or annual_leave_balance.
       return this.db.withAdminTransaction(async (client) => {
         const { items, meta } = await paginateQuery<ProfileDirectoryRow>(client, {
@@ -418,6 +467,215 @@ export class AdminService {
     });
 
     return after;
+  }
+
+  async listRoles(): Promise<RoleDefinition[]> {
+    const res = await this.db.adminQuery<RoleRow>(
+      `SELECT
+         r.slug,
+         r.name,
+         r.description,
+         r.is_system,
+         r.created_at,
+         r.updated_at,
+         coalesce(array_agg(DISTINCT rp.permission_code ORDER BY rp.permission_code) FILTER (WHERE rp.permission_code IS NOT NULL), '{}') AS permissions,
+         count(DISTINCT p.id)::int AS user_count
+       FROM public.roles r
+       LEFT JOIN public.role_permissions rp ON rp.role_slug = r.slug
+       LEFT JOIN public.profiles p ON p.role = r.slug
+       GROUP BY r.slug, r.name, r.description, r.is_system, r.created_at, r.updated_at
+       ORDER BY r.is_system DESC, r.slug ASC`,
+    );
+    return res.rows.map(toRoleDefinition);
+  }
+
+  async createRole(actor: AuthUser, input: CreateRoleInput): Promise<RoleDefinition> {
+    const uniquePerms = [...new Set(input.permissions)];
+    const created = await this.db.withAdminTransaction(async (client) => {
+      await client.query(
+        `INSERT INTO public.roles (slug, name, description, is_system)
+         VALUES ($1, $2, $3, false)`,
+        [input.slug, input.name.trim(), input.description?.trim() || null],
+      );
+      if (uniquePerms.length > 0) {
+        await client.query(
+          `INSERT INTO public.role_permissions (role_slug, permission_code)
+           SELECT $1, unnest($2::text[])
+           ON CONFLICT DO NOTHING`,
+          [input.slug, uniquePerms],
+        );
+      }
+      const res = await client.query<RoleRow>(
+        `SELECT
+           r.slug, r.name, r.description, r.is_system, r.created_at, r.updated_at,
+           coalesce(array_agg(rp.permission_code ORDER BY rp.permission_code) FILTER (WHERE rp.permission_code IS NOT NULL), '{}') AS permissions,
+           0::int AS user_count
+         FROM public.roles r
+         LEFT JOIN public.role_permissions rp ON rp.role_slug = r.slug
+         WHERE r.slug = $1
+         GROUP BY r.slug, r.name, r.description, r.is_system, r.created_at, r.updated_at`,
+        [input.slug],
+      );
+      return toRoleDefinition(res.rows[0]);
+    });
+
+    await this.audit.record({
+      actor,
+      action: 'role.create',
+      entityType: 'role',
+      afterData: created as unknown as Record<string, unknown>,
+    });
+
+    return created;
+  }
+
+  async updateRole(
+    actor: AuthUser,
+    slug: string,
+    input: UpdateRoleInput,
+  ): Promise<RoleDefinition> {
+    assertNonEmptyPatch(input as Record<string, unknown>);
+
+    const { before, after, affectedUserIds } = await this.db.withAdminTransaction(async (client) => {
+      const prevRes = await client.query<RoleRow>(
+        `SELECT
+           r.slug, r.name, r.description, r.is_system, r.created_at, r.updated_at,
+           coalesce(array_agg(DISTINCT rp.permission_code ORDER BY rp.permission_code) FILTER (WHERE rp.permission_code IS NOT NULL), '{}') AS permissions,
+           count(DISTINCT p.id)::int AS user_count
+         FROM public.roles r
+         LEFT JOIN public.role_permissions rp ON rp.role_slug = r.slug
+         LEFT JOIN public.profiles p ON p.role = r.slug
+         WHERE r.slug = $1
+         GROUP BY r.slug, r.name, r.description, r.is_system, r.created_at, r.updated_at`,
+        [slug],
+      );
+      const existing = prevRes.rows[0];
+      if (!existing) {
+        throw new AppException(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'Role not found');
+      }
+
+      if (slug === 'admin' && input.permissions !== undefined) {
+        throw new AppException(
+          HttpStatus.CONFLICT,
+          'SYSTEM_ROLE_PROTECTED',
+          'Permissions on the built-in admin role cannot be modified',
+        );
+      }
+
+      const nextName = input.name !== undefined ? input.name.trim() : existing.name;
+      const nextDesc =
+        input.description !== undefined
+          ? (input.description?.trim() || null)
+          : existing.description;
+
+      await client.query(
+        `UPDATE public.roles
+         SET name = $1, description = $2, updated_at = now()
+         WHERE slug = $3`,
+        [nextName, nextDesc, slug],
+      );
+
+      if (input.permissions !== undefined) {
+        const uniquePerms = [...new Set(input.permissions)];
+        await client.query('DELETE FROM public.role_permissions WHERE role_slug = $1', [slug]);
+        if (uniquePerms.length > 0) {
+          await client.query(
+            `INSERT INTO public.role_permissions (role_slug, permission_code)
+             SELECT $1, unnest($2::text[])
+             ON CONFLICT DO NOTHING`,
+            [slug, uniquePerms],
+          );
+        }
+      }
+
+      const usersRes = await client.query<{ id: string }>(
+        'SELECT id FROM public.profiles WHERE role = $1',
+        [slug],
+      );
+
+      const updatedRes = await client.query<RoleRow>(
+        `SELECT
+           r.slug, r.name, r.description, r.is_system, r.created_at, r.updated_at,
+           coalesce(array_agg(DISTINCT rp.permission_code ORDER BY rp.permission_code) FILTER (WHERE rp.permission_code IS NOT NULL), '{}') AS permissions,
+           count(DISTINCT p.id)::int AS user_count
+         FROM public.roles r
+         LEFT JOIN public.role_permissions rp ON rp.role_slug = r.slug
+         LEFT JOIN public.profiles p ON p.role = r.slug
+         WHERE r.slug = $1
+         GROUP BY r.slug, r.name, r.description, r.is_system, r.created_at, r.updated_at`,
+        [slug],
+      );
+
+      return {
+        before: toRoleDefinition(existing),
+        after: toRoleDefinition(updatedRes.rows[0]),
+        affectedUserIds: usersRes.rows.map((u) => u.id),
+      };
+    });
+
+    // Immediately invalidate cached permission sets for every user assigned this role
+    await Promise.all([
+      ...affectedUserIds.map((uid) => this.redis.invalidateAuthProfile(uid)),
+      this.redis.bumpReportsVersion(),
+    ]);
+
+    await this.audit.record({
+      actor,
+      action: 'role.update',
+      entityType: 'role',
+      beforeData: before as unknown as Record<string, unknown>,
+      afterData: after as unknown as Record<string, unknown>,
+      metadata: { invalidatedUsers: affectedUserIds.length },
+    });
+
+    return after;
+  }
+
+  async deleteRole(actor: AuthUser, slug: string): Promise<{ slug: string; deleted: true }> {
+    const before = await this.db.withAdminTransaction(async (client) => {
+      const existingRes = await client.query<RoleRow>(
+        `SELECT
+           r.slug, r.name, r.description, r.is_system, r.created_at, r.updated_at,
+           coalesce(array_agg(DISTINCT rp.permission_code ORDER BY rp.permission_code) FILTER (WHERE rp.permission_code IS NOT NULL), '{}') AS permissions,
+           count(DISTINCT p.id)::int AS user_count
+         FROM public.roles r
+         LEFT JOIN public.role_permissions rp ON rp.role_slug = r.slug
+         LEFT JOIN public.profiles p ON p.role = r.slug
+         WHERE r.slug = $1
+         GROUP BY r.slug, r.name, r.description, r.is_system, r.created_at, r.updated_at`,
+        [slug],
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new AppException(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'Role not found');
+      }
+      if (existing.is_system) {
+        throw new AppException(
+          HttpStatus.CONFLICT,
+          'SYSTEM_ROLE_PROTECTED',
+          'Built-in system roles cannot be deleted',
+        );
+      }
+      if (Number(existing.user_count) > 0) {
+        throw new AppException(
+          HttpStatus.CONFLICT,
+          'ROLE_IN_USE',
+          `Cannot delete role "${slug}" while ${existing.user_count} user(s) are assigned to it`,
+        );
+      }
+
+      await client.query('DELETE FROM public.roles WHERE slug = $1', [slug]);
+      return toRoleDefinition(existing);
+    });
+
+    await this.audit.record({
+      actor,
+      action: 'role.delete',
+      entityType: 'role',
+      beforeData: before as unknown as Record<string, unknown>,
+    });
+
+    return { slug, deleted: true };
   }
 
   async listAuditLogs(user: AuthUser, query: AuditLogQuery): Promise<Paginated<AuditLog>> {

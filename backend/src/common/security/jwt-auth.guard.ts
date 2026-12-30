@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import jwt, { type JwtPayload } from 'jsonwebtoken';
-import { isUserRole, type Profile } from '@erp/shared';
+import { isUserRole, type PermissionCode, type Profile } from '@erp/shared';
 import type { AuthenticatedRequest } from './auth.types.js';
 import { DatabaseService } from '../infra/database.service.js';
 import { ALLOW_INVITED_KEY, IS_PUBLIC_KEY } from './decorators.js';
@@ -34,6 +34,7 @@ interface AuthProfileRow {
   role: string;
   status: Profile['status'];
   user_is_active: boolean;
+  permissions?: PermissionCode[];
 }
 
 @Injectable()
@@ -97,12 +98,21 @@ export class JwtAuthGuard implements CanActivate {
 
     const profileKey = AUTH_PROFILE_KEY(userId);
     let profile = await this.redis.getJson<AuthProfileRow>(profileKey);
-    if (!profile) {
+    // Treat pre-Phase-2 cached entries without `permissions[]` as stale cache misses
+    if (!profile || !Array.isArray(profile.permissions)) {
       const res = await this.db.adminQuery<AuthProfileRow>(
-        `SELECT p.id, p.email, p.role, p.status, u.is_active AS user_is_active
+        `SELECT
+           p.id,
+           p.email,
+           p.role,
+           p.status,
+           u.is_active AS user_is_active,
+           coalesce(array_agg(rp.permission_code ORDER BY rp.permission_code) FILTER (WHERE rp.permission_code IS NOT NULL), '{}') AS permissions
          FROM public.profiles p
          JOIN public.users u ON u.id = p.id
-         WHERE p.id = $1`,
+         LEFT JOIN public.role_permissions rp ON rp.role_slug = p.role
+         WHERE p.id = $1
+         GROUP BY p.id, p.email, p.role, p.status, u.is_active`,
         [userId],
       );
       profile = res.rows[0] ?? null;
@@ -137,6 +147,7 @@ export class JwtAuthGuard implements CanActivate {
       email: profile.email,
       role: profile.role,
       status: profile.status,
+      permissions: Array.isArray(profile.permissions) ? profile.permissions : [],
     };
 
     return true;

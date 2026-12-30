@@ -26,7 +26,7 @@ import {
   type UpdateLeaveRequestInput,
 } from '@erp/shared';
 import type { AuthUser } from '../../common/security/auth.types.js';
-import { CurrentUser, Roles } from '../../common/security/decorators.js';
+import { CurrentUser, RequirePermission } from '../../common/security/decorators.js';
 import { IdempotencyInterceptor } from '../../common/http/idempotency.interceptor.js';
 import { ZodValidationPipe } from '../../common/http/zod-validation.pipe.js';
 import { HrService } from './hr.service.js';
@@ -81,7 +81,7 @@ export class LeaveRequestsController {
 
   @Post(':id/approve')
   @HttpCode(HttpStatus.OK)
-  @Roles('admin', 'hr')
+  @RequirePermission('hr:leaves:approve')
   async approve(
     @CurrentUser() user: AuthUser,
     @Param('id', new ZodValidationPipe(idSchema)) id: string,
@@ -91,7 +91,7 @@ export class LeaveRequestsController {
 
   @Post(':id/reject')
   @HttpCode(HttpStatus.OK)
-  @Roles('admin', 'hr')
+  @RequirePermission('hr:leaves:approve')
   async reject(
     @CurrentUser() user: AuthUser,
     @Param('id', new ZodValidationPipe(idSchema)) id: string,
@@ -106,7 +106,6 @@ export class PayrollPeriodsController {
   constructor(@Inject(HrService) private readonly hrService: HrService) {}
 
   @Get()
-  @Roles('admin', 'hr', 'finance', 'pm', 'employee')
   async list(
     @CurrentUser() user: AuthUser,
     @Query(new ZodValidationPipe(cursorQuerySchema)) query: CursorQuery,
@@ -116,7 +115,7 @@ export class PayrollPeriodsController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
-  @Roles('admin', 'hr')
+  @RequirePermission('hr:payroll:manage')
   async create(
     @CurrentUser() user: AuthUser,
     @Body(new ZodValidationPipe(createPayrollPeriodSchema)) body: CreatePayrollPeriodInput,
@@ -126,7 +125,7 @@ export class PayrollPeriodsController {
 
   @Post(':id/lock')
   @HttpCode(HttpStatus.OK)
-  @Roles('admin', 'hr')
+  @RequirePermission('hr:payroll:manage')
   @UseInterceptors(IdempotencyInterceptor)
   async lock(
     @CurrentUser() user: AuthUser,
