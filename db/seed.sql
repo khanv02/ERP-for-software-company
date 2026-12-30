@@ -151,11 +151,14 @@ begin
   -- ==========================================================================
   -- 5. Projects (2 owned by pm@acme.dev, 1 owned by admin@acme.dev)
   -- ==========================================================================
-  insert into public.projects (code, name, client_name, pm_id, budget_hours, budget_usd, status) values
-    ('PRJ-CORE', 'Cloud ERP Platform',      'Acme Internal',       v_pm_id,    480.00, 60000.00, 'active'),
-    ('PRJ-FIN',  'FinTech Payment Gateway', 'Northstar Financial', v_pm_id,    320.00, 48000.00, 'active'),
-    ('PRJ-AI',   'Analytics Copilot MVP',   'Vertex Retail',       v_admin_id, 200.00, 32000.00, 'active')
+  insert into public.projects (code, name, client_name, pm_id, budget_hours, budget_usd, billing_rate_usd, status) values
+    ('PRJ-CORE', 'Cloud ERP Platform',      'Acme Internal',       v_pm_id,    480.00, 60000.00,   0.00, 'active'),
+    ('PRJ-FIN',  'FinTech Payment Gateway', 'Northstar Financial', v_pm_id,    320.00, 48000.00, 150.00, 'active'),
+    ('PRJ-AI',   'Analytics Copilot MVP',   'Vertex Retail',       v_admin_id, 200.00, 32000.00, 160.00, 'active')
   on conflict (code) do nothing;
+
+  update public.projects set billing_rate_usd = 150.00 where code = 'PRJ-FIN' and billing_rate_usd = 0;
+  update public.projects set billing_rate_usd = 160.00 where code = 'PRJ-AI'  and billing_rate_usd = 0;
 
   select id into v_prj_core from public.projects where code = 'PRJ-CORE';
   select id into v_prj_fin  from public.projects where code = 'PRJ-FIN';
@@ -176,11 +179,11 @@ begin
   -- Seed previous-month approved records ONLY while period is still open, then lock atomically
   if v_prev_status = 'open' then
     if not exists (select 1 from public.timesheets where id = '20000000-0000-4000-8000-000000000001') then
-      insert into public.timesheets (id, employee_id, project_id, week_start, hours, note, status, approved_by)
+      insert into public.timesheets (id, employee_id, project_id, week_start, hours, note, is_billable, status, approved_by)
       values
-        ('20000000-0000-4000-8000-000000000001', v_emp_id,  v_prj_core, v_prev_mon_1, 40.00, 'Core ledger schema & API scaffolding',    'approved', v_pm_id),
-        ('20000000-0000-4000-8000-000000000002', v_maya_id, v_prj_fin,  v_prev_mon_1, 38.50, 'Payment webhook idempotency layer',       'approved', v_pm_id),
-        ('20000000-0000-4000-8000-000000000003', v_liam_id, v_prj_ai,   v_prev_mon_2, 32.00, 'Infrastructure deployment & monitoring',  'approved', v_admin_id);
+        ('20000000-0000-4000-8000-000000000001', v_emp_id,  v_prj_core, v_prev_mon_1, 40.00, 'Core ledger schema & API scaffolding',    false, 'approved', v_pm_id),
+        ('20000000-0000-4000-8000-000000000002', v_maya_id, v_prj_fin,  v_prev_mon_1, 38.50, 'Payment webhook idempotency layer',       true,  'approved', v_pm_id),
+        ('20000000-0000-4000-8000-000000000003', v_liam_id, v_prj_ai,   v_prev_mon_2, 32.00, 'Infrastructure deployment & monitoring',  true,  'approved', v_admin_id);
     end if;
 
     if not exists (select 1 from public.leave_requests where id = '30000000-0000-4000-8000-000000000001') then
@@ -201,13 +204,13 @@ begin
 
   -- Current-month timesheets (approved, submitted, draft)
   if not exists (select 1 from public.timesheets where id = '20000000-0000-4000-8000-000000000004') then
-    insert into public.timesheets (id, employee_id, project_id, week_start, hours, note, status, approved_by)
+    insert into public.timesheets (id, employee_id, project_id, week_start, hours, note, is_billable, status, approved_by)
     values
-      ('20000000-0000-4000-8000-000000000004', v_emp_id,  v_prj_core, v_cur_mon_1, 40.00, 'PostgreSQL migration & RLS test suite',   'approved',  v_pm_id),
-      ('20000000-0000-4000-8000-000000000005', v_maya_id, v_prj_fin,  v_cur_mon_1, 36.00, 'Settlement reconciliation worker',        'approved',  v_pm_id),
-      ('20000000-0000-4000-8000-000000000006', v_emp_id,  v_prj_fin,  v_cur_mon_2, 24.00, 'Stripe adapter unit & integration tests', 'submitted', null),
-      ('20000000-0000-4000-8000-000000000007', v_liam_id, v_prj_ai,   v_cur_mon_2, 30.00, 'Vector search benchmarking',              'submitted', null),
-      ('20000000-0000-4000-8000-000000000008', v_emp_id,  v_prj_core, v_cur_mon_2, 12.00, 'UI classic theme integration (WIP)',      'draft',     null);
+      ('20000000-0000-4000-8000-000000000004', v_emp_id,  v_prj_core, v_cur_mon_1, 40.00, 'PostgreSQL migration & RLS test suite',   false, 'approved',  v_pm_id),
+      ('20000000-0000-4000-8000-000000000005', v_maya_id, v_prj_fin,  v_cur_mon_1, 36.00, 'Settlement reconciliation worker',        true,  'approved',  v_pm_id),
+      ('20000000-0000-4000-8000-000000000006', v_emp_id,  v_prj_fin,  v_cur_mon_2, 24.00, 'Stripe adapter unit & integration tests', true,  'submitted', null),
+      ('20000000-0000-4000-8000-000000000007', v_liam_id, v_prj_ai,   v_cur_mon_2, 30.00, 'Vector search benchmarking',              true,  'submitted', null),
+      ('20000000-0000-4000-8000-000000000008', v_emp_id,  v_prj_core, v_cur_mon_2, 12.00, 'UI classic theme integration (WIP)',      false, 'draft',     null);
   end if;
 
   -- Current-month leave requests (1 pending submitted, 1 draft)
