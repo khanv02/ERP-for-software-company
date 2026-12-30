@@ -4,91 +4,102 @@
 
 # ERP for Software Companies
 
-**Hệ thống ERP tự vận hành (Self-Hosted) cho công ty phần mềm — gom Quản trị, Nhân sự, Dự án, Kế toán kép và Báo cáo về một nguồn dữ liệu duy nhất.**
+**Self-hosted Modular Monolith ERP cho công ty phần mềm — quản lý Admin, HR, Projects, Double-Entry Accounting và Reports trên một nguồn dữ liệu duy nhất.**
 
 <p>
-  <img src="https://img.shields.io/badge/Next.js-15-000000?logo=nextdotjs" alt="Next.js" />
-  <img src="https://img.shields.io/badge/NestJS-12-e0234e?logo=nestjs" alt="NestJS" />
+  <img src="https://img.shields.io/badge/Next.js-15-000000?logo=nextdotjs" alt="Next.js 15" />
+  <img src="https://img.shields.io/badge/NestJS-12-e0234e?logo=nestjs" alt="NestJS 12" />
   <img src="https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript" alt="TypeScript" />
-  <img src="https://img.shields.io/badge/PostgreSQL-16-4169e1?logo=postgresql&logoColor=white" alt="PostgreSQL" />
-  <img src="https://img.shields.io/badge/Redis-7-dc382d?logo=redis&logoColor=white" alt="Redis" />
-  <img src="https://img.shields.io/badge/Docker-Compose-2496ed?logo=docker&logoColor=white" alt="Docker" />
+  <img src="https://img.shields.io/badge/PostgreSQL-16-4169e1?logo=postgresql&logoColor=white" alt="PostgreSQL 16" />
+  <img src="https://img.shields.io/badge/Redis-7-dc382d?logo=redis&logoColor=white" alt="Redis 7" />
+  <img src="https://img.shields.io/badge/Docker-Compose-2496ed?logo=docker&logoColor=white" alt="Docker Compose" />
 </p>
 
 </div>
 
 ---
 
-## Tổng quan
+## Kiến trúc & Tech Stack
 
-Dự án được xây dựng theo kiến trúc **Modular Monolith** không phụ thuộc dịch vụ BaaS ngoài:
-
-- **Một nguồn dữ liệu duy nhất:** PostgreSQL 16 bảo vệ bằng **Row-Level Security (RLS)**, triggers bất biến cho dữ liệu đã khóa sổ và sổ kế toán kép tự cân bằng.
-- **Nhanh & an toàn:** Redis 7 xử lý cache-aside, rate limiting, thu hồi JWT tức thì, khóa đăng nhập sai nhiều lần và `Idempotency-Key` cho giao dịch tài chính (tự chuyển về PostgreSQL nếu Redis tắt).
-- **Trải nghiệm gọn nhẹ:** Song ngữ **VI / EN**, giao diện **Sáng / Tối**, tìm kiếm toàn cục `Ctrl+K`, hỗ trợ xuất CSV / In PDF.
+- **Frontend:** Next.js 15 (App Router), React 19, TypeScript (`strict`), TanStack React Query (lazy per-feature server state + keyset pagination), SSR RBAC Middleware, song ngữ `VI/EN`, Dual-Theme.
+- **Backend (BFF):** NestJS 12, REST API `/api/v1/*`, `pg` (parameterized SQL), Zod validation (`@erp/shared`), `HttpOnly` JWT Cookie + `scrypt`, keyset/cursor pagination và server-side SQL aggregation (`/reports/aging`, `/reports/utilization`, `/notifications/summary`), OpenAPI/Swagger.
+- **Database:** PostgreSQL 16 với **Row-Level Security (RLS)** (`erp_app` `NOBYPASSRLS`), immutability triggers, `DEFERRABLE` double-entry balance trigger, PL/pgSQL RPCs, composite cursor indexes và `pg_trgm`/`unaccent` full-text search.
+- **Cache & Security:** Redis 7 cho versioned cache-aside (dashboard, reports, aging, utilization, notifications, search), distributed rate limiting, login lockout, JWT revocation và `Idempotency-Key` (tự động fallback về PostgreSQL khi Redis offline).
 
 ---
 
-## Chạy nhanh
+## Quick Start
 
-### Cách 1: Chạy Local Dev (hot-reload)
+**Yêu cầu:** `Node.js >= 22`, `pnpm >= 9`, `Docker` + `Docker Compose`.
+
+### Local Development (hot-reload)
 ```bash
+cp .env.example .env
 pnpm install
 docker compose -f docker/docker-compose.yml up -d postgres redis
 pnpm dev
 ```
 
-### Cách 2: Chạy trọn bộ bằng Docker
+### Full Docker Stack
 ```bash
 docker compose -f docker/docker-compose.yml up --build
 ```
 
-- **Ứng dụng Web:** `http://localhost:3000/login`
-- **Tài liệu API (Swagger):** `http://localhost:4000/api/docs`
-- **Kiểm tra trạng thái:** `http://localhost:4000/health`
+### Services & Ports
 
-> Cấu hình biến môi trường xem trong [`.env.example`](.env.example).
-
----
-
-## 5 vai trò & Tài khoản Demo
-
-Trang `/login` có sẵn nút đăng nhập nhanh 1-click (**Live Demo** qua API thật hoặc **Dev Mode** offline khi chạy local). Mật khẩu chung: **`Password123!`**.
-
-| Vai trò | Email | Phạm vi chính |
+| Service | Port | Endpoint |
 | :--- | :--- | :--- |
-| **Admin** | `admin@acme.dev` | Toàn quyền, quản lý người dùng, cấu hình, phân quyền & Audit Logs |
-| **HR** | `hr@acme.dev` | Nhân sự, duyệt nghỉ phép, hiệu suất đội ngũ & chốt kỳ lương |
-| **Finance** | `finance@acme.dev` | Sổ kế toán kép, hóa đơn AR/AP, thanh toán, Credit Note & báo cáo tài chính |
-| **PM** | `pm@acme.dev` | Dự án phụ trách, Kanban công việc, ngân sách giờ & duyệt timesheet |
-| **Employee** | `employee@acme.dev` | Công việc cá nhân, chấm công, nghỉ phép, lịch công ty, phiếu lương & hồ sơ |
+| **Frontend** | `3000` | `http://localhost:3000/login` |
+| **Backend API** | `4000` | `http://localhost:4000/api/v1` |
+| **Swagger UI** | `4000` | `http://localhost:4000/api/docs` |
+| **Healthcheck** | `4000` | `http://localhost:4000/health` |
+| **PostgreSQL** | `5432` | `localhost:5432` (`erp`) |
+| **Redis** | `6379` | `localhost:6379` |
+
+> Biến môi trường mẫu xem tại [`.env.example`](.env.example).
 
 ---
 
-## Cấu trúc dự án
+## RBAC & Tài khoản Demo
 
-| Thư mục | Vai trò |
+Trang `/login` hỗ trợ đăng nhập 1-click ở cả **Live Demo** (gọi NestJS + PostgreSQL thật) và **Dev Mode** (mock sandbox offline, chỉ bật ở môi trường dev). Mật khẩu chung: **`Password123!`**.
+
+| Role | Email | Scope |
+| :--- | :--- | :--- |
+| `admin` | `admin@acme.dev` | Toàn quyền hệ thống, user provisioning, RBAC matrix, settings & `audit_logs` |
+| `hr` | `hr@acme.dev` | Directory, leave approval, team utilization & atomic payroll lock |
+| `finance` | `finance@acme.dev` | Chart of Accounts, AR/AP invoices, credit notes, double-entry ledger & aging reports |
+| `pm` | `pm@acme.dev` | Owned projects, Kanban tasks, budget burn, team workload & timesheet approval |
+| `employee` | `employee@acme.dev` | My Tasks, timesheets, leave requests, calendar, payslips (CSV/PDF) & profile |
+
+---
+
+## Cấu trúc Monorepo
+
+| Workspace / Dir | Mô tả |
 | :--- | :--- |
-| `frontend/` | Ứng dụng Next.js 15 (App Router, SSR RBAC, React Query, UI theo từng phân hệ) |
-| `backend/` | NestJS 12 REST API (`/api/v1/*`, xác thực JWT HttpOnly, phân quyền & Swagger) |
-| `shared/` | Gói `@erp/shared` — Zod schemas, kiểu dữ liệu và luật nghiệp vụ dùng chung FE & BE |
-| `db/` | Migrations SQL (schema, RLS, triggers, RPCs, search index) và dữ liệu mẫu (`seed.sql`) |
-| `docker/` | Dockerfile và `docker-compose.yml` khởi chạy toàn hệ thống |
+| `frontend/` | Next.js 15 App Router, middleware RBAC, TanStack Query hooks và domain feature slices |
+| `backend/` | NestJS 12 REST BFF, guards/interceptors, DB/Redis infra và domain modules |
+| `shared/` | Package `@erp/shared` — Zod contracts, DTOs, `ROLE_ROUTES` và business rules |
+| `db/` | SQL migrations, `migrate.mjs` runner và `seed.sql` |
+| `docker/` | `docker-compose.yml`, `frontend.Dockerfile`, `backend.Dockerfile` |
 
 ---
 
-## Lệnh thường dùng
+## Scripts
 
 ```bash
-pnpm dev                # Chạy đồng thời Frontend (:3000) và Backend (:4000)
-pnpm typecheck          # Kiểm tra TypeScript toàn monorepo
-pnpm build              # Build toàn bộ packages
-node db/migrate.mjs     # Chạy migration mới (thêm --seed để nạp lại dữ liệu mẫu)
-pnpm -r test            # Chạy unit tests các workspace
+pnpm dev                     # Chạy song song Frontend (:3000) và Backend (:4000)
+pnpm dev:fe                  # Chỉ chạy Frontend (:3000)
+pnpm dev:be                  # Chỉ chạy Backend (:4000)
+pnpm typecheck               # Kiểm tra TypeScript strict toàn monorepo
+pnpm build                   # Build @erp/shared, backend và frontend
+node db/migrate.mjs          # Chạy SQL migrations (thêm --seed để nạp seed.sql)
+pnpm build && pnpm -r test   # Build và chạy unit tests các workspaces
 ```
 
-## Tài liệu liên quan
+## Tài liệu kỹ thuật
 
-- [`SPEC.md`](SPEC.md) — Đặc tả kiến trúc, bất biến hệ thống và danh sách API
-- [`AGENTS.md`](AGENTS.md) — Quy ước code và luồng làm việc trong repo
-- [`docs/diagrams/`](docs/diagrams/) — Sơ đồ kiến trúc, cơ sở dữ liệu và quy trình nghiệp vụ
+- [`SPEC.md`](SPEC.md) — Architecture constraints, invariants (`§V`) và API interfaces (`§I`)
+- [`AGENTS.md`](AGENTS.md) — Code conventions, workspace boundaries và Git workflow
+- [`docs/diagrams/`](docs/diagrams/) — Architecture, Database ER và Invoice Lifecycle diagrams

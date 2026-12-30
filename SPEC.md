@@ -50,6 +50,9 @@ Build self-hosted Connected Modular Monolith ERP unifying Admin, Master Data, HR
 - `GET|POST|PATCH /api/v1/invoices` & `POST /:id/{approve|pay|credit-note}` → `finance|admin` (idempotent via `Idempotency-Key`, Slack alert on approve/pay, `?q=` supported)
 - `GET|POST /api/v1/journal-entries` → `finance|admin` (idempotent via `Idempotency-Key`, `?q=` supported)
 - `GET /api/v1/dashboard` & `GET /api/v1/reports` → role-filtered KPIs & reports (versioned Redis cache-aside, PM keys include `userId`)
+- `GET /api/v1/reports/aging` → `admin|finance` SQL `GROUP BY` AR/AP aging buckets across 100% of approved unpaid invoices (versioned Redis cache-aside)
+- `GET /api/v1/reports/utilization` → `admin|hr|pm` PostgreSQL CTE weekly hours & leave utilization per employee (`pm` scoped to own projects via `erp_app` RLS, least-privilege `position: null`; versioned Redis cache-aside)
+- `GET /api/v1/notifications/summary` → all roles lightweight SQL `COUNT(*)` badges & latest locked/open payroll periods for Topbar (versioned Redis cache-aside keyed by `role:userId`)
 
 ### §I.ui (`frontend/src/app/`)
 - `/login` → email/password sign-in + optional demo 1-click login; `/auth/set-password` for invited users.
@@ -87,6 +90,7 @@ T25|x|Implement Redis Tier 1 & Tier 2: `RedisThrottlerStorage`, L1-first FX stam
 T26|x|Add Global Search (`0004_search_indexes.sql`, `GET /api/v1/search`, Topbar `Ctrl+K`, server-side `?q=` across list pages), Resend/Slack `NotificationService`, and Print/PDF + Payslip CSV exports|V3,V9,V11,V15
 T27|x|Add Vuexy-inspired grouped Sidebar & Dashboard (Statistics + diverging P&L Revenue Report), Admin Roles & Permissions Matrix, Company Calendar (`/calendar`), and Project Kanban Board (`0005_project_tasks.sql`, `/api/v1/tasks`)|V2,V3,V9,V10,V11
 T28|x|Phase A role upgrades & audit hardening: Employee 6-page Sidebar split (`/my-workspace/{timesheets,leaves,payslips,profile}`), PM Budget Burn & Team Workload, HR Utilization & Burnout (`computeTeamUtilization`), Finance AR/AP Aging (`computeAgingBuckets`), `0006_fix_pm_task_update_rls.sql`, tightened UI copy, minimalist monochrome `</>` logo|V2,V3,V5,V9,V10,V11
+T29|x|Migrate FE server state from monolithic `erp-store.tsx` to colocated TanStack Query hooks (`erpKeys`) & add SQL+Redis aggregation endpoints (`/reports/aging`, `/reports/utilization`, `/notifications/summary`) removing 50-row client caps in Reports, Projects, HR, and Topbar|V2,V3,V9,V10,V15
 
 ## §B Bugs
 id|date|cause|fix
