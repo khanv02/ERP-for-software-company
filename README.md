@@ -30,10 +30,11 @@
 
 ## Quick Start
 
-**Yêu cầu:** `Node.js >= 20`, `pnpm >= 9`, `Docker` + `Docker Compose`.
+**Yêu cầu:** `Node.js >= 22`, `pnpm >= 9`, `Docker` + `Docker Compose`.
 
 ### Local Development (hot-reload)
 ```bash
+cp .env.example .env
 pnpm install
 docker compose -f docker/docker-compose.yml up -d postgres redis
 pnpm dev
@@ -94,7 +95,7 @@ pnpm dev:be             # Chỉ chạy Backend (:4000)
 pnpm typecheck          # Kiểm tra TypeScript strict toàn monorepo
 pnpm build              # Build @erp/shared, backend và frontend
 node db/migrate.mjs     # Chạy SQL migrations (thêm --seed để nạp seed.sql)
-pnpm -r test            # Chạy unit tests của các workspaces
+pnpm build && pnpm -r test   # Build và chạy unit tests các workspaces
 ```
 
 ## Tài liệu kỹ thuật

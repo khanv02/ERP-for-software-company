@@ -3,7 +3,7 @@
 ## 1. Project Context & Tech Stack
 **ERP for a software company** built as a **Connected Modular Monolith**, unifying HR, PM, Finance, Audit, and Admin on a single source of truth (**PostgreSQL 16 + Redis 7**).
 
-- **Runtime & Package Manager:** Node.js `>=20.0.0`, `pnpm` workspaces (`>=9.0.0`).
+- **Runtime & Package Manager:** Node.js `>=22.0.0`, `pnpm` workspaces (`>=9.0.0`).
 - **Frontend (`frontend/`):** Next.js `^15.2.0` (App Router), React `^19.0.0`, TypeScript `^5.8.2`, `@tanstack/react-query`, `gsap`, `lucide-react` `^1.88.0`.
 - **Backend (`backend/`):** NestJS `^12.6.3` (`@nestjs/platform-express`), TypeScript `^5.8.2`, `pg` (node-postgres), `ioredis`, `jsonwebtoken`, `cookie-parser`, `helmet`, `@nestjs/throttler`, `@nestjs/swagger`, Zod `^3.24.2`.
 - **Shared (`shared/`):** `@erp/shared` package containing Zod `^3.24.2`, shared TypeScript types/DTOs, and constants.
@@ -35,15 +35,15 @@ erp/
 ├── .github/workflows/    # GitHub Actions CI (Postgres 16 + Redis 7 + unit & integration tests)
 ├── db/
 │   ├── init/             # 00-init-erp.sh (Docker Postgres auto-init)
-│   ├── migrations/       # 0001_schema .. 0004_search_indexes (RLS, triggers, RPCs, pg_trgm/unaccent)
+│   ├── migrations/       # 0001_schema .. 0006_fix_pm_task_update_rls (RLS, triggers, RPCs, pg_trgm, project_tasks)
 │   ├── migrate.mjs       # Idempotent migration & seed runner
 │   └── seed.sql          # Demo data + 5 role accounts (scrypt hashes)
 ├── docker/               # docker-compose.yml, frontend.Dockerfile, backend.Dockerfile
-├── docs/                 # Banner, screenshots, Figma refs & rendered Mermaid diagrams
+├── docs/                 # Minimalist banner.svg, Figma refs & rendered Mermaid diagrams
 ├── shared/src/
 │   ├── index.ts          # Barrel export
 │   ├── constants.ts      # ROLES, APPROVAL_STATUSES, ROLE_ROUTES
-│   ├── contracts/        # Single-source Zod schemas + DTOs (common, auth, admin, master-data, hr, projects, transactions, reports, search)
+│   ├── contracts/        # Single-source Zod schemas + DTOs (common, auth, admin, master-data, hr, projects, tasks, transactions, reports, search)
 │   └── domain/           # Pure shared business rules (hr-rules.ts: lock/approve/submit)
 ├── backend/src/
 │   ├── main.ts           # NestJS bootstrap
@@ -55,13 +55,13 @@ erp/
 │   │   ├── security/     # jwt-auth.guard, roles.guard, app-throttler.guard, decorators, auth.types, password
 │   │   ├── infra/        # database.module, database.service, redis.service, redis-throttler.storage, audit.service, notification.service
 │   │   └── http/         # all-exceptions.filter, idempotency.interceptor, zod-validation.pipe, errors, cursor
-│   └── modules/          # auth/, admin/, master-data/, projects/, hr/, transactions/, reports/, search/
+│   └── modules/          # auth/, admin/, master-data/, projects/ (+tasks), hr/, transactions/, reports/, search/
 └── frontend/src/
     ├── middleware.ts     # SSR RBAC route guard (4s timeout to /api/v1/me)
-    ├── app/              # Next.js App Router (login/, set-password/, health/, dev-mode/, (app)/{dashboard,admin,master-data,hr,projects,transactions,reports,my-workspace})
+    ├── app/              # Next.js App Router (icon.svg, login/, set-password/, health/, dev-mode/, (app)/{dashboard,calendar,admin,master-data,hr,projects,transactions,reports,my-workspace/{timesheets,leaves,payslips,profile}})
     ├── features/         # Colocated domain slices (<domain>/{*-view.tsx, *-modals.tsx, api.ts, mock-data.ts})
-    ├── components/       # Shared UI reused across >= 2 features (layout/ incl. global-search, ui/)
-    └── lib/              # api-client, app-providers, erp-store, role-context, theme-context, currency-context, company-settings, use-query-search, csv, paginate, i18n/
+    ├── components/       # Shared UI reused across >= 2 features (layout/ incl. global-search, ui/ incl. brand-logo)
+    └── lib/              # api-client, app-providers, erp-store, erp-analytics, role-context, theme-context, currency-context, company-settings, use-query-search, csv, paginate, i18n/
 ```
 
 ---
