@@ -1,8 +1,15 @@
 import { z } from 'zod';
-import { ROLES } from '../constants.js';
+import { PERMISSIONS, ROLE_SLUG_RE } from '../constants.js';
 import { idSchema, usdSchema } from './common.js';
 
-export const roleSchema = z.enum(ROLES);
+export const permissionCodeSchema = z.enum(PERMISSIONS);
+
+export const roleSchema = z
+  .string()
+  .trim()
+  .min(2)
+  .max(32)
+  .regex(ROLE_SLUG_RE, 'Role slug must start with a letter and use lowercase letters, numbers, hyphens, or underscores');
 
 export const loginSchema = z.object({
   email: z.string().trim().email(),
@@ -24,6 +31,8 @@ export const profileSchema = z.object({
   fullName: z.string().min(1),
   email: z.string().email(),
   role: roleSchema,
+  roleName: z.string().optional(),
+  permissions: z.array(permissionCodeSchema).optional(),
   departmentId: idSchema.nullable(),
   position: z.string().nullable(),
   contractType: z.enum(CONTRACT_TYPES),

@@ -1,6 +1,36 @@
 import { z } from 'zod';
 import { cursorQuerySchema, idSchema, timestampSchema, usdAmountSchema } from './common.js';
-import { CONTRACT_TYPES, PROFILE_STATUSES, roleSchema } from './auth.js';
+import { CONTRACT_TYPES, permissionCodeSchema, PROFILE_STATUSES, roleSchema } from './auth.js';
+
+/** Dynamic RBAC role definition (GET /api/v1/roles). */
+export const roleDefinitionSchema = z.object({
+  slug: roleSchema,
+  name: z.string().trim().min(2).max(60),
+  description: z.string().trim().max(240).nullable(),
+  isSystem: z.boolean(),
+  permissions: z.array(permissionCodeSchema),
+  userCount: z.number().int().nonnegative(),
+  createdAt: timestampSchema,
+  updatedAt: timestampSchema,
+});
+export type RoleDefinition = z.infer<typeof roleDefinitionSchema>;
+
+/** POST /api/v1/roles */
+export const createRoleSchema = z.object({
+  slug: roleSchema,
+  name: z.string().trim().min(2).max(60),
+  description: z.string().trim().max(240).nullable().optional(),
+  permissions: z.array(permissionCodeSchema).default([]),
+});
+export type CreateRoleInput = z.infer<typeof createRoleSchema>;
+
+/** PATCH /api/v1/roles/:slug */
+export const updateRoleSchema = z.object({
+  name: z.string().trim().min(2).max(60).optional(),
+  description: z.string().trim().max(240).nullable().optional(),
+  permissions: z.array(permissionCodeSchema).optional(),
+});
+export type UpdateRoleInput = z.infer<typeof updateRoleSchema>;
 
 /** POST /api/v1/users — admin provisions a user (no public signup). */
 export const inviteUserSchema = z.object({
