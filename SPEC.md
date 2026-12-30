@@ -30,6 +30,7 @@ Build self-hosted Connected Modular Monolith ERP unifying Admin, Master Data, HR
 - `0005_project_tasks.sql`: `project_tasks` Kanban table, `erp_app` RLS policies (admin/pm/employee), board & `pg_trgm` indexes.
 - `0006_fix_pm_task_update_rls.sql`: allow `pm` assigned to task on other project → update `status|position` under RLS.
 - `0007_psa_project_billing.sql`: `projects.billing_rate_usd`, `timesheets.{is_billable,billed_invoice_id}` + CHECK constraint, `prevent_locked_timesheet_mutation()` (supports Order A bill, Order B payroll-lock, Order C credit-note unbill), `rpc_reverse_invoice` unbilling, owner RLS `billed_invoice_id IS NULL`, atomic `rpc_generate_project_invoice`.
+- `0008_dynamic_rbac.sql`: `roles`, `permissions` (25 orthogonal codes), `role_permissions`, `executive` read-only role, FK `profiles.role → roles.slug`, system-role & admin lockout triggers, `private.has_permission(text)` / `private.is_active_user()`, dynamic RLS across all 13 tables.
 
 ### §I.api (`backend/` NestJS BFF `/api/v1/*`)
 - Envelope: `200/201 { data, meta?: { nextCursor: string | null, limit: number } }` | `4xx/5xx { error: { code: string, message: string, details?: unknown } }`
@@ -38,7 +39,8 @@ Build self-hosted Connected Modular Monolith ERP unifying Admin, Master Data, HR
 - `POST /api/v1/auth/{login|logout|change-password}` → HttpOnly cookie JWT + per-email lockout (`5` fails / 15m → `429`)
 - `GET /api/v1/me` → `200 { data: Profile }`
 - `GET /api/v1/search?q=<1..100>&limit=<1..10>` → RLS-scoped global search across allowed entities (Redis cached 30s)
-- `GET|POST|PATCH /api/v1/users` → `admin` (`POST` sends Resend invite email when configured); `GET /api/v1/audit-logs` → `admin`
+- `GET|POST|PATCH /api/v1/users` → `admin` (`POST` sends Resend invite email when configured); `GET /api/v1/audit-logs` → `admin:audit_logs`
+- `GET|POST|PATCH|DELETE /api/v1/roles` → `admin:roles` (`GET` also `admin:users`); live CRUD + Redis `auth:profile` invalidation for all affected users + system/in-use role protection
 - `GET|PUT /api/v1/company-settings` → read all roles (Redis cached); replace `admin`
 - `GET /api/v1/fx-rates` → public cached USD/VND/EUR spot rates (L1 + Redis + stampede dedup)
 - `GET|POST|PATCH /api/v1/departments` → read `admin|hr|finance|pm`; write `admin|hr` (`?q=` supported)
@@ -84,6 +86,7 @@ Build self-hosted Connected Modular Monolith ERP unifying Admin, Master Data, HR
 - `V14`: `createLeaveRequestSchema` computes Mon–Fri working days from `[startDate, endDate]`; rejects weekend-only ranges; `0.5` allowed only when `startDate === endDate` is a working day.
 - `V15`: `∀` Redis-cached role/user data (`dashboard`, `reports`, `search`, `auth:profile`) → cache key ! encode caller authorization scope (`userId` for `pm`/user-scoped data); Redis outage → graceful fallback to PostgreSQL.
 - `V16`: `∀` billable timesheet (`is_billable = true`, `status ∈ {'approved','locked'}`) → `billed_invoice_id` transitions strictly atomic via `rpc_generate_project_invoice` (`FOR UPDATE` ordered by `id`, prevents double-billing) & cleared only by `rpc_reverse_invoice` on AR credit-note reversal; billed timesheet `⊥` edit/delete.
+- `V17`: `∀` `/api/v1/*` permission-gated endpoint & PostgreSQL RLS policy → authorize via dynamic `role_permissions` (`@RequirePermission` + `private.has_permission(perm)`); role mutation invalidates Redis `auth:profile` for all assigned users & bumps `reports:version`; `admin` permissions & `is_system` roles `⊥` remove/delete (`409`).
 
 ## §T Tasks
 id|status|task|cites
@@ -96,6 +99,7 @@ T27|x|Add Vuexy-inspired grouped Sidebar & Dashboard (Statistics + diverging P&L
 T28|x|Phase A role upgrades & audit hardening: Employee 6-page Sidebar split (`/my-workspace/{timesheets,leaves,payslips,profile}`), PM Budget Burn & Team Workload, HR Utilization & Burnout (`computeTeamUtilization`), Finance AR/AP Aging (`computeAgingBuckets`), `0006_fix_pm_task_update_rls.sql`, tightened UI copy, minimalist monochrome `</>` logo|V2,V3,V5,V9,V10,V11
 T29|x|Migrate FE server state from monolithic `erp-store.tsx` to colocated TanStack Query hooks (`erpKeys`) & add SQL+Redis aggregation endpoints (`/reports/aging`, `/reports/utilization`, `/notifications/summary`) removing 50-row client caps in Reports, Projects, HR, and Topbar|V2,V3,V9,V10,V15
 T30|x|Add PSA Project Billing & Profitability (`0007_psa_project_billing.sql`, `POST /api/v1/projects/:id/generate-invoice`, `GET /api/v1/reports/project-profitability`, billable timesheet checkbox, `BillProjectModal`, Margin cards + CSV export)|V2,V3,V4,V7,V10,V11,V15,V16
+T31|x|Add Dynamic Custom Roles (PBAC): `0008_dynamic_rbac.sql` (`roles`/`permissions`/`role_permissions`, `private.has_permission`, `executive` read-only role), `/api/v1/roles` CRUD with Redis invalidation, `@RequirePermission` across backend, permission-driven middleware/sidebar/views, live Admin Role Builder UI|V1,V2,V3,V10,V15,V17
 
 ## §B Bugs
 id|date|cause|fix
