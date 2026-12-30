@@ -1,8 +1,11 @@
 import type {
   CompanySettings,
+  CreateRoleInput,
   InviteUserInput,
   Paginated,
   Profile,
+  RoleDefinition,
+  UpdateRoleInput,
   UpdateUserInput,
 } from '@erp/shared';
 import { apiFetch } from '@/lib/api-client';
@@ -70,4 +73,29 @@ export function listAuditLogsApi(params: ListAuditLogsParams = {}) {
   if (params.entityType) qs.set('entityType', params.entityType);
   if (params.action) qs.set('action', params.action);
   return apiFetch<Paginated<AuditLogRecord>>(`/api/v1/audit-logs?${qs.toString()}`);
+}
+
+export function fetchRoles() {
+  return apiFetch<{ data: RoleDefinition[] }>('/api/v1/roles');
+}
+
+export function createRoleApi(input: CreateRoleInput) {
+  return apiFetch<{ data: RoleDefinition }>('/api/v1/roles', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateRoleApi(slug: string, input: UpdateRoleInput) {
+  return apiFetch<{ data: RoleDefinition }>(`/api/v1/roles/${encodeURIComponent(slug)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+export function deleteRoleApi(slug: string) {
+  return apiFetch<{ data: { slug: string; deleted: true } }>(
+    `/api/v1/roles/${encodeURIComponent(slug)}`,
+    { method: 'DELETE' },
+  );
 }

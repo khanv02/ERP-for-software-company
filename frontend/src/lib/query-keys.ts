@@ -42,6 +42,8 @@ export const erpKeys = {
   auditLogsAll: ['audit-logs'] as const,
   auditLogs: (sessionKey: number, entityType: string, q: string) =>
     ['audit-logs', sessionKey, entityType, q] as const,
+  rolesAll: ['admin-roles'] as const,
+  roles: (sessionKey: number) => ['admin-roles', sessionKey] as const,
   dashboardAll: ['dashboard'] as const,
   dashboard: (role: string, sessionKey: number) => ['dashboard', role, sessionKey] as const,
   reportsAll: ['reports'] as const,
@@ -93,7 +95,7 @@ export function toActionError(
 }
 
 export function useLiveQueryGate() {
-  const { isDevAuth, role, me, authLoading, authSessionKey } = useRole();
+  const { isDevAuth, role, me, authLoading, authSessionKey, hasPermission } = useRole();
   const liveMode = !isDevAuth;
   const liveReady = liveMode && !authLoading && Boolean(me) && me?.status === 'active';
 
@@ -103,10 +105,14 @@ export function useLiveQueryGate() {
     liveReady,
     role,
     authSessionKey,
-    canUsers: role === 'admin' || role === 'hr' || role === 'pm',
-    canDepartments: role === 'admin' || role === 'hr' || role === 'finance' || role === 'pm',
-    canAccounts: role === 'admin' || role === 'finance' || role === 'hr',
-    canFinance: role === 'admin' || role === 'finance',
+    canUsers:
+      hasPermission('admin:users') ||
+      hasPermission('hr:profiles:read') ||
+      hasPermission('hr:directory:read'),
+    canDepartments: hasPermission('master_data:departments:read'),
+    canAccounts: hasPermission('master_data:accounts:read'),
+    canFinance:
+      hasPermission('finance:invoices:read') || hasPermission('finance:journals:read'),
   };
 }
 

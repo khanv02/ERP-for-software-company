@@ -60,7 +60,11 @@ export function Sidebar() {
   const sidebarRef = useRef<HTMLElement>(null);
 
   const visibleGroups = useMemo<NavGroupDef[]>(() => {
-    if (role === 'employee') {
+    const isSelfServiceOnly =
+      allowedRoutes.length === 2 &&
+      allowedRoutes.includes('/my-workspace') &&
+      allowedRoutes.includes('/calendar');
+    if (isSelfServiceOnly) {
       return [
         {
           key: 'work',
@@ -200,7 +204,7 @@ export function Sidebar() {
         items: group.items.filter((item) => allowedRoutes.includes(item.permissionRoute)),
       }))
       .filter((group) => group.items.length > 0);
-  }, [allowedRoutes, role, t.nav]);
+  }, [allowedRoutes, t.nav]);
 
   // Mount entrance for SVG logo
   const { contextSafe } = useGSAP(

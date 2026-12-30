@@ -53,7 +53,7 @@ type ModalKind = 'journal' | 'invoice' | null;
 export function TransactionsView() {
   const { locale, t } = useLanguage();
   const { formatMoney } = useCurrency();
-  const { role, isDevAuth } = useRole();
+  const { isDevAuth, hasPermission } = useRole();
   const { settings } = useCompanySettings();
   const { data: accounts } = useAccountsQuery();
   const {
@@ -93,7 +93,9 @@ export function TransactionsView() {
   const [reversingInvoice, setReversingInvoice] = useState<StoreInvoice | null>(null);
   const [invoiceError, setInvoiceError] = useState<string | null>(null);
 
-  const canManageInvoices = role === 'admin' || role === 'finance';
+  const canManageInvoices = hasPermission('finance:invoices:approve');
+  const canWriteInvoices = hasPermission('finance:invoices:write');
+  const canWriteJournals = hasPermission('finance:journals:write');
 
   const dateFormat = new Intl.DateTimeFormat(locale === 'vi' ? 'vi-VN' : 'en-GB', {
     day: '2-digit',
@@ -188,14 +190,16 @@ export function TransactionsView() {
           </h2>
 
           <div className={styles.toolbar}>
-            <button
-              type="button"
-              className={styles.cyanBtn}
-              onClick={() => setModal('journal')}
-            >
-              <Plus size={15} aria-hidden />
-              <span>{locale === 'vi' ? 'Bút toán mới' : 'New Entry'}</span>
-            </button>
+            {canWriteJournals && (
+              <button
+                type="button"
+                className={styles.cyanBtn}
+                onClick={() => setModal('journal')}
+              >
+                <Plus size={15} aria-hidden />
+                <span>{locale === 'vi' ? 'Bút toán mới' : 'New Entry'}</span>
+              </button>
+            )}
             <button
               type="button"
               className={styles.cyanIconBtn}
@@ -436,14 +440,16 @@ export function TransactionsView() {
             <h2 id="invoice-title" className={styles.cardTitle}>
               {t.transactionsPage.invoice}
             </h2>
-            <button
-              type="button"
-              className={styles.cyanBtn}
-              onClick={() => setModal('invoice')}
-            >
-              <Plus size={14} aria-hidden />
-              <span>{locale === 'vi' ? 'Tạo hóa đơn' : 'New Invoice'}</span>
-            </button>
+            {canWriteInvoices && (
+              <button
+                type="button"
+                className={styles.cyanBtn}
+                onClick={() => setModal('invoice')}
+              >
+                <Plus size={14} aria-hidden />
+                <span>{locale === 'vi' ? 'Tạo hóa đơn' : 'New Invoice'}</span>
+              </button>
+            )}
           </div>
           {invoiceError && (
             <p className={dataStyles.formError} role="alert" style={{ marginBottom: 10 }}>

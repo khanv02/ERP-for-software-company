@@ -29,8 +29,9 @@ import {
 } from 'lucide-react';
 import {
   CURRENCY_CODES,
+  DEFAULT_ROLE_PERMISSIONS,
+  getDefaultRouteForPermissions,
   ROLES,
-  getDefaultRoute,
   type NotificationSummary,
   type UserRole,
 } from '@erp/shared';
@@ -41,7 +42,7 @@ import { useCurrency } from '@/lib/currency-context';
 import { useDevMockStore } from '@/lib/dev-mock-store';
 import { useLanguage, type Locale } from '@/lib/i18n';
 import { erpKeys, useLiveQueryGate } from '@/lib/query-keys';
-import { ROLE_PROFILES, useRole } from '@/lib/role-context';
+import { getRoleProfileMeta, ROLE_PROFILES, useRole } from '@/lib/role-context';
 import { useTheme } from '@/lib/theme-context';
 import { GlobalSearch } from './global-search';
 import styles from './app-shell.module.css';
@@ -59,6 +60,7 @@ interface DemoSwitchAccount {
 
 const DEMO_SWITCH_ACCOUNTS: readonly DemoSwitchAccount[] = [
   { role: 'admin', email: 'admin@acme.dev' },
+  { role: 'executive', email: 'executive@acme.dev' },
   { role: 'hr', email: 'hr@acme.dev' },
   { role: 'finance', email: 'finance@acme.dev' },
   { role: 'pm', email: 'pm@acme.dev' },
@@ -401,7 +403,9 @@ export function Topbar() {
       const res = await loginApi({ email: account.email, password: DEMO_PASSWORD });
       await refreshSession();
       setOpenPopover(null);
-      router.push(getDefaultRoute(res.data.user.role));
+      const nextPerms =
+        res.data.user.permissions ?? DEFAULT_ROLE_PERMISSIONS[res.data.user.role] ?? [];
+      router.push(getDefaultRouteForPermissions(nextPerms));
       router.refresh();
     } catch (err) {
       if (err instanceof ApiClientError) {
@@ -870,7 +874,7 @@ export function Topbar() {
                     {DEMO_LOGIN_ENABLED && (
                       <div className={styles.switchList}>
                         {DEMO_SWITCH_ACCOUNTS.map((account) => {
-                          const persona = ROLE_PROFILES[account.role];
+                          const persona = getRoleProfileMeta(account.role);
                           const isCurrent =
                             me?.email?.toLowerCase() === account.email.toLowerCase() ||
                             (!me?.email && account.role === role);

@@ -50,16 +50,18 @@ function formatJournalLabel(referenceNo: string, description: string): string {
 
 export function DashboardOverview() {
   const { locale, t } = useLanguage();
-  const { role, isDevAuth } = useRole();
+  const { role, isDevAuth, hasPermission } = useRole();
   const { liveReady, authSessionKey } = useLiveQueryGate();
-  const isExecutive = role === 'admin' || role === 'finance';
-  const { data: accounts } = useAccountsQuery(isExecutive);
-  const { data: journalEntries } = useJournalEntriesQuery(isExecutive);
-  const { data: projects } = useProjectsQuery(isExecutive);
-  const { data: profiles } = useProfilesQuery(isExecutive);
-  const { data: leaveRequests } = useLeaveRequestsQuery(isExecutive);
-  const { data: timesheets } = useTimesheetsQuery(isExecutive);
-  const { data: invoices } = useInvoicesQuery(isExecutive);
+  const isExecutive = hasPermission('reports:finance');
+  const canHr = hasPermission('reports:hr');
+  const canProjects = hasPermission('reports:projects');
+  const { data: accounts } = useAccountsQuery(isExecutive && hasPermission('master_data:accounts:read'));
+  const { data: journalEntries } = useJournalEntriesQuery(isExecutive && hasPermission('finance:journals:read'));
+  const { data: projects } = useProjectsQuery(isExecutive && (hasPermission('projects:read_all') || hasPermission('projects:manage_all')));
+  const { data: profiles } = useProfilesQuery(isExecutive && hasPermission('hr:profiles:read'));
+  const { data: leaveRequests } = useLeaveRequestsQuery(isExecutive && hasPermission('hr:profiles:read'));
+  const { data: timesheets } = useTimesheetsQuery(isExecutive && (hasPermission('projects:read_all') || hasPermission('projects:manage_all')));
+  const { data: invoices } = useInvoicesQuery(isExecutive && hasPermission('finance:invoices:read'));
   const { currency, setCurrency, formatMoney } = useCurrency();
   const walletRef = useRef<HTMLDivElement>(null);
   const sharesRef = useRef<HTMLUListElement>(null);
@@ -130,7 +132,7 @@ export function DashboardOverview() {
     () => {
       if (prevCurrencyRef.current === currency) return;
       prevCurrencyRef.current = currency;
-      if (role !== 'admin' && role !== 'finance') return;
+      if (!isExecutive) return;
       const mm = gsap.matchMedia();
       mm.add('(prefers-reduced-motion: no-preference)', () => {
         gsap.fromTo(
@@ -152,7 +154,7 @@ export function DashboardOverview() {
 
   useGSAP(
     () => {
-      if (role !== 'admin' && role !== 'finance') return;
+      if (!isExecutive) return;
       const mm = gsap.matchMedia();
       mm.add('(prefers-reduced-motion: no-preference)', () => {
         gsap.from('.share-bar-fill', {
@@ -169,12 +171,11 @@ export function DashboardOverview() {
     { scope: sharesRef, dependencies: [role] },
   );
 
-  // Role-scoped dashboard (V2): hide sensitive Finance Wallet from HR & PM
-  if (role === 'hr') {
+  // Role-scoped dashboard (V2): hide sensitive Finance Wallet from non-finance roles
+  if (!isExecutive) {
+    if (canHr) return <HrDashboardView />;
+    if (canProjects) return <PmDashboardView />;
     return <HrDashboardView />;
-  }
-  if (role === 'pm') {
-    return <PmDashboardView />;
   }
 
   const dateFormat = new Intl.DateTimeFormat(locale === 'vi' ? 'vi-VN' : 'en-GB', {

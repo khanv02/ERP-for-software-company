@@ -178,7 +178,7 @@ export function KanbanBoard({
   onLogTimeForTask,
 }: KanbanBoardProps) {
   const { locale } = useLanguage();
-  const { role, profile, me, isDevAuth, authLoading, authSessionKey } = useRole();
+  const { profile, me, isDevAuth, authLoading, authSessionKey, hasPermission } = useRole();
   const { data: projects } = useProjectsQuery();
   const { data: profiles } = useProfilesQuery();
   const queryClient = useQueryClient();
@@ -210,10 +210,11 @@ export function KanbanBoard({
     setTodayIso(toLocalIsoDate(new Date()));
   }, []);
 
-  const canManageTasks = role === 'admin' || role === 'pm';
+  const canManageTasks =
+    hasPermission('projects:manage_all') || hasPermission('projects:manage_own');
   const showManagement = canManageTasks && !personalMode;
   const canMoveTask = (task: ProjectTask): boolean =>
-    canManageTasks || (role === 'employee' && task.assigneeId === profile.profileId);
+    canManageTasks || task.assigneeId === profile.profileId;
 
   const liveEnabled = !isDevAuth && !authLoading && Boolean(me) && me?.status === 'active';
   const effectiveProjectFilter = personalMode ? '' : projectFilter;

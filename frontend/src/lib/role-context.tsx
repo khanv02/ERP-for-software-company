@@ -13,11 +13,13 @@ import {
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import {
-  ROLE_ROUTES,
-  canAccessRoute,
-  getDefaultRoute,
+  canAccessRouteWithPermissions,
+  DEFAULT_ROLE_PERMISSIONS,
+  getDefaultRouteForPermissions,
+  getRoutesForPermissions,
   isUserRole,
   type AppRoute,
+  type PermissionCode,
   type Profile,
   type UserRole,
 } from '@erp/shared';
@@ -34,7 +36,7 @@ export interface RoleProfile {
 }
 
 // Dev-only persona map for the isolated /dev sandbox; replaced by GET /api/v1/me in live mode.
-export const ROLE_PROFILES: Record<UserRole, RoleProfile> = {
+export const ROLE_PROFILES: Record<string, RoleProfile> = {
   admin: {
     profileId: '11111111-1111-4111-8111-111111111101',
     name: 'Khang Pham',
@@ -75,13 +77,40 @@ export const ROLE_PROFILES: Record<UserRole, RoleProfile> = {
     labelEn: 'Employee',
     labelVi: 'Nhân viên',
   },
+  executive: {
+    profileId: '11111111-1111-4111-8111-111111111108',
+    name: 'Elena Sterling',
+    initial: 'E',
+    accent: '#38bdf8',
+    labelEn: 'Executive',
+    labelVi: 'Ban điều hành',
+  },
 };
+
+export function getRoleProfileMeta(role: UserRole): RoleProfile {
+  return (
+    ROLE_PROFILES[role] ?? {
+      profileId: '',
+      name: role,
+      initial: role.trim().charAt(0).toUpperCase() || 'U',
+      accent: '#818cf8',
+      labelEn: role
+        .split(/[_-]+/)
+        .filter(Boolean)
+        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+        .join(' '),
+      labelVi: role,
+    }
+  );
+}
 
 interface RoleContextValue {
   role: UserRole;
   setRole: (role: UserRole) => void;
   profile: RoleProfile;
   me: Profile | null;
+  permissions: readonly PermissionCode[];
+  hasPermission: (perm: PermissionCode) => boolean;
   allowedRoutes: readonly AppRoute[];
   defaultRoute: AppRoute;
   canAccess: (pathname: string) => boolean;
@@ -110,12 +139,13 @@ function writeDevModeCookie(enabled: boolean): void {
 }
 
 function toRoleProfile(data: Profile): RoleProfile {
-  const base = ROLE_PROFILES[data.role];
+  const base = getRoleProfileMeta(data.role);
   return {
     ...base,
     profileId: data.id,
     name: data.fullName,
     initial: data.fullName.trim().charAt(0).toUpperCase() || base.initial,
+    ...(data.roleName ? { labelEn: data.roleName, labelVi: data.roleName } : {}),
   };
 }
 
@@ -295,15 +325,29 @@ export function RoleProvider({ children }: { children: ReactNode }) {
     [devMode],
   );
 
+  const permissions = useMemo<readonly PermissionCode[]>(() => {
+    if (!devMode && me && Array.isArray(me.permissions)) {
+      return me.permissions;
+    }
+    return DEFAULT_ROLE_PERMISSIONS[role] ?? [];
+  }, [devMode, me, role]);
+
+  const hasPermission = useCallback(
+    (perm: PermissionCode) => permissions.includes(perm),
+    [permissions],
+  );
+
   const value = useMemo<RoleContextValue>(() => {
     return {
       role,
       setRole,
-      profile: liveProfile ?? ROLE_PROFILES[role],
+      profile: liveProfile ?? getRoleProfileMeta(role),
       me,
-      allowedRoutes: ROLE_ROUTES[role],
-      defaultRoute: getDefaultRoute(role),
-      canAccess: (pathname: string) => canAccessRoute(role, pathname),
+      permissions,
+      hasPermission,
+      allowedRoutes: getRoutesForPermissions(permissions),
+      defaultRoute: getDefaultRouteForPermissions(permissions),
+      canAccess: (pathname: string) => canAccessRouteWithPermissions(permissions, pathname),
       isDevAuth: devMode,
       canToggleDevMode: IS_DEV_RUNTIME,
       authLoading,
@@ -316,9 +360,11 @@ export function RoleProvider({ children }: { children: ReactNode }) {
     authLoading,
     authSessionKey,
     devMode,
+    hasPermission,
     liveProfile,
     logout,
     me,
+    permissions,
     refreshSession,
     role,
     setDevMode,

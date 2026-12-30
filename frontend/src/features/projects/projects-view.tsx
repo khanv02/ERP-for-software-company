@@ -79,8 +79,16 @@ const OVERLOAD_WEEKLY_HOURS = 45;
 export function ProjectsView() {
   const { locale, t } = useLanguage();
   const { formatMoney } = useCurrency();
-  const { role, profile, isDevAuth } = useRole();
+  const { role, profile, isDevAuth, hasPermission } = useRole();
   const { liveReady, authSessionKey } = useLiveQueryGate();
+  const canManageProjects =
+    hasPermission('projects:manage_all') || hasPermission('projects:manage_own');
+  const canManageAllProjects = hasPermission('projects:manage_all');
+  const canReadAllProjects =
+    hasPermission('projects:read_all') || canManageAllProjects;
+  const canBillProjects = hasPermission('projects:bill');
+  const canSeeUtilization =
+    hasPermission('reports:hr') || hasPermission('reports:projects');
   const { data: profiles } = useProfilesQuery();
   const projectsQuery = useProjectsQuery();
   const timesheetsQuery = useTimesheetsQuery();
@@ -89,9 +97,10 @@ export function ProjectsView() {
   const { data: liveUtilization } = useQuery({
     queryKey: erpKeys.utilization(role, authSessionKey),
     queryFn: fetchUtilizationReport,
-    enabled: liveReady,
+    enabled: liveReady && canSeeUtilization,
   });
-  const canSeeProfitability = role === 'admin' || role === 'finance' || role === 'pm';
+  const canSeeProfitability =
+    hasPermission('reports:projects') || hasPermission('reports:finance');
   const { invoices: devInvoices } = useDevMockStore();
   const { data: liveProfitability } = useQuery({
     queryKey: erpKeys.profitability(role, authSessionKey),
@@ -151,10 +160,9 @@ export function ProjectsView() {
     [profiles],
   );
   const [selectedPmId, setSelectedPmId] = useState('');
-  const effectivePmId =
-    role === 'pm'
-      ? profile.profileId
-      : (selectedPmId || pmCandidates[0]?.id || profile.profileId);
+  const effectivePmId = !canManageAllProjects
+    ? profile.profileId
+    : (selectedPmId || pmCandidates[0]?.id || profile.profileId);
 
   const activeProjectsCount = projects.filter((p) => p.status === 'active').length;
   const activePeriod = useMemo(
@@ -183,9 +191,10 @@ export function ProjectsView() {
       timesheets,
       profiles,
       devInvoices,
-      role === 'pm' ? profile.profileId : null,
+      !canReadAllProjects ? profile.profileId : null,
     );
   }, [
+    canReadAllProjects,
     canSeeProfitability,
     devInvoices,
     isDevAuth,
@@ -193,7 +202,6 @@ export function ProjectsView() {
     profile.profileId,
     profiles,
     projects,
-    role,
     timesheets,
   ]);
 
@@ -413,17 +421,19 @@ export function ProjectsView() {
               />
               <Search size={15} aria-hidden />
             </label>
-            <button
-              type="button"
-              className={styles.primaryBtn}
-              onClick={() => {
-                setFormError(null);
-                setModalOpen(true);
-              }}
-            >
-              <FolderPlus size={15} aria-hidden />
-              {t.projectsPage.newProject}
-            </button>
+            {canManageProjects && (
+              <button
+                type="button"
+                className={styles.primaryBtn}
+                onClick={() => {
+                  setFormError(null);
+                  setModalOpen(true);
+                }}
+              >
+                <FolderPlus size={15} aria-hidden />
+                {t.projectsPage.newProject}
+              </button>
+            )}
           </div>
         </div>
 
@@ -491,7 +501,7 @@ export function ProjectsView() {
                     {locale === 'vi' ? 'Đơn giá' : 'Rate'}
                   </th>
                   <th>{t.common.status}</th>
-                  {canSeeProfitability && (
+                  {canBillProjects && (
                     <th className={styles.alignRight}>{t.common.actions}</th>
                   )}
                 </tr>
@@ -499,7 +509,7 @@ export function ProjectsView() {
               <tbody>
                 {paginatedProjects.length === 0 ? (
                   <tr>
-                    <td colSpan={canSeeProfitability ? 9 : 8} className={styles.empty}>
+                    <td colSpan={canBillProjects ? 9 : 8} className={styles.empty}>
                       {t.common.noResults}
                     </td>
                   </tr>
@@ -586,7 +596,7 @@ export function ProjectsView() {
                             {t.projectsPage.statuses[project.status]}
                           </span>
                         </td>
-                        {canSeeProfitability && (
+                        {canBillProjects && (
                           <td className={styles.alignRight}>
                             {unbilledHrs > 0 || project.billingRateUsd > 0 ? (
                               <button
@@ -688,7 +698,7 @@ export function ProjectsView() {
                         </div>
                       </td>
                       <td className={styles.alignRight}>
-                        {ts.status === 'submitted' ? (
+                        {ts.status === 'submitted' && canManageProjects ? (
                           <div className={styles.actionGroup}>
                             <button
                               type="button"
@@ -1009,7 +1019,7 @@ export function ProjectsView() {
                   required
                 />
               </label>
-              {role === 'admin' && pmCandidates.length > 0 && (
+              {canManageAllProjects && pmCandidates.length > 0 && (
                 <label className={`${styles.formField} ${styles.formFieldFull}`}>
                   <span className={styles.formLabel}>PM</span>
                   <select

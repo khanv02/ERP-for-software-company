@@ -32,7 +32,7 @@ const PAGE_SIZE = 5;
 export function MasterDataView() {
   const { locale, t } = useLanguage();
   const { formatMoney } = useCurrency();
-  const { role, isDevAuth } = useRole();
+  const { isDevAuth, hasPermission } = useRole();
   const accountsQuery = useAccountsQuery();
   const departmentsQuery = useDepartmentsQuery();
   const createAccount = useCreateAccountMutation();
@@ -65,8 +65,8 @@ export function MasterDataView() {
   const [submitting, setSubmitting] = useState(false);
 
   const canCreate =
-    (tab === 'accounts' && (role === 'admin' || role === 'finance')) ||
-    (tab === 'departments' && (role === 'admin' || role === 'hr'));
+    (tab === 'accounts' && hasPermission('master_data:accounts:write')) ||
+    (tab === 'departments' && hasPermission('master_data:departments:write'));
 
   const rows = tab === 'accounts' ? accounts : departments;
   const filtered = useMemo(() => {
