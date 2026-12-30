@@ -13,13 +13,21 @@ import { approvalStatusTone } from '@/components/ui/status-badge';
 import styles from '@/components/ui/data-page.module.css';
 import { useCurrency } from '@/lib/currency-context';
 import { computeTeamUtilization } from '@/lib/erp-analytics';
-import { useErpStore } from '@/lib/erp-store';
 import { useLanguage } from '@/lib/i18n';
 import { paginate } from '@/lib/paginate';
 import { useRole } from '@/lib/role-context';
 import { useServerSearch } from '@/lib/use-query-search';
 import { fetchUsers } from '@/features/admin/api';
+import { useProfilesQuery } from '@/features/admin/queries';
+import { useTimesheetsQuery } from '@/features/projects/queries';
 import { fetchLeaveRequests } from './api';
+import {
+  useCreatePayrollPeriodMutation,
+  useDecideLeaveRequestMutation,
+  useLeaveRequestsQuery,
+  useLockPeriodMutation,
+  usePayrollPeriodsQuery,
+} from './queries';
 
 type HrTab = 'leaves' | 'employees' | 'payroll';
 
@@ -29,21 +37,20 @@ export function HrView() {
   const { locale, t } = useLanguage();
   const { formatMoney } = useCurrency();
   const { profile, isDevAuth } = useRole();
-  const {
-    profiles,
-    timesheets,
-    leaveRequests: leaves,
-    payrollPeriods: periods,
-    hasMore,
-    loadingMore,
-    loadMore,
-    createPayrollPeriod,
-    decideLeaveRequest,
-    lockPeriod,
-  } = useErpStore();
+  const profilesQuery = useProfilesQuery();
+  const timesheetsQuery = useTimesheetsQuery();
+  const leavesQuery = useLeaveRequestsQuery();
+  const periodsQuery = usePayrollPeriodsQuery();
+  const createPayrollPeriod = useCreatePayrollPeriodMutation();
+  const decideLeaveRequest = useDecideLeaveRequestMutation();
+  const lockPeriod = useLockPeriodMutation();
+  const profiles = profilesQuery.data;
+  const timesheets = timesheetsQuery.data;
+  const leaves = leavesQuery.data;
+  const periods = periodsQuery.data;
   const [tab, setTab] = useState<HrTab>('leaves');
-  const activeResource =
-    tab === 'leaves' ? 'leaveRequests' : tab === 'employees' ? 'profiles' : 'payrollPeriods';
+  const activeQuery =
+    tab === 'leaves' ? leavesQuery : tab === 'employees' ? profilesQuery : periodsQuery;
   const { query, setQuery, serverData: searchedHr } = useServerSearch({
     queryKey: `hr-${tab}`,
     enabled: !isDevAuth && (tab === 'leaves' || tab === 'employees'),
@@ -81,7 +88,7 @@ export function HrView() {
     [periods],
   );
 
-  // shortcut: computes HR utilization from loaded store rows (50/page); show Load More when hasMore.timesheets is true.
+  // shortcut: computes HR utilization from loaded query rows (50/page); show Load More when timesheetsQuery.hasMore is true.
   const hrAnalytics = useMemo(
     () =>
       computeTeamUtilization(profiles, timesheets, leaves, {
@@ -327,7 +334,7 @@ export function HrView() {
           </p>
         )}
 
-        {tab === 'employees' && hasMore.timesheets && (
+        {tab === 'employees' && timesheetsQuery.hasMore && (
           <div
             style={{
               display: 'flex',
@@ -346,10 +353,10 @@ export function HrView() {
             <button
               type="button"
               className={styles.secondaryBtn}
-              disabled={loadingMore.timesheets}
-              onClick={() => void loadMore('timesheets')}
+              disabled={timesheetsQuery.loadingMore}
+              onClick={() => void timesheetsQuery.loadMore()}
             >
-              {loadingMore.timesheets
+              {timesheetsQuery.loadingMore
                 ? locale === 'vi'
                   ? 'Đang tải...'
                   : 'Loading...'
@@ -694,14 +701,14 @@ export function HrView() {
           )}
         </div>
 
-        {(totalPages > 1 || hasMore[activeResource]) && (
+        {(totalPages > 1 || activeQuery.hasMore) && (
           <Pagination
             page={currentPage}
             totalPages={totalPages}
             onChange={setPage}
-            hasMore={hasMore[activeResource]}
-            loadingMore={loadingMore[activeResource]}
-            onLoadMore={() => void loadMore(activeResource)}
+            hasMore={activeQuery.hasMore}
+            loadingMore={activeQuery.loadingMore}
+            onLoadMore={() => void activeQuery.loadMore()}
           />
         )}
       </section>

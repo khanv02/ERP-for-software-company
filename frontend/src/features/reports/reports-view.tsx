@@ -6,6 +6,8 @@ import { Download, Printer } from 'lucide-react';
 import type { UserRole } from '@erp/shared';
 import { Pagination } from '@/components/ui/pagination';
 import styles from '@/components/ui/data-page.module.css';
+import { useAccountsQuery } from '@/features/master-data/queries';
+import { useInvoicesQuery } from '@/features/transactions/queries';
 import { downloadCsv } from '@/lib/csv';
 import { useCurrency } from '@/lib/currency-context';
 import {
@@ -13,9 +15,9 @@ import {
   toLocalIsoDate,
   type AgingBucket,
 } from '@/lib/erp-analytics';
-import { useErpStore } from '@/lib/erp-store';
 import { useLanguage } from '@/lib/i18n';
 import { paginate } from '@/lib/paginate';
+import { erpKeys, useLiveQueryGate } from '@/lib/query-keys';
 import { useRole } from '@/lib/role-context';
 import { fetchReports } from './api';
 import { ReportsCharts } from './reports-charts';
@@ -46,7 +48,15 @@ export function ReportsView() {
   const { locale, t } = useLanguage();
   const { formatMoney } = useCurrency();
   const { role, isDevAuth } = useRole();
-  const { accounts, invoices, hasMore, loadingMore, loadMore } = useErpStore();
+  const { liveReady, authSessionKey } = useLiveQueryGate();
+  const canSeeFinanceKpi = role === 'admin' || role === 'finance';
+  const { data: accounts } = useAccountsQuery(canSeeFinanceKpi);
+  const {
+    data: invoices,
+    hasMore: hasMoreInvoices,
+    loadingMore: loadingMoreInvoices,
+    loadMore: loadMoreInvoices,
+  } = useInvoicesQuery(canSeeFinanceKpi);
   const [page, setPage] = useState(1);
   // SSR-safe post-mount current date (V11)
   const [todayIso, setTodayIso] = useState<string | null>(null);
@@ -54,7 +64,7 @@ export function ReportsView() {
     setTodayIso(toLocalIsoDate(new Date()));
   }, []);
 
-  // shortcut: computes AR/AP aging from loaded client store rows (50/page); show Load More when hasMore.invoices is true.
+  // shortcut: computes AR/AP aging from loaded client query rows (50/page); show Load More when hasMoreInvoices is true.
   const aging = useMemo(
     () => computeAgingBuckets(invoices, todayIso ?? ''),
     [invoices, todayIso],
@@ -71,9 +81,9 @@ export function ReportsView() {
   }, [accounts]);
 
   const { data: liveReports } = useQuery({
-    queryKey: ['reports', role],
+    queryKey: erpKeys.reports(role, authSessionKey),
     queryFn: () => fetchReports(),
-    enabled: !isDevAuth,
+    enabled: liveReady,
   });
 
   const visibleReports = useMemo<
@@ -113,8 +123,6 @@ export function ReportsView() {
     page,
     PAGE_SIZE,
   );
-
-  const canSeeFinanceKpi = role === 'admin' || role === 'finance';
 
   return (
     <div className={styles.page}>
@@ -157,14 +165,14 @@ export function ReportsView() {
               </p>
             </div>
             <div className={styles.toolbar}>
-              {hasMore.invoices && (
+              {hasMoreInvoices && (
                 <button
                   type="button"
                   className={styles.secondaryBtn}
-                  disabled={loadingMore.invoices}
-                  onClick={() => void loadMore('invoices')}
+                  disabled={loadingMoreInvoices}
+                  onClick={() => void loadMoreInvoices()}
                 >
-                  {loadingMore.invoices
+                  {loadingMoreInvoices
                     ? locale === 'vi'
                       ? 'Đang tải...'
                       : 'Loading...'
@@ -232,7 +240,7 @@ export function ReportsView() {
             </div>
           </div>
 
-          {hasMore.invoices && (
+          {hasMoreInvoices && (
             <p className={styles.metaSubtext} style={{ margin: '0 0 12px' }}>
               {locale === 'vi'
                 ? `Đang tính trên ${invoices.length} hóa đơn đã tải. Bấm "Tải thêm hóa đơn" để đủ dữ liệu.`

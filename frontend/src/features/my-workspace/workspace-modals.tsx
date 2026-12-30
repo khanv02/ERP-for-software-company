@@ -16,7 +16,7 @@ import {
 import { Modal } from '@/components/ui/modal';
 import styles from '@/components/ui/data-page.module.css';
 import { toLocalIsoDate } from '@/lib/erp-analytics';
-import type { StoreActionResult } from '@/lib/erp-store';
+import type { StoreActionResult } from '@/lib/query-keys';
 import { useLanguage } from '@/lib/i18n';
 
 function getCurrentMondayIso(): string {

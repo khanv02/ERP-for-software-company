@@ -27,10 +27,12 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { CURRENCY_CODES, ROLES, getDefaultRoute, type UserRole } from '@erp/shared';
+import { useLeaveRequestsQuery, usePayrollPeriodsQuery } from '@/features/hr/queries';
+import { useTimesheetsQuery } from '@/features/projects/queries';
+import { useInvoicesQuery } from '@/features/transactions/queries';
 import { ApiClientError, loginApi } from '@/lib/api-client';
 import { useCompanySettings } from '@/lib/company-settings';
 import { useCurrency } from '@/lib/currency-context';
-import { useErpStore } from '@/lib/erp-store';
 import { useLanguage, type Locale } from '@/lib/i18n';
 import { ROLE_PROFILES, useRole } from '@/lib/role-context';
 import { useTheme } from '@/lib/theme-context';
@@ -82,7 +84,15 @@ export function Topbar() {
   const { currency, setCurrency } = useCurrency();
   const { settings } = useCompanySettings();
   const { role, setRole, profile, me, isDevAuth, refreshSession, logout } = useRole();
-  const { leaveRequests, timesheets, invoices, payrollPeriods } = useErpStore();
+  // shortcut: derives Topbar badge counts from first loaded page (50 rows/resource); add /notifications/summary endpoint if pending queues exceed 50 items.
+  const { data: leaveRequests } = useLeaveRequestsQuery(
+    role === 'admin' || role === 'hr' || role === 'employee',
+  );
+  const { data: timesheets } = useTimesheetsQuery(
+    role === 'admin' || role === 'pm' || role === 'employee',
+  );
+  const { data: invoices } = useInvoicesQuery(role === 'admin' || role === 'finance');
+  const { data: payrollPeriods } = usePayrollPeriodsQuery();
   const { theme, toggleTheme } = useTheme();
 
   const [openPopover, setOpenPopover] = useState<OpenPopover>(null);

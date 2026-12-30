@@ -31,9 +31,10 @@ import {
 } from '@erp/shared';
 import { Modal } from '@/components/ui/modal';
 import pageStyles from '@/components/ui/data-page.module.css';
+import { useProfilesQuery } from '@/features/admin/queries';
 import { toLocalIsoDate } from '@/lib/erp-analytics';
-import { useErpStore } from '@/lib/erp-store';
 import { useLanguage } from '@/lib/i18n';
+import { erpKeys } from '@/lib/query-keys';
 import { useRole } from '@/lib/role-context';
 import {
   createTaskApi,
@@ -42,6 +43,7 @@ import {
   updateTaskApi,
 } from './api';
 import styles from './kanban.module.css';
+import { useProjectsQuery } from './queries';
 
 export const INITIAL_DEV_TASKS: ProjectTask[] = [
   {
@@ -177,7 +179,8 @@ export function KanbanBoard({
 }: KanbanBoardProps) {
   const { locale } = useLanguage();
   const { role, profile, me, isDevAuth, authLoading, authSessionKey } = useRole();
-  const { projects, profiles } = useErpStore();
+  const { data: projects } = useProjectsQuery();
+  const { data: profiles } = useProfilesQuery();
   const queryClient = useQueryClient();
 
   const [projectFilter, setProjectFilter] = useState('');
@@ -216,7 +219,7 @@ export function KanbanBoard({
   const effectiveProjectFilter = personalMode ? '' : projectFilter;
   const trimmedServerQuery = serverQuery.trim();
   const tasksQueryKey = useMemo(
-    () => ['projects-tasks', authSessionKey, effectiveProjectFilter, trimmedServerQuery] as const,
+    () => erpKeys.tasks(authSessionKey, effectiveProjectFilter, trimmedServerQuery),
     [authSessionKey, effectiveProjectFilter, trimmedServerQuery],
   );
 
@@ -232,8 +235,8 @@ export function KanbanBoard({
   });
 
   const invalidateTasks = () => {
-    void queryClient.invalidateQueries({ queryKey: ['projects-tasks'] });
-    void queryClient.invalidateQueries({ queryKey: ['tasks-calendar'] });
+    void queryClient.invalidateQueries({ queryKey: erpKeys.tasksAll });
+    void queryClient.invalidateQueries({ queryKey: erpKeys.tasksCalendarAll });
   };
 
   const createMutation = useMutation({

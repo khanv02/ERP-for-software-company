@@ -10,6 +10,7 @@ import { fetchReports } from '@/features/reports/api';
 import { formatCompactAxisTick } from '@/lib/currency';
 import { useCurrency } from '@/lib/currency-context';
 import { useLanguage } from '@/lib/i18n';
+import { erpKeys, useLiveQueryGate } from '@/lib/query-keys';
 import { useRole } from '@/lib/role-context';
 import styles from './dashboard.module.css';
 
@@ -72,14 +73,15 @@ function formatPeriodTick(period: string, locale: 'en' | 'vi'): string {
 export function RevenueReportCard() {
   const { locale, t } = useLanguage();
   const { role, isDevAuth } = useRole();
+  const { liveReady, authSessionKey } = useLiveQueryGate();
   const { currency, rates, formatMoney } = useCurrency();
   const rootRef = useRef<HTMLElement>(null);
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
   const { data: livePnl } = useQuery({
-    queryKey: ['reports', 'pnl', role],
+    queryKey: erpKeys.reports(role, authSessionKey, 'pnl'),
     queryFn: () => fetchReports('pnl'),
-    enabled: !isDevAuth && (role === 'admin' || role === 'finance'),
+    enabled: liveReady && (role === 'admin' || role === 'finance'),
   });
 
   const series = useMemo<readonly PnlPeriodPoint[]>(() => {

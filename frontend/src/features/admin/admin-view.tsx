@@ -8,11 +8,17 @@ import { Modal } from "@/components/ui/modal";
 import { Pagination } from "@/components/ui/pagination";
 import styles from "@/components/ui/data-page.module.css";
 import { fetchUsers, listAuditLogsApi } from "@/features/admin/api";
+import {
+  useCreateUserMutation,
+  useProfilesQuery,
+  useUpdateUserMutation,
+} from "@/features/admin/queries";
 import { RolesPermissionsPanel } from "@/features/admin/roles-permissions-panel";
+import { useDepartmentsQuery } from "@/features/master-data/queries";
 import { useCompanySettings } from "@/lib/company-settings";
-import { useErpStore } from "@/lib/erp-store";
 import { useLanguage } from "@/lib/i18n";
 import { paginate } from "@/lib/paginate";
+import { erpKeys } from "@/lib/query-keys";
 import { useRole } from "@/lib/role-context";
 import { useServerSearch } from "@/lib/use-query-search";
 
@@ -47,8 +53,12 @@ export function AdminView() {
   const queryClient = useQueryClient();
   const { profile: me, me: meAccount, isDevAuth, authLoading, authSessionKey } = useRole();
   const { settings, updateSettings, resetSettings } = useCompanySettings();
-  const { profiles, departments, hasMore, loadingMore, loadMore, createUser, updateUser } =
-    useErpStore();
+  const profilesQuery = useProfilesQuery();
+  const departmentsQuery = useDepartmentsQuery();
+  const createUser = useCreateUserMutation();
+  const updateUser = useUpdateUserMutation();
+  const profiles = profilesQuery.data;
+  const departments = departmentsQuery.data;
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [tab, setTab] = useState<AdminTab>("users");
   const [roleSearchMode, setRoleSearchMode] = useState(false);
@@ -63,7 +73,7 @@ export function AdminView() {
   const [expandedAuditId, setExpandedAuditId] = useState<string | null>(null);
 
   const auditQuery = useInfiniteQuery({
-    queryKey: ["audit-logs", authSessionKey, auditEntityFilter] as const,
+    queryKey: erpKeys.auditLogs(authSessionKey, auditEntityFilter, ""),
     queryFn: ({ pageParam }) =>
       listAuditLogsApi({
         cursor: pageParam,
@@ -121,7 +131,7 @@ export function AdminView() {
     e.preventDefault();
     const ok = await updateSettings({ companyName, emailDomain, cardBrand });
     if (ok) {
-      void queryClient.invalidateQueries({ queryKey: ["audit-logs"] });
+      void queryClient.invalidateQueries({ queryKey: erpKeys.auditLogsAll });
     }
     setSettingsSaved(ok);
   };
@@ -430,14 +440,14 @@ export function AdminView() {
           </table>
         </div>
 
-            {(totalPages > 1 || hasMore.profiles) && (
+            {(totalPages > 1 || profilesQuery.hasMore) && (
               <Pagination
                 page={currentPage}
                 totalPages={totalPages}
                 onChange={setPage}
-                hasMore={hasMore.profiles}
-                loadingMore={loadingMore.profiles}
-                onLoadMore={() => void loadMore("profiles")}
+                hasMore={profilesQuery.hasMore}
+                loadingMore={profilesQuery.loadingMore}
+                onLoadMore={() => void profilesQuery.loadMore()}
               />
             )}
           </>

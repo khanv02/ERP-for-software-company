@@ -6,8 +6,9 @@ import { useQuery } from '@tanstack/react-query';
 import { Search } from 'lucide-react';
 import type { GlobalSearchResponse, SearchEntityType, SearchHit } from '@erp/shared';
 import { apiFetch } from '@/lib/api-client';
-import { useErpStore } from '@/lib/erp-store';
+import { useDevMockStore } from '@/lib/dev-mock-store';
 import { useLanguage } from '@/lib/i18n';
+import { erpKeys } from '@/lib/query-keys';
 import { useRole } from '@/lib/role-context';
 import { ERP_SEARCH_NAV_EVENT, type ErpSearchNavDetail } from '@/lib/use-query-search';
 import styles from './app-shell.module.css';
@@ -33,7 +34,7 @@ export function GlobalSearch() {
   const router = useRouter();
   const { locale, t } = useLanguage();
   const { role, isDevAuth } = useRole();
-  const { projects, invoices, journalEntries, departments, accounts, profiles } = useErpStore();
+  const { projects, invoices, journalEntries, departments, accounts, profiles } = useDevMockStore();
 
   const [query, setQuery] = useState('');
   const [debounced, setDebounced] = useState('');
@@ -69,7 +70,7 @@ export function GlobalSearch() {
   }, []);
 
   const liveQuery = useQuery({
-    queryKey: ['global-search', role, debounced],
+    queryKey: erpKeys.search(role, debounced),
     queryFn: () => fetchGlobalSearch(debounced),
     enabled: !isDevAuth && debounced.length > 0,
     staleTime: 20_000,

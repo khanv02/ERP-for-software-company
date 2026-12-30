@@ -23,13 +23,30 @@ import {
 import { Pagination } from '@/components/ui/pagination';
 import { approvalStatusTone } from '@/components/ui/status-badge';
 import styles from '@/components/ui/data-page.module.css';
+import { useProfilesQuery } from '@/features/admin/queries';
+import {
+  useCreateLeaveRequestMutation,
+  useDeleteLeaveRequestMutation,
+  useLeaveRequestsQuery,
+  usePayrollPeriodsQuery,
+  useSubmitLeaveRequestMutation,
+  useUpdateLeaveRequestMutation,
+} from '@/features/hr/queries';
 import { fetchTasks } from '@/features/projects/api';
 import { INITIAL_DEV_TASKS, KanbanBoard } from '@/features/projects/kanban-board';
+import {
+  useCreateTimesheetMutation,
+  useDeleteTimesheetMutation,
+  useProjectsQuery,
+  useSubmitTimesheetMutation,
+  useTimesheetsQuery,
+  useUpdateTimesheetMutation,
+} from '@/features/projects/queries';
 import { downloadCsv } from '@/lib/csv';
 import { useCurrency } from '@/lib/currency-context';
-import { useErpStore } from '@/lib/erp-store';
 import { useLanguage } from '@/lib/i18n';
 import { paginate } from '@/lib/paginate';
+import { erpKeys } from '@/lib/query-keys';
 import { useRole } from '@/lib/role-context';
 import { ERP_SEARCH_NAV_EVENT, type ErpSearchNavDetail } from '@/lib/use-query-search';
 import { PayslipsPanel, type PayslipRow } from './payslips-panel';
@@ -85,24 +102,23 @@ export function MyWorkspaceView({ section }: MyWorkspaceViewProps = {}) {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const {
-    profiles,
-    projects,
-    timesheets: allTimesheets,
-    leaveRequests: allLeaves,
-    payrollPeriods,
-    hasMore,
-    loadingMore,
-    loadMore,
-    createTimesheet,
-    updateTimesheet,
-    deleteTimesheet,
-    createLeaveRequest,
-    updateLeaveRequest,
-    deleteLeaveRequest,
-    submitTimesheet,
-    submitLeaveRequest,
-  } = useErpStore();
+  const { data: profiles } = useProfilesQuery(isDevAuth);
+  const { data: projects } = useProjectsQuery();
+  const timesheetsQuery = useTimesheetsQuery();
+  const leaveRequestsQuery = useLeaveRequestsQuery();
+  const { data: payrollPeriods } = usePayrollPeriodsQuery();
+
+  const createTimesheet = useCreateTimesheetMutation();
+  const updateTimesheet = useUpdateTimesheetMutation();
+  const deleteTimesheet = useDeleteTimesheetMutation();
+  const createLeaveRequest = useCreateLeaveRequestMutation();
+  const updateLeaveRequest = useUpdateLeaveRequestMutation();
+  const deleteLeaveRequest = useDeleteLeaveRequestMutation();
+  const submitTimesheet = useSubmitTimesheetMutation();
+  const submitLeaveRequest = useSubmitLeaveRequestMutation();
+
+  const allTimesheets = timesheetsQuery.data;
+  const allLeaves = leaveRequestsQuery.data;
 
   useEffect(() => {
     const syncFromSearch = (searchStr: string, fallbackToDefault = false) => {
@@ -155,7 +171,7 @@ export function MyWorkspaceView({ section }: MyWorkspaceViewProps = {}) {
     !isDevAuth && !authLoading && Boolean(me) && me?.status === 'active';
 
   const tasksQuery = useQuery({
-    queryKey: ['projects-tasks', authSessionKey, '', ''] as const,
+    queryKey: erpKeys.tasks(authSessionKey, '', ''),
     queryFn: () => fetchTasks(undefined, 100),
     enabled: liveTasksEnabled,
     staleTime: 20_000,
@@ -286,11 +302,11 @@ export function MyWorkspaceView({ section }: MyWorkspaceViewProps = {}) {
         : activeTab === 'payslips'
           ? payslipSlice
           : null;
-  const activeResource =
+  const activeResourceQuery =
     activeTab === 'timesheets'
-      ? 'timesheets'
+      ? timesheetsQuery
       : activeTab === 'leaves'
-        ? 'leaveRequests'
+        ? leaveRequestsQuery
         : null;
 
   const handleTabChange = (nextTab: WorkspaceTab) => {
@@ -828,16 +844,15 @@ export function MyWorkspaceView({ section }: MyWorkspaceViewProps = {}) {
         )}
 
         {activeSlice &&
-          (activeSlice.totalPages > 1 ||
-            (activeResource !== null && hasMore[activeResource])) && (
+          (activeSlice.totalPages > 1 || Boolean(activeResourceQuery?.hasMore)) && (
             <Pagination
               page={activeSlice.page}
               totalPages={activeSlice.totalPages}
               onChange={setPage}
-              hasMore={activeResource !== null ? hasMore[activeResource] : false}
-              loadingMore={activeResource !== null ? loadingMore[activeResource] : false}
+              hasMore={activeResourceQuery?.hasMore ?? false}
+              loadingMore={activeResourceQuery?.loadingMore ?? false}
               onLoadMore={
-                activeResource !== null ? () => void loadMore(activeResource) : undefined
+                activeResourceQuery ? () => void activeResourceQuery.loadMore() : undefined
               }
             />
           )}

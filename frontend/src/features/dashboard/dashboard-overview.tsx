@@ -5,10 +5,15 @@ import { useQuery } from '@tanstack/react-query';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import { ClipboardCheck, FolderKanban, Users, Wallet } from 'lucide-react';
+import { useProfilesQuery } from '@/features/admin/queries';
+import { useLeaveRequestsQuery } from '@/features/hr/queries';
+import { useAccountsQuery } from '@/features/master-data/queries';
+import { useProjectsQuery, useTimesheetsQuery } from '@/features/projects/queries';
 import { fetchDashboard } from '@/features/reports/api';
+import { useInvoicesQuery, useJournalEntriesQuery } from '@/features/transactions/queries';
 import { useCurrency } from '@/lib/currency-context';
-import { useErpStore } from '@/lib/erp-store';
 import { useLanguage } from '@/lib/i18n';
+import { erpKeys, useLiveQueryGate } from '@/lib/query-keys';
 import { useRole } from '@/lib/role-context';
 import { CurrencySelector } from './currency-selector';
 import { DateRangeCalendar } from './date-range-calendar';
@@ -46,24 +51,24 @@ function formatJournalLabel(referenceNo: string, description: string): string {
 export function DashboardOverview() {
   const { locale, t } = useLanguage();
   const { role, isDevAuth } = useRole();
-  const {
-    accounts,
-    journalEntries,
-    projects,
-    profiles,
-    leaveRequests,
-    timesheets,
-    invoices,
-  } = useErpStore();
+  const { liveReady, authSessionKey } = useLiveQueryGate();
+  const isExecutive = role === 'admin' || role === 'finance';
+  const { data: accounts } = useAccountsQuery(isExecutive);
+  const { data: journalEntries } = useJournalEntriesQuery(isExecutive);
+  const { data: projects } = useProjectsQuery(isExecutive);
+  const { data: profiles } = useProfilesQuery(isExecutive);
+  const { data: leaveRequests } = useLeaveRequestsQuery(isExecutive);
+  const { data: timesheets } = useTimesheetsQuery(isExecutive);
+  const { data: invoices } = useInvoicesQuery(isExecutive);
   const { currency, setCurrency, formatMoney } = useCurrency();
   const walletRef = useRef<HTMLDivElement>(null);
   const sharesRef = useRef<HTMLUListElement>(null);
   const prevCurrencyRef = useRef(currency);
 
   const { data: liveDashboard } = useQuery({
-    queryKey: ['dashboard', role],
+    queryKey: erpKeys.dashboard(role, authSessionKey),
     queryFn: () => fetchDashboard(),
-    enabled: !isDevAuth && (role === 'admin' || role === 'finance'),
+    enabled: liveReady && isExecutive,
   });
 
   const liveWallet = useMemo(() => {

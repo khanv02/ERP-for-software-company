@@ -19,13 +19,20 @@ import {
   toLocalIsoDate,
   type BudgetBurnStatus,
 } from '@/lib/erp-analytics';
-import { useErpStore } from '@/lib/erp-store';
+import { useProfilesQuery } from '@/features/admin/queries';
+import { useLeaveRequestsQuery, usePayrollPeriodsQuery } from '@/features/hr/queries';
 import { useLanguage } from '@/lib/i18n';
 import { paginate } from '@/lib/paginate';
 import { ROLE_PROFILES, useRole } from '@/lib/role-context';
 import { useServerSearch } from '@/lib/use-query-search';
 import { fetchProjects, fetchTimesheets } from './api';
 import { KanbanBoard } from './kanban-board';
+import {
+  useCreateProjectMutation,
+  useDecideTimesheetMutation,
+  useProjectsQuery,
+  useTimesheetsQuery,
+} from './queries';
 
 type ProjectsTab = 'projects' | 'timesheets' | 'kanban';
 
@@ -67,18 +74,16 @@ export function ProjectsView() {
   const { locale, t } = useLanguage();
   const { formatMoney } = useCurrency();
   const { role, profile, isDevAuth } = useRole();
-  const {
-    profiles,
-    projects,
-    timesheets,
-    leaveRequests,
-    payrollPeriods,
-    hasMore,
-    loadingMore,
-    loadMore,
-    createProject,
-    decideTimesheet,
-  } = useErpStore();
+  const { data: profiles } = useProfilesQuery();
+  const projectsQuery = useProjectsQuery();
+  const timesheetsQuery = useTimesheetsQuery();
+  const { data: leaveRequests } = useLeaveRequestsQuery();
+  const { data: payrollPeriods } = usePayrollPeriodsQuery();
+  const createProject = useCreateProjectMutation();
+  const decideTimesheet = useDecideTimesheetMutation();
+
+  const projects = projectsQuery.data;
+  const timesheets = timesheetsQuery.data;
   const [todayIso, setTodayIso] = useState<string | null>(null);
   useEffect(() => {
     setTodayIso(toLocalIsoDate(new Date()));
@@ -144,7 +149,7 @@ export function ProjectsView() {
     : approvedTimesheets.reduce((sum, ts) => sum + ts.hours, 0);
   const pendingTimesheets = timesheets.filter((ts) => ts.status === 'submitted').length;
 
-  // shortcut: computes team workload from loaded store rows (50/page); show Load More when hasMore.timesheets is true.
+  // shortcut: computes team workload from loaded query rows (50/page); show Load More when timesheetsQuery.hasMore is true.
   const teamWorkload = useMemo(() => {
     const report = computeTeamUtilization(profiles, timesheets, leaveRequests, {
       period: activePeriod ?? null,
@@ -215,6 +220,7 @@ export function ProjectsView() {
   const projectSlice = paginate(filteredProjects, page, PAGE_SIZE);
   const timesheetSlice = paginate(filteredTimesheets, page, PAGE_SIZE);
   const activeSlice = tab === 'projects' ? projectSlice : timesheetSlice;
+  const activeTabQuery = tab === 'projects' ? projectsQuery : timesheetsQuery;
   const totalPages = activeSlice.totalPages;
   const currentPage = activeSlice.page;
   const paginatedProjects = projectSlice.items;
@@ -568,14 +574,14 @@ export function ProjectsView() {
           </div>
         )}
 
-        {tab !== 'kanban' && (totalPages > 1 || hasMore[tab]) && (
+        {tab !== 'kanban' && (totalPages > 1 || activeTabQuery.hasMore) && (
           <Pagination
             page={currentPage}
             totalPages={totalPages}
             onChange={setPage}
-            hasMore={hasMore[tab]}
-            loadingMore={loadingMore[tab]}
-            onLoadMore={() => void loadMore(tab)}
+            hasMore={activeTabQuery.hasMore}
+            loadingMore={activeTabQuery.loadingMore}
+            onLoadMore={() => void activeTabQuery.loadMore()}
           />
         )}
       </section>
@@ -599,14 +605,14 @@ export function ProjectsView() {
               </p>
             </div>
             <div className={styles.toolbar}>
-              {hasMore.timesheets && (
+              {timesheetsQuery.hasMore && (
                 <button
                   type="button"
                   className={styles.secondaryBtn}
-                  disabled={loadingMore.timesheets}
-                  onClick={() => void loadMore('timesheets')}
+                  disabled={timesheetsQuery.loadingMore}
+                  onClick={() => void timesheetsQuery.loadMore()}
                 >
-                  {loadingMore.timesheets
+                  {timesheetsQuery.loadingMore
                     ? locale === 'vi'
                       ? 'Đang tải...'
                       : 'Loading...'
@@ -621,7 +627,7 @@ export function ProjectsView() {
             </div>
           </div>
 
-          {hasMore.timesheets && (
+          {timesheetsQuery.hasMore && (
             <p className={styles.metaSubtext} style={{ margin: '0 0 12px' }}>
               {locale === 'vi'
                 ? `Đang tính trên ${timesheets.length} dòng timesheet đã tải.`

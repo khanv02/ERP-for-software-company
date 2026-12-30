@@ -14,6 +14,7 @@ import { CURRENCY_CODES, DEFAULT_FX_RATES, type CurrencyCode, type FxRates } fro
 import { apiFetch } from './api-client';
 import { formatCurrencyAmount, type FxRateMap } from './currency';
 import { useLanguage } from './i18n';
+import { erpKeys } from './query-keys';
 
 const STORAGE_KEY = 'erp-currency';
 
@@ -79,7 +80,7 @@ export function CurrencyProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const { data: fx } = useQuery({
-    queryKey: ['fx-rates'],
+    queryKey: erpKeys.fxRates,
     queryFn: fetchFxRates,
     staleTime: 15 * 60_000,
     retry: 1,
