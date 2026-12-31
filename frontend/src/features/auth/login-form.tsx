@@ -43,7 +43,10 @@ const DEMO_ACCOUNTS: readonly DemoAccount[] = [
   { role: 'employee', email: 'employee@acme.dev', password: 'Password123!' },
 ];
 
-const DEMO_LOGIN_ENABLED = process.env.NEXT_PUBLIC_DEMO_LOGIN_ENABLED !== 'false';
+const DEMO_LOGIN_ENABLED =
+  process.env.NEXT_PUBLIC_DEMO_LOGIN_ENABLED === 'true' ||
+  (process.env.NODE_ENV !== 'production' &&
+    process.env.NEXT_PUBLIC_DEMO_LOGIN_ENABLED !== 'false');
 type QuickMode = 'live' | 'dev';
 
 interface LoginFormProps {

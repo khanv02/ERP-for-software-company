@@ -28,10 +28,10 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import {
+  BUILTIN_ROLES,
   CURRENCY_CODES,
   DEFAULT_ROLE_PERMISSIONS,
   getDefaultRouteForPermissions,
-  ROLES,
   type NotificationSummary,
   type UserRole,
 } from '@erp/shared';
@@ -42,7 +42,7 @@ import { useCurrency } from '@/lib/currency-context';
 import { useDevMockStore } from '@/lib/dev-mock-store';
 import { useLanguage, type Locale } from '@/lib/i18n';
 import { erpKeys, useLiveQueryGate } from '@/lib/query-keys';
-import { getRoleProfileMeta, ROLE_PROFILES, useRole } from '@/lib/role-context';
+import { getRoleProfileMeta, useRole } from '@/lib/role-context';
 import { useTheme } from '@/lib/theme-context';
 import { GlobalSearch } from './global-search';
 import styles from './app-shell.module.css';
@@ -50,7 +50,10 @@ import styles from './app-shell.module.css';
 gsap.registerPlugin(useGSAP);
 
 const LOCALES: Locale[] = ['vi', 'en'];
-const DEMO_LOGIN_ENABLED = process.env.NEXT_PUBLIC_DEMO_LOGIN_ENABLED !== 'false';
+const DEMO_LOGIN_ENABLED =
+  process.env.NEXT_PUBLIC_DEMO_LOGIN_ENABLED === 'true' ||
+  (process.env.NODE_ENV !== 'production' &&
+    process.env.NEXT_PUBLIC_DEMO_LOGIN_ENABLED !== 'false');
 const DEMO_PASSWORD = 'Password123!';
 
 interface DemoSwitchAccount {
@@ -92,7 +95,7 @@ export function Topbar() {
   const { locale, setLocale, t } = useLanguage();
   const { currency, setCurrency } = useCurrency();
   const { settings } = useCompanySettings();
-  const { role, setRole, profile, me, isDevAuth, refreshSession, logout } = useRole();
+  const { role, setRole, profile, me, isDevAuth, hasPermission, refreshSession, logout } = useRole();
   const { liveReady, authSessionKey } = useLiveQueryGate();
   const devStore = useDevMockStore();
   const { data: liveNotifSummary } = useQuery({
@@ -278,7 +281,7 @@ export function Topbar() {
       });
     }
 
-    if ((role === 'admin' || role === 'hr') && summary.pendingLeaves > 0) {
+    if (hasPermission('hr:leaves:approve') && summary.pendingLeaves > 0) {
       items.push({
         id: `notif-leaves-${summary.pendingLeaves}`,
         title:
@@ -292,7 +295,10 @@ export function Topbar() {
       });
     }
 
-    if ((role === 'admin' || role === 'pm') && summary.pendingTimesheets > 0) {
+    if (
+      (hasPermission('projects:manage_all') || hasPermission('projects:manage_own')) &&
+      summary.pendingTimesheets > 0
+    ) {
       items.push({
         id: `notif-ts-${summary.pendingTimesheets}`,
         title:
@@ -306,7 +312,10 @@ export function Topbar() {
       });
     }
 
-    if ((role === 'admin' || role === 'finance') && summary.pendingInvoices > 0) {
+    if (
+      (hasPermission('finance:invoices:approve') || hasPermission('finance:invoices:read')) &&
+      summary.pendingInvoices > 0
+    ) {
       items.push({
         id: `notif-inv-${summary.pendingInvoices}`,
         title:
@@ -320,7 +329,7 @@ export function Topbar() {
       });
     }
 
-    if (role === 'employee' && summary.mySubmittedCount > 0) {
+    if (!hasPermission('reports:dashboard') && summary.mySubmittedCount > 0) {
       items.push({
         id: `notif-my-${summary.mySubmittedCount}`,
         title:
@@ -335,7 +344,7 @@ export function Topbar() {
     }
 
     return items;
-  }, [locale, role, summary]);
+  }, [hasPermission, locale, summary]);
 
   const messages = useMemo<FeedItem[]>(() => {
     const items: FeedItem[] = [];
@@ -347,7 +356,10 @@ export function Topbar() {
             ? `Đã chốt kỳ lương ${summary.latestLockedPeriodKey}`
             : `Payroll ${summary.latestLockedPeriodKey} locked`,
         meta: 'HR',
-        href: role === 'employee' ? '/my-workspace/payslips' : '/hr',
+        href:
+          hasPermission('hr:payroll:manage') || hasPermission('hr:profiles:read')
+            ? '/hr'
+            : '/my-workspace/payslips',
         tone: 'emerald',
         icon: Banknote,
       });
@@ -360,13 +372,13 @@ export function Topbar() {
             ? `Nộp timesheet kỳ ${summary.latestOpenPeriodKey}`
             : `Timesheet due · ${summary.latestOpenPeriodKey}`,
         meta: locale === 'vi' ? 'PMO · Nhắc việc' : 'PMO · Reminder',
-        href: role === 'employee' ? '/my-workspace/timesheets' : '/my-workspace',
+        href: !hasPermission('reports:dashboard') ? '/my-workspace/timesheets' : '/my-workspace',
         tone: 'indigo',
         icon: CalendarDays,
       });
     }
     return items;
-  }, [locale, role, summary.latestLockedPeriodKey, summary.latestOpenPeriodKey]);
+  }, [hasPermission, locale, summary.latestLockedPeriodKey, summary.latestOpenPeriodKey]);
 
   const unreadNotifs = notifications.filter((item) => !readIds.has(item.id)).length;
   const unreadMails = messages.filter((item) => !readIds.has(item.id)).length;
@@ -437,15 +449,15 @@ export function Topbar() {
       ? 'Giao diện Sáng'
       : 'Switch to Light';
 
-  const notifFooterHref = role === 'employee' ? '/my-workspace' : '/reports';
-  const notifFooterLabel =
-    role === 'employee'
-      ? locale === 'vi'
-        ? 'Mở Cá nhân'
-        : 'Open Workspace'
-      : locale === 'vi'
-        ? 'Mở Báo cáo'
-        : 'Open Reports';
+  const hasDashboard = hasPermission('reports:dashboard');
+  const notifFooterHref = hasDashboard ? '/reports' : '/my-workspace';
+  const notifFooterLabel = hasDashboard
+    ? locale === 'vi'
+      ? 'Mở Báo cáo'
+      : 'Open Reports'
+    : locale === 'vi'
+      ? 'Mở Cá nhân'
+      : 'Open Workspace';
 
   return (
     <header className={styles.topbar}>
@@ -810,7 +822,7 @@ export function Topbar() {
                     <span>{locale === 'vi' ? 'Đổi mật khẩu' : 'Change Password'}</span>
                   </Link>
                 )}
-                {role === 'admin' && (
+                {(hasPermission('admin:roles') || hasPermission('admin:users')) && (
                   <Link
                     href="/admin"
                     role="menuitem"
@@ -839,8 +851,8 @@ export function Topbar() {
 
                 {isDevAuth ? (
                   <div className={styles.switchList}>
-                    {ROLES.map((item) => {
-                      const persona = ROLE_PROFILES[item];
+                    {BUILTIN_ROLES.map((item) => {
+                      const persona = getRoleProfileMeta(item);
                       const active = item === role;
                       return (
                         <button

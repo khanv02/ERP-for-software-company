@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { FolderPlus, ReceiptText, Search, TrendingUp, Users } from 'lucide-react';
 import {
   createProjectSchema,
+  DEFAULT_ROLE_PERMISSIONS,
   isTimesheetInPeriod,
   isUserRole,
   type Project,
@@ -20,7 +21,7 @@ import {
   toLocalIsoDate,
   type BudgetBurnStatus,
 } from '@/lib/erp-analytics';
-import { useProfilesQuery } from '@/features/admin/queries';
+import { useProfilesQuery, useRolesQuery } from '@/features/admin/queries';
 import { useLeaveRequestsQuery, usePayrollPeriodsQuery } from '@/features/hr/queries';
 import { fetchProjectProfitability, fetchUtilizationReport } from '@/features/reports/api';
 import { useDevMockStore } from '@/lib/dev-mock-store';
@@ -33,6 +34,7 @@ import { fetchProjects, fetchTimesheets } from './api';
 import { BillProjectModal } from './bill-project-modal';
 import { KanbanBoard } from './kanban-board';
 import { computeDevProjectProfitability } from './profitability-helpers';
+import { ProjectProfitabilityCard } from './project-profitability-card';
 import {
   useCreateProjectMutation,
   useDecideTimesheetMutation,
@@ -90,6 +92,7 @@ export function ProjectsView() {
   const canSeeUtilization =
     hasPermission('reports:hr') || hasPermission('reports:projects');
   const { data: profiles } = useProfilesQuery();
+  const { data: roles } = useRolesQuery(canManageAllProjects);
   const projectsQuery = useProjectsQuery();
   const timesheetsQuery = useTimesheetsQuery();
   const { data: leaveRequests } = useLeaveRequestsQuery(isDevAuth);
@@ -155,9 +158,34 @@ export function ProjectsView() {
   const [rejectingTsId, setRejectingTsId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
 
+  const pmRoleSlugs = useMemo(() => {
+    const slugs = new Set<string>();
+    for (const r of roles) {
+      if (
+        r.permissions.includes('projects:manage_own') ||
+        r.permissions.includes('projects:manage_all')
+      ) {
+        slugs.add(r.slug);
+      }
+    }
+    if (slugs.size === 0) {
+      for (const [slug, perms] of Object.entries(DEFAULT_ROLE_PERMISSIONS)) {
+        if (perms.includes('projects:manage_own') || perms.includes('projects:manage_all')) {
+          slugs.add(slug);
+        }
+      }
+    }
+    return slugs;
+  }, [roles]);
+
   const pmCandidates = useMemo(
-    () => profiles.filter((p) => p.role === 'pm' || p.role === 'admin'),
-    [profiles],
+    () =>
+      profiles.filter(
+        (p) =>
+          p.status === 'active' &&
+          (pmRoleSlugs.has(p.role) || (roles.length === 0 && !(p.role in DEFAULT_ROLE_PERMISSIONS))),
+      ),
+    [pmRoleSlugs, profiles, roles.length],
   );
   const [selectedPmId, setSelectedPmId] = useState('');
   const effectivePmId = !canManageAllProjects
@@ -746,101 +774,28 @@ export function ProjectsView() {
       </section>
 
       {tab === 'projects' && canSeeProfitability && profitability && profitability.rows.length > 0 && (
-        <section className={styles.card} aria-labelledby="profitability-title">
-          <div className={styles.header}>
-            <div>
-              <h2
-                id="profitability-title"
-                className={styles.title}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}
-              >
-                <TrendingUp size={17} aria-hidden />
-                {locale === 'vi' ? 'Lãi gộp & Doanh thu dự án' : 'Project Profitability & Margin'}
-              </h2>
-              <p className={styles.subtitle}>
-                {locale === 'vi'
-                  ? 'Doanh thu đã duyệt − Chi phí nhân công thực tế (timesheet đã duyệt/khóa)'
-                  : 'Approved AR revenue minus approved/locked labor cost'}
-              </p>
-            </div>
-            <div className={styles.toolbar}>
-              <span className={`${styles.badge} ${styles.badgeBlue}`}>
-                {locale === 'vi' ? 'Chưa xuất HĐ:' : 'Unbilled:'}{' '}
-                {profitability.totalUnbilledHours}h ·{' '}
-                {formatMoney(profitability.totalUnbilledAmountUsd, true)}
-              </span>
-            </div>
-          </div>
-
-          <div className={styles.tableWrap}>
-            <table className={styles.table}>
-              <thead>
-                <tr>
-                  <th>{t.projectsPage.code}</th>
-                  <th>{t.projectsPage.project}</th>
-                  <th className={styles.alignRight}>
-                    {locale === 'vi' ? 'Giờ chưa xuất HĐ' : 'Unbilled Hrs'}
-                  </th>
-                  <th className={styles.alignRight}>
-                    {locale === 'vi' ? 'Doanh thu đã duyệt' : 'Billed Rev.'}
-                  </th>
-                  <th className={styles.alignRight}>
-                    {locale === 'vi' ? 'Chi phí nhân công' : 'Labor Cost'}
-                  </th>
-                  <th className={styles.alignRight}>
-                    {locale === 'vi' ? 'Lãi gộp' : 'Gross Margin'}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {profitability.rows.map((row) => {
-                  const marginClass =
-                    row.grossMarginPct === null
-                      ? styles.badgeMuted
-                      : row.grossMarginPct >= 30
-                        ? styles.badgeGreen
-                        : row.grossMarginPct >= 0
-                          ? styles.badgeAmber
-                          : styles.badgeRed;
-                  return (
-                    <tr key={row.projectId}>
-                      <td className={`${styles.strong} ${styles.tabular}`}>{row.code}</td>
-                      <td>
-                        <div className={styles.strong}>{row.name}</div>
-                        <div className={styles.metaSubtext} style={{ marginTop: 0 }}>
-                          {row.clientName}
-                          {row.pendingRevenueUsd > 0
-                            ? ` · +${formatMoney(row.pendingRevenueUsd, true)} ${locale === 'vi' ? 'chờ duyệt' : 'pending'}`
-                            : ''}
-                        </div>
-                      </td>
-                      <td className={`${styles.alignRight} ${styles.tabular}`}>
-                        {row.unbilledHours} h
-                      </td>
-                      <td className={`${styles.alignRight} ${styles.tabular}`}>
-                        {formatMoney(row.billedRevenueUsd, true)}
-                      </td>
-                      <td className={`${styles.alignRight} ${styles.tabular}`}>
-                        {formatMoney(row.laborCostUsd, true)}
-                      </td>
-                      <td className={`${styles.alignRight} ${styles.tabular}`}>
-                        <span className={styles.strong}>
-                          {formatMoney(row.grossMarginUsd, true)}
-                        </span>{' '}
-                        <span
-                          className={`${styles.badge} ${marginClass}`}
-                          style={{ fontSize: 11, padding: '1px 8px' }}
-                        >
-                          {row.grossMarginPct === null ? '—' : `${row.grossMarginPct}%`}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
+        <ProjectProfitabilityCard
+          report={profitability}
+          titleId="profitability-title"
+          title={
+            <>
+              <TrendingUp size={17} aria-hidden />
+              {locale === 'vi' ? 'Lãi gộp & Doanh thu dự án' : 'Project Profitability & Margin'}
+            </>
+          }
+          subtitle={
+            locale === 'vi'
+              ? 'Doanh thu đã duyệt − Chi phí nhân công thực tế (timesheet đã duyệt/khóa)'
+              : 'Approved AR revenue minus approved/locked labor cost'
+          }
+          headerRight={
+            <span className={`${styles.badge} ${styles.badgeBlue}`}>
+              {locale === 'vi' ? 'Chưa xuất HĐ:' : 'Unbilled:'}{' '}
+              {profitability.totalUnbilledHours}h ·{' '}
+              {formatMoney(profitability.totalUnbilledAmountUsd, true)}
+            </span>
+          }
+        />
       )}
 
       {(tab === 'projects' || tab === 'timesheets') && teamWorkload.length > 0 && (

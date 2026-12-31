@@ -5,10 +5,16 @@ import { useRouter } from 'next/navigation';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import { ArrowRight, LogIn } from 'lucide-react';
-import { ROLE_ROUTES, ROLES, getDefaultRoute, type UserRole } from '@erp/shared';
+import {
+  BUILTIN_ROLES,
+  DEFAULT_ROLE_PERMISSIONS,
+  getDefaultRoute,
+  getRoutesForPermissions,
+  type UserRole,
+} from '@erp/shared';
 import dataStyles from '@/components/ui/data-page.module.css';
 import { useLanguage } from '@/lib/i18n';
-import { ROLE_PROFILES, useRole } from '@/lib/role-context';
+import { getRoleProfileMeta, useRole } from '@/lib/role-context';
 import styles from './dev-ui.module.css';
 
 gsap.registerPlugin(useGSAP);
@@ -117,9 +123,12 @@ export function DevPortal() {
           </div>
 
           <div className={styles.personaGrid}>
-            {ROLES.map((item) => {
-              const persona = ROLE_PROFILES[item];
-              const routeCount = item === 'employee' ? 6 : ROLE_ROUTES[item].length;
+            {BUILTIN_ROLES.map((item) => {
+              const persona = getRoleProfileMeta(item);
+              const routeCount =
+                item === 'employee'
+                  ? 6
+                  : getRoutesForPermissions(DEFAULT_ROLE_PERMISSIONS[item] ?? []).length;
               return (
                 <button
                   key={item}

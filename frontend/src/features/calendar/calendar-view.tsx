@@ -232,8 +232,8 @@ function buildMonthGrid(year: number, monthIndex: number): CalendarCell[] {
 export function CalendarView() {
   const { locale } = useLanguage();
   const { formatMoney } = useCurrency();
-  const { role, me, isDevAuth, authLoading, authSessionKey, canAccess } = useRole();
-  const canSeeInvoices = role === 'admin' || role === 'finance';
+  const { role, me, isDevAuth, authLoading, authSessionKey, canAccess, hasPermission } = useRole();
+  const canSeeInvoices = hasPermission('finance:invoices:read');
   const { data: leaveRequests } = useLeaveRequestsQuery();
   const { data: payrollPeriods } = usePayrollPeriodsQuery();
   const { data: invoices } = useInvoicesQuery(canSeeInvoices);
