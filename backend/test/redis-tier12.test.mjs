@@ -10,7 +10,9 @@ import {
   AUTH_FAIL_KEY,
   AUTH_PROFILE_KEY,
   IDEM_KEY,
+  RedisService,
 } from '../dist/common/infra/redis.service.js';
+import { AppThrottlerGuard } from '../dist/common/security/app-throttler.guard.js';
 import { RedisThrottlerStorage } from '../dist/common/infra/redis-throttler.storage.js';
 import { AuthService } from '../dist/modules/auth/auth.service.js';
 import { ReportsService } from '../dist/modules/reports/reports.service.js';
@@ -647,4 +649,75 @@ test('ReportsService isolates PM dashboard/report keys by user.id and checks rol
   assert.equal(repB[0].label, 'PRJ-B — Proj');
   assert.ok(redis.store.has(`reports:v1:pm:${USER_A}:project_hours`));
   assert.ok(redis.store.has(`reports:v1:pm:${USER_B}:project_hours`));
+});
+
+test('RedisService isolates domain version keys across mget and pipeline', async () => {
+  const counts = new Map();
+  const fakeClient = {
+    status: 'ready',
+    async mget(...keys) {
+      return keys.map((k) => (counts.has(k) ? String(counts.get(k)) : null));
+    },
+    pipeline() {
+      const ops = [];
+      return {
+        incr(key) {
+          ops.push(key);
+          return this;
+        },
+        async exec() {
+          for (const key of ops) {
+            counts.set(key, (counts.get(key) ?? 0) + 1);
+          }
+          return ops.map(() => [null, 1]);
+        },
+      };
+    },
+    async del() {},
+    async quit() {},
+    disconnect() {},
+  };
+
+  const svc = new RedisService();
+  svc.client = fakeClient;
+
+  assert.equal(await svc.getReportsVersion('finance', 'hr', 'projects'), '0:0:0');
+
+  await svc.bumpReportsVersion('search');
+  assert.equal(await svc.getReportsVersion('search'), '1');
+  assert.equal(await svc.getReportsVersion('finance', 'hr', 'projects'), '0:0:0');
+
+  await svc.bumpReportsVersion('projects', 'finance');
+  assert.equal(await svc.getReportsVersion('finance', 'hr', 'projects'), '1:0:1');
+});
+
+test('AppThrottlerGuard.getTracker keys valid JWT sessions by user and falls back to IP', async () => {
+  const prevSecret = process.env.JWT_SECRET;
+  process.env.JWT_SECRET = TEST_JWT_SECRET;
+  try {
+    const guard = new AppThrottlerGuard({ throttlers: [] }, {}, {});
+    const validToken = jwt.sign({ sub: USER_A, email: 'a@erp.test', role: 'employee' }, TEST_JWT_SECRET, {
+      algorithm: 'HS256',
+    });
+
+    assert.equal(
+      await guard.getTracker({ cookies: { erp_session: validToken }, ip: '10.0.0.1' }),
+      `user:${USER_A}`,
+    );
+    assert.equal(
+      await guard.getTracker({ headers: { authorization: `Bearer ${validToken}` }, ip: '10.0.0.1' }),
+      `user:${USER_A}`,
+    );
+    assert.equal(
+      await guard.getTracker({ cookies: { erp_session: 'invalid.jwt.token' }, ip: '203.0.113.5' }),
+      'ip:203.0.113.5',
+    );
+    assert.equal(
+      await guard.getTracker({ ips: ['198.51.100.2'], ip: '127.0.0.1' }),
+      'ip:198.51.100.2',
+    );
+  } finally {
+    if (prevSecret === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = prevSecret;
+  }
 });

@@ -355,20 +355,26 @@ export class TimesheetsService {
     if (input.isBillable !== undefined) patch.is_billable = input.isBillable;
     assertNonEmptyPatch(patch);
 
-    // Validate project status on adminPool BEFORE opening appPool FOR UPDATE transaction (prevents dual-pool deadlock).
-    if (input.projectId !== undefined) {
-      await this.assertProjectActive(input.projectId);
-    } else {
-      const preCheck = await this.db.adminQuery<{ project_id: string }>(
-        'SELECT project_id FROM public.timesheets WHERE id = $1 AND employee_id = $2',
-        [id, user.id],
-      );
-      if (preCheck.rows[0]) {
-        await this.assertProjectActive(preCheck.rows[0].project_id);
-      }
+    // Validate project status on adminPool BEFORE opening appPool FOR UPDATE transaction (prevents dual-pool deadlock),
+    // while skipping the active check for locked/billed rows so the transaction returns LOCKED_RECORD instead.
+    const preCheck = await this.db.adminQuery<{
+      project_id: string;
+      status: string;
+      billed_invoice_id: string | null;
+    }>(
+      'SELECT project_id, status, billed_invoice_id FROM public.timesheets WHERE id = $1 AND employee_id = $2',
+      [id, user.id],
+    );
+    const preRow = preCheck.rows[0];
+    if (
+      preRow &&
+      (preRow.status === 'draft' || preRow.status === 'rejected') &&
+      !preRow.billed_invoice_id
+    ) {
+      await this.assertProjectActive(input.projectId ?? preRow.project_id);
     }
 
-    const row = await this.db.withUserTransaction(user.id, async (client) => {
+    const { row, wasRejected } = await this.db.withUserTransaction(user.id, async (client) => {
       const existingRes = await client.query<TimesheetRow>(
         `SELECT ${TIMESHEET_COLUMNS}
          FROM public.timesheets
@@ -425,10 +431,14 @@ export class TimesheetsService {
           'draft or rejected',
         );
       }
-      return res.rows[0];
+      return { row: res.rows[0], wasRejected: existing.status === 'rejected' };
     });
 
-    await this.redis.bumpReportsVersion('search');
+    if (wasRejected) {
+      await this.redis.bumpReportsVersion('projects', 'search');
+    } else {
+      await this.redis.bumpReportsVersion('search');
+    }
     return this.hydrateTimesheet(row);
   }
 
@@ -516,13 +526,23 @@ export class TimesheetsService {
   }
 
   async submitTimesheet(user: AuthUser, id: string): Promise<Timesheet> {
-    // Check active project on adminPool BEFORE opening appPool FOR UPDATE transaction.
-    const preCheck = await this.db.adminQuery<{ project_id: string }>(
-      'SELECT project_id FROM public.timesheets WHERE id = $1 AND employee_id = $2',
+    // Check active project on adminPool BEFORE opening appPool FOR UPDATE transaction;
+    // skip locked/billed rows so the transaction preserves LOCKED_RECORD error codes.
+    const preCheck = await this.db.adminQuery<{
+      project_id: string;
+      status: string;
+      billed_invoice_id: string | null;
+    }>(
+      'SELECT project_id, status, billed_invoice_id FROM public.timesheets WHERE id = $1 AND employee_id = $2',
       [id, user.id],
     );
-    if (preCheck.rows[0]) {
-      await this.assertProjectActive(preCheck.rows[0].project_id);
+    const preRow = preCheck.rows[0];
+    if (
+      preRow &&
+      (preRow.status === 'draft' || preRow.status === 'rejected') &&
+      !preRow.billed_invoice_id
+    ) {
+      await this.assertProjectActive(preRow.project_id);
     }
 
     const row = await this.db.withUserTransaction(user.id, async (client) => {

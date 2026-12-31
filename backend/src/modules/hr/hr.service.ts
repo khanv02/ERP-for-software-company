@@ -230,7 +230,7 @@ export class HrService {
   ): Promise<LeaveRequest> {
     assertNonEmptyPatch(input as Record<string, unknown>);
 
-    const updated = await this.db.withUserTransaction(user.id, async (client) => {
+    const { updated, wasRejected } = await this.db.withUserTransaction(user.id, async (client) => {
       const existingRes = await client.query<LeaveRequestRow>(
         `SELECT
            id, employee_id, NULL::text AS employee_name, leave_type, start_date, end_date,
@@ -326,10 +326,14 @@ export class HrService {
         );
       }
 
-      return this.fetchLeaveById(client, id);
+      return { updated: await this.fetchLeaveById(client, id), wasRejected: row.status === 'rejected' };
     });
 
-    await this.redis.bumpReportsVersion('search');
+    if (wasRejected) {
+      await this.redis.bumpReportsVersion('hr', 'search');
+    } else {
+      await this.redis.bumpReportsVersion('search');
+    }
     return updated;
   }
 

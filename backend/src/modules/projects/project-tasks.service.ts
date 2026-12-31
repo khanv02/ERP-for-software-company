@@ -333,10 +333,23 @@ export class ProjectTasksService {
 
     await this.redis.bumpReportsVersion('search');
 
-    const [before, after] = await Promise.all([
-      this.hydrateTask(beforeRow),
-      this.hydrateTask(afterRow),
+    const assigneeIds = [beforeRow.assignee_id, afterRow.assignee_id].filter(
+      (uid): uid is string => Boolean(uid),
+    );
+    const [codes, names] = await Promise.all([
+      fetchProjectCodes(this.db, [beforeRow.project_id, afterRow.project_id]),
+      fetchProfileNames(this.db, assigneeIds),
     ]);
+    const before = toProjectTask(
+      beforeRow,
+      codes.get(beforeRow.project_id) ?? '',
+      beforeRow.assignee_id ? (names.get(beforeRow.assignee_id) ?? '') : '',
+    );
+    const after = toProjectTask(
+      afterRow,
+      codes.get(afterRow.project_id) ?? '',
+      afterRow.assignee_id ? (names.get(afterRow.assignee_id) ?? '') : '',
+    );
 
     await this.audit.record({
       actor: user,

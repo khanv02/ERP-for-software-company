@@ -746,63 +746,54 @@ export class ReportsService {
         'finance:invoices:read',
       ]);
 
-      const [
-        myCountsRes,
-        pendingLeavesRes,
-        pendingTsRes,
-        pendingInvRes,
-        periodsRes,
-      ] = await Promise.all([
-        client.query<{ my_rejected: number; my_submitted: number }>(
-          `SELECT
-             (
-               (SELECT count(*)::int FROM public.timesheets WHERE employee_id = $1 AND status = 'rejected') +
-               (SELECT count(*)::int FROM public.leave_requests WHERE employee_id = $1 AND status = 'rejected')
-             ) AS my_rejected,
-             (
-               (SELECT count(*)::int FROM public.timesheets WHERE employee_id = $1 AND status = 'submitted') +
-               (SELECT count(*)::int FROM public.leave_requests WHERE employee_id = $1 AND status = 'submitted')
-             ) AS my_submitted`,
-          [user.id],
-        ),
-        canLeaves
-          ? client.query<{ cnt: number }>(
-              `SELECT count(*)::int AS cnt FROM public.leave_requests WHERE status = 'submitted'`,
-            )
-          : Promise.resolve({ rows: [{ cnt: 0 }] }),
-        canTimesheets
-          ? !canManageAllProjects
-            ? client.query<{ cnt: number }>(
-                `SELECT count(*)::int AS cnt
-                 FROM public.timesheets t
-                 JOIN public.projects p ON p.id = t.project_id
-                 WHERE t.status = 'submitted' AND p.pm_id = $1`,
-                [user.id],
-              )
-            : client.query<{ cnt: number }>(
-                `SELECT count(*)::int AS cnt FROM public.timesheets WHERE status = 'submitted'`,
-              )
-          : Promise.resolve({ rows: [{ cnt: 0 }] }),
-        canInvoices
-          ? client.query<{ cnt: number }>(
-              `SELECT count(*)::int AS cnt FROM public.invoices WHERE status = 'submitted'`,
-            )
-          : Promise.resolve({ rows: [{ cnt: 0 }] }),
-        client.query<{ latest_locked: string | null; latest_open: string | null }>(
-          `SELECT
-             (SELECT period_key FROM public.payroll_periods WHERE status = 'locked' ORDER BY period_key DESC LIMIT 1) AS latest_locked,
-             (SELECT period_key FROM public.payroll_periods WHERE status = 'open' ORDER BY period_key DESC LIMIT 1) AS latest_open`,
-        ),
-      ]);
+      const pendingLeavesSql = canLeaves
+        ? `(SELECT count(*)::int FROM public.leave_requests WHERE status = 'submitted')`
+        : '0';
+      const pendingTsSql = canTimesheets
+        ? canManageAllProjects
+          ? `(SELECT count(*)::int FROM public.timesheets WHERE status = 'submitted')`
+          : `(SELECT count(*)::int FROM public.timesheets t JOIN public.projects p ON p.id = t.project_id WHERE t.status = 'submitted' AND p.pm_id = $1)`
+        : '0';
+      const pendingInvSql = canInvoices
+        ? `(SELECT count(*)::int FROM public.invoices WHERE status = 'submitted')`
+        : '0';
+
+      // Single SQL round-trip avoids concurrent client.query() on one pg PoolClient.
+      const res = await client.query<{
+        my_rejected: number;
+        my_submitted: number;
+        pending_leaves: number;
+        pending_timesheets: number;
+        pending_invoices: number;
+        latest_locked: string | null;
+        latest_open: string | null;
+      }>(
+        `SELECT
+           (
+             (SELECT count(*)::int FROM public.timesheets WHERE employee_id = $1 AND status = 'rejected') +
+             (SELECT count(*)::int FROM public.leave_requests WHERE employee_id = $1 AND status = 'rejected')
+           ) AS my_rejected,
+           (
+             (SELECT count(*)::int FROM public.timesheets WHERE employee_id = $1 AND status = 'submitted') +
+             (SELECT count(*)::int FROM public.leave_requests WHERE employee_id = $1 AND status = 'submitted')
+           ) AS my_submitted,
+           ${pendingLeavesSql} AS pending_leaves,
+           ${pendingTsSql} AS pending_timesheets,
+           ${pendingInvSql} AS pending_invoices,
+           (SELECT period_key FROM public.payroll_periods WHERE status = 'locked' ORDER BY period_key DESC LIMIT 1) AS latest_locked,
+           (SELECT period_key FROM public.payroll_periods WHERE status = 'open' ORDER BY period_key DESC LIMIT 1) AS latest_open`,
+        [user.id],
+      );
+      const row = res.rows[0];
 
       return {
-        pendingLeaves: Number(pendingLeavesRes.rows[0]?.cnt ?? 0),
-        pendingTimesheets: Number(pendingTsRes.rows[0]?.cnt ?? 0),
-        pendingInvoices: Number(pendingInvRes.rows[0]?.cnt ?? 0),
-        myRejectedCount: Number(myCountsRes.rows[0]?.my_rejected ?? 0),
-        mySubmittedCount: Number(myCountsRes.rows[0]?.my_submitted ?? 0),
-        latestLockedPeriodKey: periodsRes.rows[0]?.latest_locked ?? null,
-        latestOpenPeriodKey: periodsRes.rows[0]?.latest_open ?? null,
+        pendingLeaves: Number(row?.pending_leaves ?? 0),
+        pendingTimesheets: Number(row?.pending_timesheets ?? 0),
+        pendingInvoices: Number(row?.pending_invoices ?? 0),
+        myRejectedCount: Number(row?.my_rejected ?? 0),
+        mySubmittedCount: Number(row?.my_submitted ?? 0),
+        latestLockedPeriodKey: row?.latest_locked ?? null,
+        latestOpenPeriodKey: row?.latest_open ?? null,
       };
     });
 
