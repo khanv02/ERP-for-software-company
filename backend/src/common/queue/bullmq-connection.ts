@@ -1,0 +1,70 @@
+import type { RedisOptions } from 'bullmq';
+
+/**
+ * Parse `REDIS_URL` (`redis://` or `rediss://`) into a standalone BullMQ `RedisOptions` object
+ * isolated from `RedisService`'s fast-fail `ioredis@6` socket (`maxRetriesPerRequest: 1`).
+ * BullMQ workers require `maxRetriesPerRequest: null` for blocking `BZPOPMIN` commands.
+ */
+export function parseBullMqConnection(
+  redisUrl: string | undefined = process.env.REDIS_URL,
+  enabledFlag: string | undefined = process.env.BULLMQ_ENABLED,
+): RedisOptions | null {
+  if (enabledFlag?.trim().toLowerCase() === 'false') {
+    return null;
+  }
+
+  const trimmed = redisUrl?.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  if (parsed.protocol !== 'redis:' && parsed.protocol !== 'rediss:') {
+    return null;
+  }
+
+  const port = parsed.port ? Number(parsed.port) : 6379;
+  if (!Number.isInteger(port) || port <= 0 || port > 65_535) {
+    return null;
+  }
+
+  const rawDb = parsed.pathname.replace(/^\/+/, '');
+  let db: number | undefined;
+  if (rawDb.length > 0) {
+    const parsedDb = Number(rawDb);
+    if (!Number.isInteger(parsedDb) || parsedDb < 0) {
+      return null;
+    }
+    db = parsedDb;
+  }
+
+  const options: RedisOptions = {
+    host: parsed.hostname || '127.0.0.1',
+    port,
+    maxRetriesPerRequest: null,
+    enableReadyCheck: false,
+    connectTimeout: 2_000,
+    retryStrategy: (times: number) => Math.min(times * 500, 15_000),
+  };
+
+  if (parsed.username) {
+    options.username = decodeURIComponent(parsed.username);
+  }
+  if (parsed.password) {
+    options.password = decodeURIComponent(parsed.password);
+  }
+  if (db !== undefined) {
+    options.db = db;
+  }
+  if (parsed.protocol === 'rediss:') {
+    options.tls = {};
+  }
+
+  return options;
+}

@@ -317,6 +317,7 @@ export class AdminService {
       return profile;
     });
 
+    this.outbox.nudge();
     await this.redis.bumpReportsVersion();
 
     return {

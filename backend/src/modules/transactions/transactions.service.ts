@@ -384,6 +384,7 @@ export class TransactionsService {
       return { before: beforeInv, after: afterInv };
     });
 
+    this.outbox.nudge();
     await this.redis.bumpReportsVersion('finance', 'projects', 'search');
 
     return after;
@@ -426,6 +427,7 @@ export class TransactionsService {
       return { before: beforeInv, after: afterInv };
     });
 
+    this.outbox.nudge();
     await this.redis.bumpReportsVersion('finance', 'projects', 'search');
 
     return after;

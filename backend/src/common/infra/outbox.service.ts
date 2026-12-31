@@ -30,7 +30,17 @@ export function computeNextBackoffSec(attemptCount: number): number {
 
 @Injectable()
 export class OutboxService {
+  private onNudge: (() => void) | null = null;
+
   constructor(@Inject(DatabaseService) private readonly db: DatabaseService) {}
+
+  registerNudgeListener(cb: () => void): void {
+    this.onNudge = cb;
+  }
+
+  nudge(): void {
+    this.onNudge?.();
+  }
 
   /**
    * Enqueue a reliable async event via `public.rpc_enqueue_outbox`.

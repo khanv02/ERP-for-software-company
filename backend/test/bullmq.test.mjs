@@ -1,0 +1,208 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { FxService, REDIS_FX_KEY } from '../dist/common/infra/fx.service.js';
+import { OutboxWorkerService } from '../dist/common/infra/outbox-worker.service.js';
+import { parseBullMqConnection } from '../dist/common/queue/bullmq-connection.js';
+import {
+  buildOverdueArDigestText,
+  BullMqService,
+  getOutboxJobOptions,
+} from '../dist/common/queue/bullmq.service.js';
+
+test('parseBullMqConnection parses redis/rediss URLs and returns null when disabled or invalid', () => {
+  assert.equal(parseBullMqConnection(undefined), null);
+  assert.equal(parseBullMqConnection('redis://localhost:6379', 'false'), null);
+  assert.equal(parseBullMqConnection('http://localhost:6379'), null);
+  assert.equal(parseBullMqConnection('not-a-url'), null);
+  assert.equal(parseBullMqConnection('redis://localhost:6379/not-a-db'), null);
+
+  const plain = parseBullMqConnection('redis://localhost:6380/2');
+  assert.ok(plain);
+  assert.equal(plain.host, 'localhost');
+  assert.equal(plain.port, 6380);
+  assert.equal(plain.db, 2);
+  assert.equal(plain.maxRetriesPerRequest, null);
+  assert.equal(plain.enableReadyCheck, false);
+  assert.equal(plain.tls, undefined);
+
+  const tls = parseBullMqConnection('rediss://user:pass%40word@redis.internal:6381/0');
+  assert.ok(tls);
+  assert.equal(tls.host, 'redis.internal');
+  assert.equal(tls.port, 6381);
+  assert.equal(tls.username, 'user');
+  assert.equal(tls.password, 'pass@word');
+  assert.equal(tls.db, 0);
+  assert.deepEqual(tls.tls, {});
+});
+
+test('getOutboxJobOptions assigns deterministic jobId, priority (invite > slack), and single attempt', () => {
+  const invite = getOutboxJobOptions({
+    id: 'evt-1',
+    event_type: 'email.invite',
+    attempt_count: 2,
+  });
+  const slack = getOutboxJobOptions({
+    id: 'evt-2',
+    event_type: 'slack.alert',
+    attempt_count: 0,
+  });
+
+  assert.equal(invite.jobId, 'outbox-evt-1-2');
+  assert.equal(invite.priority, 1);
+  assert.equal(invite.attempts, 1);
+  assert.equal(slack.jobId, 'outbox-evt-2-0');
+  assert.equal(slack.priority, 5);
+  assert.equal(slack.attempts, 1);
+});
+
+test('OutboxWorkerService.processOnce delegates to BullMQ when available and falls back inline when down (V15)', async () => {
+  const event = {
+    id: 'evt-1',
+    event_type: 'email.invite',
+    payload: { to: 'a@b.com', fullName: 'Alice', role: 'hr' },
+    status: 'processing',
+    attempt_count: 0,
+    max_attempts: 5,
+    request_id: 'req-1',
+  };
+
+  let sentInline = 0;
+  let queued = 0;
+  const outbox = {
+    claimBatch: async () => [event],
+    markDelivered: async () => {},
+    scheduleRetry: async () => {},
+    markDeadLetter: async () => {},
+  };
+  const notifications = {
+    deliverInviteEmail: async () => {
+      sentInline += 1;
+      return { outcome: 'delivered' };
+    },
+    deliverSlackAlert: async () => ({ outcome: 'delivered' }),
+  };
+
+  // Fast path: BullMQ accepts job -> inline delivery must NOT run
+  const bullUp = {
+    isAvailable: () => true,
+    enqueueOutboxEvent: async () => {
+      queued += 1;
+      return true;
+    },
+  };
+  const workerFast = new OutboxWorkerService(outbox, notifications, bullUp);
+  assert.equal(await workerFast.processOnce(), 1);
+  assert.equal(queued, 1);
+  assert.equal(sentInline, 0);
+
+  // V15 fallback: BullMQ unavailable -> inline delivery runs immediately
+  const bullDown = {
+    isAvailable: () => false,
+    enqueueOutboxEvent: async () => false,
+  };
+  const workerFallback = new OutboxWorkerService(outbox, notifications, bullDown);
+  assert.equal(await workerFallback.processOnce(), 1);
+  assert.equal(sentInline, 1);
+});
+
+test('BullMqService.runOverdueArDigest skips zero, deduplicates per day, and enqueues Slack summary', async () => {
+  assert.equal(
+    buildOverdueArDigestText({
+      count: 2,
+      totalUsd: 1500.5,
+      maxDaysOverdue: 14,
+      topCounterparties: ['Acme', 'Beta'],
+    }),
+    '[ERP] Overdue AR Digest: 2 invoice(s) totaling $1500.50 (oldest: 14 day(s) overdue). Top overdue: Acme, Beta.',
+  );
+
+  let overdueCount = 0;
+  const dedupKeys = new Set();
+  const enqueued = [];
+  let nudged = 0;
+
+  const db = {
+    async adminQuery(sql) {
+      if (sql.includes('count(*)::int AS cnt')) {
+        return {
+          rows: [{ cnt: overdueCount, total_usd: overdueCount ? '2400.00' : '0', max_days_overdue: 12 }],
+        };
+      }
+      return { rows: [{ counterparty: 'Acme Corp' }] };
+    },
+  };
+  const redis = {
+    async setNx(key) {
+      if (dedupKeys.has(key)) return 'exists';
+      dedupKeys.add(key);
+      return 'acquired';
+    },
+  };
+  const outbox = {
+    async enqueue(type, payload) {
+      enqueued.push({ type, payload });
+      return 'evt-digest-1';
+    },
+    nudge() {
+      nudged += 1;
+    },
+  };
+
+  const service = new BullMqService(db, redis, outbox, {}, {});
+
+  // 0 overdue -> no-op
+  assert.deepEqual(await service.runOverdueArDigest('2026-12-31'), { count: 0, enqueued: false });
+  assert.equal(enqueued.length, 0);
+
+  // 2 overdue -> enqueues Slack digest once per day
+  overdueCount = 2;
+  assert.deepEqual(await service.runOverdueArDigest('2026-12-31'), { count: 2, enqueued: true });
+  assert.equal(enqueued.length, 1);
+  assert.equal(enqueued[0].type, 'slack.alert');
+  assert.match(enqueued[0].payload.text, /\$2400\.00/);
+  assert.match(enqueued[0].payload.text, /Acme Corp/);
+  assert.equal(nudged, 1);
+
+  // Same-day repeat -> deduplicated
+  assert.deepEqual(await service.runOverdueArDigest('2026-12-31'), { count: 2, enqueued: false });
+  assert.equal(enqueued.length, 1);
+});
+
+test('FxService.refreshRates warms Redis and L1 cache for subsequent reads', async () => {
+  const prevFetch = globalThis.fetch;
+  const cacheWrites = [];
+  const redis = {
+    async getJson() {
+      return null;
+    },
+    async setJson(key, value, ttl) {
+      cacheWrites.push({ key, value, ttl });
+    },
+  };
+
+  try {
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({ data: { rates: { VND: '26000.50', EUR: '0.910123' } } }),
+        { status: 200 },
+      );
+
+    const fx = new FxService(redis);
+    const refreshed = await fx.refreshRates();
+    assert.ok(refreshed);
+    assert.equal(refreshed.source, 'coinbase');
+    assert.equal(refreshed.rates.VND, 26000.5);
+    assert.equal(cacheWrites.length, 1);
+    assert.equal(cacheWrites[0].key, REDIS_FX_KEY);
+    assert.equal(cacheWrites[0].ttl, 600);
+
+    // Subsequent getRates hits L1 cache without calling fetch again
+    globalThis.fetch = async () => {
+      throw new Error('fetch should not run on L1 hit');
+    };
+    const cached = await fx.getRates();
+    assert.deepEqual(cached, refreshed);
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+});

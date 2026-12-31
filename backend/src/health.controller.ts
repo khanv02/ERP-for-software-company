@@ -5,6 +5,7 @@ import { DatabaseService } from './common/infra/database.service.js';
 import { OutboxService } from './common/infra/outbox.service.js';
 import { RedisService } from './common/infra/redis.service.js';
 import { LifecycleService } from './common/observability/lifecycle.service.js';
+import { BullMqService } from './common/queue/bullmq.service.js';
 import { Public } from './common/security/decorators.js';
 
 @SkipThrottle()
@@ -15,6 +16,7 @@ export class HealthController {
     @Inject(RedisService) private readonly redis: RedisService,
     @Optional() @Inject(LifecycleService) private readonly lifecycle?: LifecycleService,
     @Optional() @Inject(OutboxService) private readonly outbox?: OutboxService,
+    @Optional() @Inject(BullMqService) private readonly bullmq?: BullMqService,
   ) {}
 
   @Public()
@@ -84,8 +86,13 @@ export class HealthController {
     }
 
     const isProd = process.env.NODE_ENV === 'production';
-    const outboxStats =
-      !isProd && isReady && this.outbox ? await this.outbox.getQueueStats() : undefined;
+    const [outboxStats, bullmqStats] =
+      !isProd && isReady
+        ? await Promise.all([
+            this.outbox ? this.outbox.getQueueStats() : Promise.resolve(undefined),
+            this.bullmq ? this.bullmq.getQueueHealth() : Promise.resolve(undefined),
+          ])
+        : [undefined, undefined];
 
     return {
       status,
@@ -99,6 +106,7 @@ export class HealthController {
         ? { pool: this.db.getPoolStats() }
         : {}),
       ...(outboxStats ? { outbox: outboxStats } : {}),
+      ...(bullmqStats ? { bullmq: bullmqStats } : {}),
       ...(!isProd ? { eventLoopLagMs } : {}),
     };
   }

@@ -654,6 +654,7 @@ export class HrService {
       return locked;
     });
 
+    this.outbox.nudge();
     await this.redis.bumpReportsVersion('hr', 'projects', 'finance', 'search');
 
     return result;
