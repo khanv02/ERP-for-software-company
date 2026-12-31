@@ -289,6 +289,23 @@ export class TransactionsService {
         );
       }
 
+      const billedRes = await client.query<{ exists: number }>(
+        'SELECT 1 AS exists FROM public.timesheets WHERE billed_invoice_id = $1 LIMIT 1',
+        [id],
+      );
+      if (
+        billedRes.rows.length > 0 &&
+        (merged.data.direction !== row.direction ||
+          merged.data.projectId !== row.project_id ||
+          Math.abs(merged.data.totalUsd - Number(row.total_usd)) > 0.001)
+      ) {
+        throw new AppException(
+          HttpStatus.CONFLICT,
+          'TIMESHEET_BILLED_INVOICE',
+          'Cannot change direction, project, or total on a timesheet-billed invoice; reverse via credit note instead',
+        );
+      }
+
       await this.validateOffsetAccount(
         client,
         merged.data.direction,

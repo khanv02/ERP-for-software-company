@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { HttpStatus } from '@nestjs/common';
 import { AppException } from '../dist/common/http/errors.js';
-import { ProjectsService } from '../dist/modules/projects/projects.service.js';
+import { ProjectTasksService } from '../dist/modules/projects/project-tasks.service.js';
 import { SearchService } from '../dist/modules/search/search.service.js';
 
 const USER_ADMIN = { id: '11111111-1111-4111-8111-111111111100', email: 'admin@erp.test', role: 'admin', status: 'active' };
@@ -91,7 +91,7 @@ test('listTasks enforces employee scoping and applies projectId, status, and q f
       return { rows: [makeTaskRow()] };
     },
   });
-  const service = new ProjectsService(db, audit, redis);
+  const service = new ProjectTasksService(db, audit, redis);
 
   const result = await service.listTasks(USER_EMP, {
     limit: 20,
@@ -122,7 +122,7 @@ test('listTasks scopes PM to owned projects or self-assigned tasks and supports 
       return { rows: [] };
     },
   });
-  const service = new ProjectsService(db, audit, redis);
+  const service = new ProjectTasksService(db, audit, redis);
 
   await service.listTasks(USER_PM, { limit: 10, assigneeId: USER_EMP.id });
 
@@ -149,7 +149,7 @@ test('createTask rejects PM creating a task on another PM project with 403 FORBI
       return { rows: [] };
     },
   });
-  const service = new ProjectsService(db, audit, redis);
+  const service = new ProjectTasksService(db, audit, redis);
 
   await assert.rejects(
     () =>
@@ -198,7 +198,7 @@ test('createTask inserts task for owning PM, bumps reports version, and audits',
       return { rows: [] };
     },
   });
-  const service = new ProjectsService(db, audit, redis);
+  const service = new ProjectTasksService(db, audit, redis);
 
   const created = await service.createTask(USER_PM, {
     projectId: PROJECT_1,
@@ -229,7 +229,7 @@ test('updateTask rejects employee editing title or assigneeId with 403 FORBIDDEN
       return { rows: [] };
     },
   });
-  const service = new ProjectsService(db, audit, redis);
+  const service = new ProjectTasksService(db, audit, redis);
 
   for (const forbiddenInput of [
     { title: 'Renamed by employee' },
@@ -265,7 +265,7 @@ test('updateTask allows employee to move assigned task status and position', asy
       return { rows: [] };
     },
   });
-  const service = new ProjectsService(db, audit, redis);
+  const service = new ProjectTasksService(db, audit, redis);
 
   const updated = await service.updateTask(USER_EMP, TASK_1, {
     status: 'in_progress',
@@ -295,7 +295,7 @@ test('updateTask lets a PM assigned to another PM project move status, but block
       return { rows: [] };
     },
   });
-  const service = new ProjectsService(db, audit, redis);
+  const service = new ProjectTasksService(db, audit, redis);
 
   await assert.rejects(
     () => service.updateTask(USER_OTHER_PM, TASK_1, { title: 'Unauthorized rename' }),
@@ -321,7 +321,7 @@ test('deleteTask throws 404 NOT_FOUND when task does not exist', async () => {
       return { rows: [] };
     },
   });
-  const service = new ProjectsService(db, audit, redis);
+  const service = new ProjectTasksService(db, audit, redis);
 
   await assert.rejects(
     () => service.deleteTask(USER_ADMIN, TASK_1),

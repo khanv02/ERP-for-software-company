@@ -1,9 +1,8 @@
 import { createParamDecorator, ExecutionContext, SetMetadata } from '@nestjs/common';
-import type { PermissionCode, UserRole } from '@erp/shared';
+import type { PermissionCode } from '@erp/shared';
 import type { AuthenticatedRequest, AuthUser } from './auth.types.js';
 
 export const IS_PUBLIC_KEY = 'isPublic';
-export const ROLES_KEY = 'roles';
 export const PERMISSIONS_KEY = 'permissions';
 export const ALLOW_INVITED_KEY = 'allowInvited';
 
@@ -12,9 +11,6 @@ export const Public = () => SetMetadata(IS_PUBLIC_KEY, true);
 
 /** Allow `status = 'invited'` users to access activation / password-change endpoints. */
 export const AllowInvited = () => SetMetadata(ALLOW_INVITED_KEY, true);
-
-/** Restrict route to specific roles enforced by RolesGuard (backward compatibility). */
-export const Roles = (...roles: UserRole[]) => SetMetadata(ROLES_KEY, roles);
 
 /** Restrict route to users holding ANY of the specified dynamic permissions (PBAC). */
 export const RequirePermission = (...permissions: PermissionCode[]) =>

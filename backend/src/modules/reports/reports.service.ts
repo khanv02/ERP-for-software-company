@@ -81,7 +81,9 @@ export class ReportsService {
       const result: DashboardSummary = {};
 
       if (canFin || canHr || (canProj && allProj)) {
-        const res = await client.query<DashboardViewRow>(
+        // Aggregate KPI view has zero PII; read via adminQuery so custom roles with
+        // reports:finance / reports:hr do not silently get $0 when lacking table read grants.
+        const res = await this.db.adminQuery<DashboardViewRow>(
           'SELECT * FROM public.v_dashboard_summary',
         );
         const row = res.rows[0];
@@ -193,19 +195,17 @@ export class ReportsService {
     const results: ReportRow[] = [];
 
     if (kinds.includes('pnl')) {
-      const rows = await this.db.withUserTransaction(user.id, async (client) => {
-        const res = await client.query<{
-          period: string;
-          account_type: 'revenue' | 'expense';
-          label: string;
-          amount_usd: string | number;
-        }>(
-          `SELECT period, account_type, label, amount_usd
-           FROM public.v_reports_pnl
-           ORDER BY period DESC, account_code ASC`,
-        );
-        return res.rows;
-      });
+      // Aggregate P&L view has zero PII; gated by reports:finance above.
+      const { rows } = await this.db.adminQuery<{
+        period: string;
+        account_type: 'revenue' | 'expense';
+        label: string;
+        amount_usd: string | number;
+      }>(
+        `SELECT period, account_type, label, amount_usd
+         FROM public.v_reports_pnl
+         ORDER BY period DESC, account_code ASC`,
+      );
 
       for (const r of rows) {
         results.push({
@@ -325,8 +325,9 @@ export class ReportsService {
       total: { count: 0, amountUsd: 0 },
     });
 
-    const report = await this.db.withUserTransaction(user.id, async (client) => {
-      const res = await client.query<{
+    const report = await (async () => {
+      // Aggregate bucket counts/sums only (zero individual rows); gated by reports:finance.
+      const res = await this.db.adminQuery<{
         direction: 'ar' | 'ap';
         as_of: string;
         current_count: number;
@@ -381,7 +382,7 @@ export class ReportsService {
       }
 
       return { asOf, ar, ap };
-    });
+    })();
 
     await this.redis.setJson(cacheKey, report, REPORTS_CACHE_TTL_SEC);
     return report;
@@ -409,132 +410,139 @@ export class ReportsService {
     }
 
     // Callers without hr:profiles:read receive a least-privilege directory (position: null).
-    const directoryPromise = !canFullProfiles
-      ? this.db
-          .adminQuery<DirectoryRow>(
-            `SELECT id, full_name, role, NULL::text AS position, status
-             FROM public.profiles
-             ORDER BY full_name ASC`,
-          )
-          .then((r) => r.rows)
-      : null;
+    const [directoryRows, txData] = await Promise.all([
+      !canFullProfiles
+        ? this.db
+            .adminQuery<DirectoryRow>(
+              `SELECT id, full_name, role, NULL::text AS position, status
+               FROM public.profiles
+               ORDER BY full_name ASC`,
+            )
+            .then((r) => r.rows)
+        : Promise.resolve(null),
+      this.db.withUserTransaction(user.id, async (client) => {
+        const periodRes = await client.query<{
+          period_key: string;
+          start_date: string;
+          end_date: string;
+        }>(
+          `SELECT period_key, start_date::text AS start_date, end_date::text AS end_date
+           FROM public.payroll_periods
+           ORDER BY period_key DESC
+           LIMIT 1`,
+        );
+        const period = periodRes.rows[0] ?? null;
 
-    const aggregated = await this.db.withUserTransaction(user.id, async (client) => {
-      const periodRes = await client.query<{
-        period_key: string;
-        start_date: string;
-        end_date: string;
-      }>(
-        `SELECT period_key, start_date::text AS start_date, end_date::text AS end_date
-         FROM public.payroll_periods
-         ORDER BY period_key DESC
-         LIMIT 1`,
-      );
-      const period = periodRes.rows[0] ?? null;
+        const pmScopeClause = pmScopedOnly
+          ? `AND EXISTS (SELECT 1 FROM public.projects p WHERE p.id = t.project_id AND p.pm_id = $3)`
+          : '';
+        const tsParams: unknown[] = period
+          ? pmScopedOnly
+            ? [period.start_date, period.end_date, user.id]
+            : [period.start_date, period.end_date]
+          : pmScopedOnly
+            ? [user.id]
+            : [];
 
-      const profilesRows = directoryPromise
-        ? await directoryPromise
-        : (
-            await client.query<DirectoryRow>(
+        const profilesRes = canFullProfiles
+          ? await client.query<DirectoryRow>(
               `SELECT id, full_name, role, position, status
                FROM public.profiles
                ORDER BY full_name ASC`,
             )
-          ).rows;
+          : null;
 
-      const pmScopeClause = pmScopedOnly
-        ? `AND EXISTS (SELECT 1 FROM public.projects p WHERE p.id = t.project_id AND p.pm_id = $3)`
-        : '';
-      const tsParams: unknown[] = period
-        ? pmScopedOnly
-          ? [period.start_date, period.end_date, user.id]
-          : [period.start_date, period.end_date]
-        : pmScopedOnly
-          ? [user.id]
-          : [];
+        const tsRes = await client.query<{
+          employee_id: string;
+          total_hours: string | number;
+          weeks_logged: number;
+          avg_weekly_hours: string | number;
+          peak_weekly_hours: string | number;
+        }>(
+          period
+            ? `WITH valid_ts AS (
+                 SELECT t.employee_id, t.week_start, t.hours
+                 FROM public.timesheets t
+                 WHERE t.status IN ('submitted', 'approved', 'locked')
+                   ${pmScopeClause}
+               ),
+               in_period AS (
+                 SELECT * FROM valid_ts
+                 WHERE (week_start + 2) >= $1::date AND (week_start + 2) <= $2::date
+               ),
+               scoped AS (
+                 SELECT * FROM in_period
+                 UNION ALL
+                 SELECT * FROM valid_ts WHERE NOT EXISTS (SELECT 1 FROM in_period)
+               ),
+               weekly AS (
+                 SELECT employee_id, week_start, sum(hours) AS week_hours
+                 FROM scoped
+                 GROUP BY employee_id, week_start
+               )
+               SELECT
+                 employee_id,
+                 round(sum(week_hours), 2) AS total_hours,
+                 count(*)::int AS weeks_logged,
+                 round(avg(week_hours), 1) AS avg_weekly_hours,
+                 round(max(week_hours), 1) AS peak_weekly_hours
+               FROM weekly
+               GROUP BY employee_id`
+            : `WITH weekly AS (
+                 SELECT t.employee_id, t.week_start, sum(t.hours) AS week_hours
+                 FROM public.timesheets t
+                 WHERE t.status IN ('submitted', 'approved', 'locked')
+                   ${pmScopedOnly ? 'AND EXISTS (SELECT 1 FROM public.projects p WHERE p.id = t.project_id AND p.pm_id = $1)' : ''}
+                 GROUP BY t.employee_id, t.week_start
+               )
+               SELECT
+                 employee_id,
+                 round(sum(week_hours), 2) AS total_hours,
+                 count(*)::int AS weeks_logged,
+                 round(avg(week_hours), 1) AS avg_weekly_hours,
+                 round(max(week_hours), 1) AS peak_weekly_hours
+               FROM weekly
+               GROUP BY employee_id`,
+          tsParams,
+        );
 
-      const tsRes = await client.query<{
-        employee_id: string;
-        total_hours: string | number;
-        weeks_logged: number;
-        avg_weekly_hours: string | number;
-        peak_weekly_hours: string | number;
-      }>(
-        period
-          ? `WITH valid_ts AS (
-               SELECT t.employee_id, t.week_start, t.hours
-               FROM public.timesheets t
-               WHERE t.status IN ('submitted', 'approved', 'locked')
-                 ${pmScopeClause}
-             ),
-             in_period AS (
-               SELECT * FROM valid_ts
-               WHERE (week_start + 2) >= $1::date AND (week_start + 2) <= $2::date
-             ),
-             scoped AS (
-               SELECT * FROM in_period
-               UNION ALL
-               SELECT * FROM valid_ts WHERE NOT EXISTS (SELECT 1 FROM in_period)
-             ),
-             weekly AS (
-               SELECT employee_id, week_start, sum(hours) AS week_hours
-               FROM scoped
-               GROUP BY employee_id, week_start
-             )
-             SELECT
-               employee_id,
-               round(sum(week_hours), 2) AS total_hours,
-               count(*)::int AS weeks_logged,
-               round(avg(week_hours), 1) AS avg_weekly_hours,
-               round(max(week_hours), 1) AS peak_weekly_hours
-             FROM weekly
-             GROUP BY employee_id`
-          : `WITH weekly AS (
-               SELECT t.employee_id, t.week_start, sum(t.hours) AS week_hours
-               FROM public.timesheets t
-               WHERE t.status IN ('submitted', 'approved', 'locked')
-                 ${pmScopedOnly ? 'AND EXISTS (SELECT 1 FROM public.projects p WHERE p.id = t.project_id AND p.pm_id = $1)' : ''}
-               GROUP BY t.employee_id, t.week_start
-             )
-             SELECT
-               employee_id,
-               round(sum(week_hours), 2) AS total_hours,
-               count(*)::int AS weeks_logged,
-               round(avg(week_hours), 1) AS avg_weekly_hours,
-               round(max(week_hours), 1) AS peak_weekly_hours
-             FROM weekly
-             GROUP BY employee_id`,
-        tsParams,
-      );
+        const leaveRes = await client.query<{
+          employee_id: string;
+          approved_leave_days: string | number;
+          is_on_leave_today: boolean;
+        }>(
+          period
+            ? `WITH today AS (SELECT (now() AT TIME ZONE 'UTC')::date AS d)
+               SELECT
+                 l.employee_id,
+                 round(sum(l.days), 1) AS approved_leave_days,
+                 bool_or(t.d >= l.start_date AND t.d <= l.end_date) AS is_on_leave_today
+               FROM public.leave_requests l
+               CROSS JOIN today t
+               WHERE l.status IN ('approved', 'locked')
+                 AND l.start_date >= $1::date
+                 AND l.start_date <= $2::date
+               GROUP BY l.employee_id`
+            : `WITH today AS (SELECT (now() AT TIME ZONE 'UTC')::date AS d)
+               SELECT
+                 l.employee_id,
+                 round(sum(l.days), 1) AS approved_leave_days,
+                 bool_or(t.d >= l.start_date AND t.d <= l.end_date) AS is_on_leave_today
+               FROM public.leave_requests l
+               CROSS JOIN today t
+               WHERE l.status IN ('approved', 'locked')
+               GROUP BY l.employee_id`,
+          period ? [period.start_date, period.end_date] : [],
+        );
 
-      const leaveRes = await client.query<{
-        employee_id: string;
-        approved_leave_days: string | number;
-        is_on_leave_today: boolean;
-      }>(
-        period
-          ? `WITH today AS (SELECT (now() AT TIME ZONE 'UTC')::date AS d)
-             SELECT
-               l.employee_id,
-               round(sum(l.days), 1) AS approved_leave_days,
-               bool_or(t.d >= l.start_date AND t.d <= l.end_date) AS is_on_leave_today
-             FROM public.leave_requests l
-             CROSS JOIN today t
-             WHERE l.status IN ('approved', 'locked')
-               AND l.start_date >= $1::date
-               AND l.start_date <= $2::date
-             GROUP BY l.employee_id`
-          : `WITH today AS (SELECT (now() AT TIME ZONE 'UTC')::date AS d)
-             SELECT
-               l.employee_id,
-               round(sum(l.days), 1) AS approved_leave_days,
-               bool_or(t.d >= l.start_date AND t.d <= l.end_date) AS is_on_leave_today
-             FROM public.leave_requests l
-             CROSS JOIN today t
-             WHERE l.status IN ('approved', 'locked')
-             GROUP BY l.employee_id`,
-        period ? [period.start_date, period.end_date] : [],
-      );
+        return { period, profilesRows: profilesRes?.rows ?? null, tsRes, leaveRes };
+      }),
+    ]);
+
+    const profilesRows = txData.profilesRows ?? directoryRows ?? [];
+    const { period, tsRes, leaveRes } = txData;
+
+    const aggregated: UtilizationReport = (() => {
 
       const tsByEmp = new Map(tsRes.rows.map((r) => [r.employee_id, r]));
       const leaveByEmp = new Map(leaveRes.rows.map((r) => [r.employee_id, r]));
@@ -599,7 +607,7 @@ export class ReportsService {
         burnoutCount,
         rows,
       };
-    });
+    })();
 
     await this.redis.setJson(cacheKey, aggregated, REPORTS_CACHE_TTL_SEC);
     return aggregated;
@@ -612,9 +620,10 @@ export class ReportsService {
    * individual employee hourly rates.
    */
   async getProjectProfitability(user: AuthUser): Promise<ProjectProfitabilityReport> {
-    const allProj = hasAllProjectsScope(user);
+    const allProj = hasAllProjectsScope(user) || hasPermission(user, 'reports:finance');
     const ver = await this.redis.getReportsVersion();
-    const cacheKey = `reports:profitability:v${ver}:${getScopeKey(user, true)}`;
+    const scopeKey = allProj ? user.role : `${user.role}:${user.id}`;
+    const cacheKey = `reports:profitability:v${ver}:${scopeKey}`;
     const cached = await this.redis.getJson<ProjectProfitabilityReport>(cacheKey);
     if (cached) return cached;
 
