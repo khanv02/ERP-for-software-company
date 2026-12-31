@@ -85,11 +85,15 @@ export function MyWorkspaceView({ section }: MyWorkspaceViewProps = {}) {
   const router = useRouter();
   const { locale, t } = useLanguage();
   const { formatMoney } = useCurrency();
-  const { role, profile, me, isDevAuth, authLoading, authSessionKey } = useRole();
+  const { allowedRoutes, profile, me, isDevAuth, authLoading, authSessionKey } = useRole();
+  const isSelfServiceOnly =
+    allowedRoutes.length === 2 &&
+    allowedRoutes.includes('/my-workspace') &&
+    allowedRoutes.includes('/calendar');
 
   const [tab, setTab] = useState<WorkspaceTab>(section ?? 'tasks');
-  const activeTab: WorkspaceTab = section ?? (role === 'employee' ? 'tasks' : tab);
-  const isStandaloneSection = section !== undefined || role === 'employee';
+  const activeTab: WorkspaceTab = section ?? (isSelfServiceOnly ? 'tasks' : tab);
+  const isStandaloneSection = section !== undefined || isSelfServiceOnly;
   const [searchQuery, setSearchQuery] = useState('');
   const [page, setPage] = useState(1);
   const [modal, setModal] = useState<ModalKind>(null);
@@ -129,7 +133,7 @@ export function MyWorkspaceView({ section }: MyWorkspaceViewProps = {}) {
       const q = params.get('q');
       if (!section) {
         const nextTab = params.get('tab');
-        if (role === 'employee' && isWorkspaceTab(nextTab) && nextTab !== 'tasks') {
+        if (isSelfServiceOnly && isWorkspaceTab(nextTab) && nextTab !== 'tasks') {
           const qs = q ? `?q=${encodeURIComponent(q)}` : '';
           router.replace(`/my-workspace/${nextTab}${qs}`);
           return;
@@ -168,7 +172,7 @@ export function MyWorkspaceView({ section }: MyWorkspaceViewProps = {}) {
       window.removeEventListener('popstate', onPopState);
       window.removeEventListener(ERP_SEARCH_NAV_EVENT, onSearchNav);
     };
-  }, [role, router, section]);
+  }, [isSelfServiceOnly, router, section]);
 
   const { liveReady: liveTasksEnabled } = useLiveQueryGate();
 
