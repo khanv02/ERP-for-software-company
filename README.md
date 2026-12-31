@@ -22,10 +22,10 @@
 
 ## Kiến trúc & Tech Stack
 
-- **Frontend:** Next.js 15 (App Router), React 19, TypeScript (`strict`), TanStack React Query (lazy per-feature server state + keyset pagination), live Admin Role Builder UI, permission-driven SSR Middleware, song ngữ `VI/EN`, Dual-Theme.
-- **Backend (BFF):** NestJS 12, REST API `/api/v1/*`, `pg` (parameterized SQL), Zod validation (`@erp/shared`), `HttpOnly` JWT Cookie + `scrypt`, `@RequirePermission` PBAC, PSA project billing (`POST /projects/:id/generate-invoice` + `FOR UPDATE`), server-side SQL CTE reports (`/reports/aging`, `/reports/utilization`, `/reports/project-profitability`, `/notifications/summary`), OpenAPI/Swagger.
-- **Database:** PostgreSQL 16 với **Dynamic Row-Level Security (RLS)** (`erp_app` `NOBYPASSRLS`, `private.has_permission(perm)`), 25-permission catalog (`roles`/`permissions`/`role_permissions`), `DEFERRABLE` double-entry balance trigger, immutability triggers, PL/pgSQL RPCs, composite cursor indexes và `pg_trgm`/`unaccent` full-text search.
-- **Cache & Security:** Redis 7 cho versioned cache-aside, instant permission revocation khi sửa role, distributed rate limiting, login lockout, JWT revocation và `Idempotency-Key` (tự động fallback về PostgreSQL khi Redis offline).
+- **Frontend:** Next.js 15 (App Router), React 19, TypeScript (`strict`), TanStack React Query (lazy per-feature server state + keyset pagination), SSR session hydration (`x-erp-me` → `SessionHydrator`), lazy Dev Mode sandbox, live Admin Role Builder UI, permission-driven SSR Middleware, song ngữ `VI/EN`, Dual-Theme.
+- **Backend (BFF):** NestJS 12, REST API `/api/v1/*`, `pg` (parameterized SQL), Zod validation (`@erp/shared`), `HttpOnly` JWT Cookie + async `scrypt`, `@RequirePermission` PBAC, per-user/IP rate limiting (`AppThrottlerGuard`), PSA project billing (`POST /projects/:id/generate-invoice` + `FOR UPDATE` và guard `409 TIMESHEET_BILLED_INVOICE`), server-side SQL CTE reports (`/reports/aging`, `/reports/utilization`, `/reports/project-profitability`, `/notifications/summary`), OpenAPI/Swagger.
+- **Database:** PostgreSQL 16 với **Dynamic Row-Level Security (RLS)** (`erp_app` `NOBYPASSRLS`, `private.has_permission(perm)`), 25-permission catalog (`roles`/`permissions`/`role_permissions`), `DEFERRABLE` double-entry balance trigger, immutability triggers, PL/pgSQL RPCs, composite/partial performance indexes (`0010_perf_indexes.sql`) và `pg_trgm`/`unaccent` full-text search.
+- **Cache & Security:** Redis 7 cho domain-scoped versioned cache-aside (`ver:finance|hr|projects|search`), instant permission revocation khi sửa role, per-user/IP distributed rate limiting, login lockout, JWT revocation và `Idempotency-Key` (tự động fallback về PostgreSQL khi Redis offline).
 
 ---
 
@@ -46,6 +46,8 @@ pnpm dev
 docker compose -f docker/docker-compose.yml up --build
 ```
 
+> Lưu ý: cần khai báo `JWT_SECRET` (tối thiểu 16 ký tự, không dùng placeholder) trong `.env` trước khi chạy Docker Compose. Nút đăng nhập demo (`NEXT_PUBLIC_DEMO_LOGIN_ENABLED`) mặc định là `false` khi build Docker.
+
 ### Services & Ports
 
 | Service | Port | Endpoint |
@@ -57,7 +59,7 @@ docker compose -f docker/docker-compose.yml up --build
 | **PostgreSQL** | `5432` | `localhost:5432` (`erp`) |
 | **Redis** | `6379` | `localhost:6379` |
 
-> Biến môi trường mẫu xem tại [`.env.example`](.env.example).
+> Biến môi trường mẫu xem tại [`.env.example`](.env.example). `/api/v1` là prefix gốc của REST API (không trả về trang web khi mở trực tiếp — hãy dùng `/api/docs` hoặc `/health`); PostgreSQL (`:5432`) và Redis (`:6379`) giao tiếp qua giao thức TCP (dùng client chuyên dụng, không mở bằng trình duyệt).
 
 ---
 
@@ -82,7 +84,7 @@ Trang `/login` hỗ trợ đăng nhập 1-click ở cả **Live Demo** (gọi Ne
 | :--- | :--- |
 | `frontend/` | Next.js 15 App Router, middleware RBAC, TanStack Query hooks và domain feature slices |
 | `backend/` | NestJS 12 REST BFF, guards/interceptors, DB/Redis infra và domain modules |
-| `shared/` | Package `@erp/shared` — Zod contracts, DTOs, `ROLE_ROUTES` và business rules |
+| `shared/` | Package `@erp/shared` — Zod contracts, DTOs, `PERMISSIONS` và business rules |
 | `db/` | SQL migrations, `migrate.mjs` runner và `seed.sql` |
 | `docker/` | `docker-compose.yml`, `frontend.Dockerfile`, `backend.Dockerfile` |
 
