@@ -1,4 +1,9 @@
-import { apiErrorSchema, type LoginInput, type Profile } from '@erp/shared';
+import {
+  apiErrorSchema,
+  type ChangePasswordInput,
+  type LoginInput,
+  type Profile,
+} from '@erp/shared';
 
 export const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 
@@ -57,7 +62,7 @@ export async function apiFetch<T>(
     throw new ApiClientError(
       res.status,
       'REQUEST_FAILED',
-      res.statusText,
+      res.statusText || `Request failed (HTTP ${res.status})`,
       undefined,
       headerRequestId,
     );
@@ -86,10 +91,13 @@ export function logoutApi() {
   });
 }
 
-export function changePasswordApi(input: {
-  currentPassword?: string;
-  newPassword: string;
-}) {
+export function logoutAllApi() {
+  return apiFetch<{ data: { ok: boolean } }>('/api/v1/auth/logout-all', {
+    method: 'POST',
+  });
+}
+
+export function changePasswordApi(input: ChangePasswordInput) {
   return apiFetch<{ data: { user: Profile } }>('/api/v1/auth/change-password', {
     method: 'POST',
     body: JSON.stringify(input),

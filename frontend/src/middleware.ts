@@ -40,28 +40,39 @@ export async function middleware(request: NextRequest) {
       : crypto.randomUUID();
   requestHeaders.set('x-request-id', requestId);
 
+  const nextWithHeaders = () => {
+    const res = NextResponse.next({ request: { headers: requestHeaders } });
+    res.headers.set('X-Request-Id', requestId);
+    return res;
+  };
+  const redirectWithRequestId = (pathname: string, query?: Record<string, string>) => {
+    const res = redirectTo(request, pathname, query);
+    res.headers.set('X-Request-Id', requestId);
+    return res;
+  };
+
   if (isHealthRoute) {
-    return NextResponse.next({ request: { headers: requestHeaders } });
+    return nextWithHeaders();
   }
 
   // Isolated Dev Sandbox route: strictly unavailable in production builds.
   if (isDevRoute) {
     if (!isDevRuntime) {
-      return new NextResponse('Not Found', { status: 404 });
+      const res = new NextResponse('Not Found', { status: 404 });
+      res.headers.set('X-Request-Id', requestId);
+      return res;
     }
-    return NextResponse.next({ request: { headers: requestHeaders } });
+    return nextWithHeaders();
   }
 
   // Isolated Dev Mode session: allowed ONLY during `pnpm dev`, never overlaps Live Auth.
   if (isDevRuntime && request.cookies.get(DEV_MODE_COOKIE)?.value === '1' && !isLoginRoute) {
-    return NextResponse.next({ request: { headers: requestHeaders } });
+    return nextWithHeaders();
   }
 
   const sessionToken = request.cookies.get(SESSION_COOKIE)?.value;
   if (!sessionToken) {
-    return isLoginRoute
-      ? NextResponse.next({ request: { headers: requestHeaders } })
-      : redirectTo(request, '/login');
+    return isLoginRoute ? nextWithHeaders() : redirectWithRequestId('/login');
   }
 
   const internalApiBase =
@@ -105,14 +116,14 @@ export async function middleware(request: NextRequest) {
     const alreadyInactiveError =
       isLoginRoute && request.nextUrl.searchParams.get('error') === 'inactive';
     const res = alreadyInactiveError
-      ? NextResponse.next()
-      : redirectTo(request, '/login', { error: 'inactive' });
+      ? nextWithHeaders()
+      : redirectWithRequestId('/login', { error: 'inactive' });
     res.cookies.delete(SESSION_COOKIE);
     return res;
   }
 
   if (!profile || !isUserRole(profile.role)) {
-    const res = isLoginRoute ? NextResponse.next() : redirectTo(request, '/login');
+    const res = isLoginRoute ? nextWithHeaders() : redirectWithRequestId('/login');
     if (clearStaleCookie) {
       res.cookies.delete(SESSION_COOKIE);
     }
@@ -121,8 +132,8 @@ export async function middleware(request: NextRequest) {
 
   if (profile.status === 'invited') {
     return isSetPasswordRoute
-      ? NextResponse.next()
-      : redirectTo(request, '/set-password');
+      ? nextWithHeaders()
+      : redirectWithRequestId('/set-password');
   }
 
   const activeRole = profile.role;
@@ -132,19 +143,19 @@ export async function middleware(request: NextRequest) {
       : (DEFAULT_ROLE_PERMISSIONS[activeRole] ?? []);
 
   if (isSetPasswordRoute) {
-    return NextResponse.next();
+    return nextWithHeaders();
   }
 
   if (isLoginRoute || pathname === '/') {
-    return redirectTo(request, getDefaultRouteForPermissions(activePermissions));
+    return redirectWithRequestId(getDefaultRouteForPermissions(activePermissions));
   }
 
   if (!canAccessRouteWithPermissions(activePermissions, pathname)) {
-    return redirectTo(request, getDefaultRouteForPermissions(activePermissions));
+    return redirectWithRequestId(getDefaultRouteForPermissions(activePermissions));
   }
 
   requestHeaders.set('x-erp-me', encodeURIComponent(JSON.stringify(profile)));
-  return NextResponse.next({ request: { headers: requestHeaders } });
+  return nextWithHeaders();
 }
 
 export const config = {

@@ -55,7 +55,7 @@ interface NavGroupDef {
 export function Sidebar() {
   const pathname = usePathname();
   const { locale, t } = useLanguage();
-  const { role, allowedRoutes, defaultRoute, profile, logout } = useRole();
+  const { allowedRoutes, defaultRoute, profile, logout } = useRole();
   const startNavigation = useStartNavigation();
   const sidebarRef = useRef<HTMLElement>(null);
 

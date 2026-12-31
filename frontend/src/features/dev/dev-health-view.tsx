@@ -96,7 +96,7 @@ export function DevHealthView() {
         checks?: { postgres?: string; redis?: string };
       } | null;
       if (json) {
-        apiOk = res.ok && json.status === 'ok';
+        apiOk = res.ok && (json.status === 'ok' || json.status === 'degraded');
         apiStatus = `HTTP ${res.status}`;
         postgresStatus = json.checks?.postgres ?? json.database ?? (apiOk ? 'up' : 'down');
         redisStatus = json.checks?.redis ?? 'disabled';
@@ -104,6 +104,7 @@ export function DevHealthView() {
         apiService = `${json.service ?? 'erp-backend'} · PG:${postgresStatus} · Redis:${redisStatus}${statusSuffix}`;
       } else {
         apiStatus = `HTTP ${res.status}`;
+        apiService = '';
       }
     } catch {
       apiLatency = Math.round(performance.now() - hStart);
@@ -155,9 +156,11 @@ export function DevHealthView() {
           ? `${json.data.email} (${json.data.role})`
           : 'Invalid profile payload';
       } else if (res.status === 401) {
-        authOk = true;
-        authStatus = 'Ready (401)';
-        authDetail = 'PostgreSQL + Cookie Auth active';
+        authOk = postgresStatus === 'up';
+        authStatus = authOk ? 'Ready (401)' : 'PG Down (401)';
+        authDetail = authOk
+          ? 'PostgreSQL + Cookie Auth active'
+          : 'Auth guard active, PostgreSQL unreachable';
       } else {
         authStatus = `HTTP ${res.status}`;
         authDetail = res.statusText || 'Auth check failed';
@@ -209,7 +212,9 @@ export function DevHealthView() {
               : state.apiStatus}
           </p>
           <p className={styles.tileMeta}>
-            {state.apiOk ? `${state.apiService} · Online` : `${API_BASE}/health`}
+            {state.apiService
+              ? `${state.apiService}${state.apiOk ? ' · Online' : ''}`
+              : `${API_BASE}/health`}
           </p>
         </article>
 
@@ -340,7 +345,7 @@ export function DevHealthView() {
               height="58"
               rx="14"
               fill="#2b2a46"
-              stroke={state.authOk ? '#34d399' : '#f87171'}
+              stroke={state.postgresStatus === 'up' ? '#34d399' : '#f87171'}
               strokeWidth="1.5"
             />
             <text x="480" y="39" textAnchor="middle" fill="#fff" fontSize="12" fontWeight="600">

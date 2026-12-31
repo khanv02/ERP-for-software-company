@@ -87,6 +87,7 @@ export function MyWorkspaceView({ section }: MyWorkspaceViewProps = {}) {
   const { formatMoney } = useCurrency();
   const { allowedRoutes, profile, me, isDevAuth, authLoading, authSessionKey } = useRole();
   const isSelfServiceOnly =
+    !authLoading &&
     allowedRoutes.length === 2 &&
     allowedRoutes.includes('/my-workspace') &&
     allowedRoutes.includes('/calendar');
@@ -172,7 +173,7 @@ export function MyWorkspaceView({ section }: MyWorkspaceViewProps = {}) {
       window.removeEventListener('popstate', onPopState);
       window.removeEventListener(ERP_SEARCH_NAV_EVENT, onSearchNav);
     };
-  }, [isSelfServiceOnly, router, section]);
+  }, [authLoading, isSelfServiceOnly, router, section]);
 
   const { liveReady: liveTasksEnabled } = useLiveQueryGate();
 
