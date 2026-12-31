@@ -2,7 +2,18 @@ import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import { Redis } from 'ioredis';
 
 const SESSION_REVOCATION_TTL_SEC = 7 * 24 * 60 * 60; // 7 days (matches JWT lifetime)
-const REPORTS_VERSION_KEY = 'reports:version';
+
+export type CacheDomain = 'finance' | 'hr' | 'projects' | 'search';
+
+const ALL_REPORT_DOMAINS: readonly CacheDomain[] = ['finance', 'hr', 'projects'];
+const ALL_CACHE_DOMAINS: readonly CacheDomain[] = ['finance', 'hr', 'projects', 'search'];
+
+const DOMAIN_VERSION_KEY: Record<CacheDomain, string> = {
+  finance: 'ver:finance',
+  hr: 'ver:hr',
+  projects: 'ver:projects',
+  search: 'ver:search',
+};
 
 const INCR_WITH_TTL_LUA = `
 local count = redis.call('INCR', KEYS[1])
@@ -138,15 +149,39 @@ export class RedisService implements OnModuleDestroy {
     }
   }
 
-  async getReportsVersion(): Promise<string> {
-    return (await this.getString(REPORTS_VERSION_KEY)) ?? '0';
-  }
-
-  async bumpReportsVersion(): Promise<void> {
+  async delMany(keys: readonly string[]): Promise<void> {
+    if (keys.length === 0) return;
     const client = await this.ensureConnected();
     if (!client) return;
     try {
-      await client.incr(REPORTS_VERSION_KEY);
+      await client.del(...keys);
+    } catch {
+      // Ignore cache delete errors
+    }
+  }
+
+  async getReportsVersion(...domains: CacheDomain[]): Promise<string> {
+    const target = domains.length > 0 ? domains : ALL_REPORT_DOMAINS;
+    const client = await this.ensureConnected();
+    if (!client) return '0';
+    try {
+      const vals = await client.mget(...target.map((d) => DOMAIN_VERSION_KEY[d]));
+      return vals.map((v) => v ?? '0').join(':');
+    } catch {
+      return '0';
+    }
+  }
+
+  async bumpReportsVersion(...domains: CacheDomain[]): Promise<void> {
+    const target = domains.length > 0 ? domains : ALL_CACHE_DOMAINS;
+    const client = await this.ensureConnected();
+    if (!client) return;
+    try {
+      const pipe = client.pipeline();
+      for (const d of target) {
+        pipe.incr(DOMAIN_VERSION_KEY[d]);
+      }
+      await pipe.exec();
     } catch {
       // Ignore cache version bump errors
     }

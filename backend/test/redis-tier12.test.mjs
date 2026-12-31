@@ -10,7 +10,9 @@ import {
   AUTH_FAIL_KEY,
   AUTH_PROFILE_KEY,
   IDEM_KEY,
+  RedisService,
 } from '../dist/common/infra/redis.service.js';
+import { AppThrottlerGuard } from '../dist/common/security/app-throttler.guard.js';
 import { RedisThrottlerStorage } from '../dist/common/infra/redis-throttler.storage.js';
 import { AuthService } from '../dist/modules/auth/auth.service.js';
 import { ReportsService } from '../dist/modules/reports/reports.service.js';
@@ -75,12 +77,22 @@ function createStubRedis({ available = true } = {}) {
       store.delete(key);
       counters.delete(key);
     },
-    async getReportsVersion() {
-      calls.push(['getReportsVersion']);
-      return available ? String(reportsVersion) : '0';
+    async delMany(keys) {
+      calls.push(['delMany', ...keys]);
+      if (!available) return;
+      for (const key of keys) {
+        store.delete(key);
+        counters.delete(key);
+      }
     },
-    async bumpReportsVersion() {
-      calls.push(['bumpReportsVersion']);
+    async getReportsVersion(...domains) {
+      calls.push(['getReportsVersion', ...domains]);
+      if (!available) return '0';
+      const target = domains.length > 0 ? domains : ['finance', 'hr', 'projects'];
+      return target.map(() => String(reportsVersion)).join(':');
+    },
+    async bumpReportsVersion(...domains) {
+      calls.push(['bumpReportsVersion', ...domains]);
       if (!available) return;
       reportsVersion += 1;
     },
@@ -321,7 +333,7 @@ test('AuthService.login locks out after 5 failures (429 ACCOUNT_LOCKED) and clea
   const prevSecret = process.env.JWT_SECRET;
   process.env.JWT_SECRET = TEST_JWT_SECRET;
   try {
-    const passwordHash = hashPassword('CorrectPass123!');
+    const passwordHash = await hashPassword('CorrectPass123!');
     const redis = createStubRedis();
     let dbQueries = 0;
     const db = {
@@ -421,7 +433,7 @@ test('AuthService.changePassword invalidates cached profile and bumps reports ve
                 rows: [
                   {
                     id: USER_A,
-                    password_hash: hashPassword('TempPass123!'),
+                    password_hash: await hashPassword('TempPass123!'),
                     user_is_active: true,
                     full_name: 'Invited User',
                     email: 'invited@erp.test',
@@ -451,7 +463,7 @@ test('AuthService.changePassword invalidates cached profile and bumps reports ve
 
     assert.equal(result.user.status, 'active');
     assert.equal(redis.store.has(AUTH_PROFILE_KEY(USER_A)), false);
-    assert.equal(await redis.getReportsVersion(), '1');
+    assert.equal(await redis.getReportsVersion(), '1:1:1');
     assert.ok(redis.store.has(`revoked:user:${USER_A}`));
   } finally {
     if (prevSecret === undefined) delete process.env.JWT_SECRET;
@@ -602,8 +614,8 @@ test('ReportsService isolates PM dashboard/report keys by user.id and checks rol
   assert.equal(dashA1.pm.activeProjects, 3);
   assert.equal(dashB1.pm.activeProjects, 7);
   assert.equal(dbTxCount, 2);
-  assert.ok(redis.store.has(`dashboard:v0:pm:${USER_A}`));
-  assert.ok(redis.store.has(`dashboard:v0:pm:${USER_B}`));
+  assert.ok(redis.store.has(`dashboard:v0:0:0:pm:${USER_A}`));
+  assert.ok(redis.store.has(`dashboard:v0:0:0:pm:${USER_B}`));
 
   // Second call for PM A hits cache
   const dashA2 = await reports.getDashboard(pmA);
@@ -614,7 +626,7 @@ test('ReportsService isolates PM dashboard/report keys by user.id and checks rol
   await redis.bumpReportsVersion();
   await reports.getDashboard(pmA);
   assert.equal(dbTxCount, 3);
-  assert.ok(redis.store.has(`dashboard:v1:pm:${USER_A}`));
+  assert.ok(redis.store.has(`dashboard:v1:1:1:pm:${USER_A}`));
 
   // getReports checks REPORT_ALLOWED_ROLES before hitting Redis or DB
   const callsBefore = redis.calls.length;
@@ -637,4 +649,75 @@ test('ReportsService isolates PM dashboard/report keys by user.id and checks rol
   assert.equal(repB[0].label, 'PRJ-B — Proj');
   assert.ok(redis.store.has(`reports:v1:pm:${USER_A}:project_hours`));
   assert.ok(redis.store.has(`reports:v1:pm:${USER_B}:project_hours`));
+});
+
+test('RedisService isolates domain version keys across mget and pipeline', async () => {
+  const counts = new Map();
+  const fakeClient = {
+    status: 'ready',
+    async mget(...keys) {
+      return keys.map((k) => (counts.has(k) ? String(counts.get(k)) : null));
+    },
+    pipeline() {
+      const ops = [];
+      return {
+        incr(key) {
+          ops.push(key);
+          return this;
+        },
+        async exec() {
+          for (const key of ops) {
+            counts.set(key, (counts.get(key) ?? 0) + 1);
+          }
+          return ops.map(() => [null, 1]);
+        },
+      };
+    },
+    async del() {},
+    async quit() {},
+    disconnect() {},
+  };
+
+  const svc = new RedisService();
+  svc.client = fakeClient;
+
+  assert.equal(await svc.getReportsVersion('finance', 'hr', 'projects'), '0:0:0');
+
+  await svc.bumpReportsVersion('search');
+  assert.equal(await svc.getReportsVersion('search'), '1');
+  assert.equal(await svc.getReportsVersion('finance', 'hr', 'projects'), '0:0:0');
+
+  await svc.bumpReportsVersion('projects', 'finance');
+  assert.equal(await svc.getReportsVersion('finance', 'hr', 'projects'), '1:0:1');
+});
+
+test('AppThrottlerGuard.getTracker keys valid JWT sessions by user and falls back to IP', async () => {
+  const prevSecret = process.env.JWT_SECRET;
+  process.env.JWT_SECRET = TEST_JWT_SECRET;
+  try {
+    const guard = new AppThrottlerGuard({ throttlers: [] }, {}, {});
+    const validToken = jwt.sign({ sub: USER_A, email: 'a@erp.test', role: 'employee' }, TEST_JWT_SECRET, {
+      algorithm: 'HS256',
+    });
+
+    assert.equal(
+      await guard.getTracker({ cookies: { erp_session: validToken }, ip: '10.0.0.1' }),
+      `user:${USER_A}`,
+    );
+    assert.equal(
+      await guard.getTracker({ headers: { authorization: `Bearer ${validToken}` }, ip: '10.0.0.1' }),
+      `user:${USER_A}`,
+    );
+    assert.equal(
+      await guard.getTracker({ cookies: { erp_session: 'invalid.jwt.token' }, ip: '203.0.113.5' }),
+      'ip:203.0.113.5',
+    );
+    assert.equal(
+      await guard.getTracker({ ips: ['198.51.100.2'], ip: '127.0.0.1' }),
+      'ip:198.51.100.2',
+    );
+  } finally {
+    if (prevSecret === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = prevSecret;
+  }
 });

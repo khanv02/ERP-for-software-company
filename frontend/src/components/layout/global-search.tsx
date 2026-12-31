@@ -8,7 +8,7 @@ import type { GlobalSearchResponse, SearchEntityType, SearchHit } from '@erp/sha
 import { apiFetch } from '@/lib/api-client';
 import { useDevMockStore } from '@/lib/dev-mock-store';
 import { useLanguage } from '@/lib/i18n';
-import { erpKeys } from '@/lib/query-keys';
+import { erpKeys, useLiveQueryGate } from '@/lib/query-keys';
 import { useRole } from '@/lib/role-context';
 import { ERP_SEARCH_NAV_EVENT, type ErpSearchNavDetail } from '@/lib/use-query-search';
 import styles from './app-shell.module.css';
@@ -33,7 +33,7 @@ function fetchGlobalSearch(q: string): Promise<GlobalSearchResponse> {
 export function GlobalSearch() {
   const router = useRouter();
   const { locale, t } = useLanguage();
-  const { role, isDevAuth } = useRole();
+  const { role, isDevAuth, hasPermission } = useRole();
   const { projects, invoices, journalEntries, departments, accounts, profiles } = useDevMockStore();
 
   const [query, setQuery] = useState('');
@@ -69,10 +69,11 @@ export function GlobalSearch() {
     };
   }, []);
 
+  const { liveReady } = useLiveQueryGate();
   const liveQuery = useQuery({
     queryKey: erpKeys.search(role, debounced),
     queryFn: () => fetchGlobalSearch(debounced),
-    enabled: !isDevAuth && debounced.length > 0,
+    enabled: liveReady && debounced.length > 0,
     staleTime: 20_000,
   });
 
@@ -83,6 +84,10 @@ export function GlobalSearch() {
     const q = debounced.toLowerCase();
     const local: SearchHit[] = [];
 
+    const canViewProjects =
+      hasPermission('projects:read_all') ||
+      hasPermission('projects:manage_all') ||
+      hasPermission('projects:manage_own');
     for (const p of projects) {
       if (`${p.code} ${p.name} ${p.clientName}`.toLowerCase().includes(q)) {
         local.push({
@@ -91,11 +96,11 @@ export function GlobalSearch() {
           title: `${p.code} · ${p.name}`,
           subtitle: p.clientName || 'Project',
           badge: p.status,
-          href: role === 'employee' ? '/my-workspace' : `/projects?q=${encodeURIComponent(p.code)}`,
+          href: canViewProjects ? `/projects?q=${encodeURIComponent(p.code)}` : '/my-workspace',
         });
       }
     }
-    if (role === 'admin' || role === 'finance') {
+    if (hasPermission('finance:invoices:read')) {
       for (const inv of invoices) {
         if (`${inv.recipient} ${inv.direction ?? ''} ${inv.status}`.toLowerCase().includes(q)) {
           local.push({
@@ -108,6 +113,8 @@ export function GlobalSearch() {
           });
         }
       }
+    }
+    if (hasPermission('finance:journals:read')) {
       for (const je of journalEntries) {
         const desc = locale === 'vi' ? je.descriptionVi : je.descriptionEn;
         if (`${je.referenceNo} ${desc} ${je.status}`.toLowerCase().includes(q)) {
@@ -122,7 +129,7 @@ export function GlobalSearch() {
         }
       }
     }
-    if (role === 'admin' || role === 'finance' || role === 'hr') {
+    if (hasPermission('master_data:departments:read')) {
       for (const d of departments) {
         const deptName = locale === 'vi' ? d.nameVi : d.nameEn;
         if (`${d.code} ${d.nameEn} ${d.nameVi}`.toLowerCase().includes(q)) {
@@ -136,6 +143,8 @@ export function GlobalSearch() {
           });
         }
       }
+    }
+    if (hasPermission('master_data:accounts:read')) {
       for (const a of accounts) {
         const accName = locale === 'vi' ? a.nameVi : a.nameEn;
         if (`${a.code} ${a.nameEn} ${a.nameVi} ${a.type}`.toLowerCase().includes(q)) {
@@ -149,7 +158,8 @@ export function GlobalSearch() {
         }
       }
     }
-    if (role === 'admin' || role === 'hr') {
+    if (hasPermission('hr:profiles:read')) {
+      const canManageUsers = hasPermission('admin:users');
       for (const u of profiles) {
         if (`${u.fullName} ${u.email}`.toLowerCase().includes(q)) {
           local.push({
@@ -158,16 +168,15 @@ export function GlobalSearch() {
             title: u.fullName,
             subtitle: `${u.email} · ${u.role}`,
             badge: u.status,
-            href:
-              role === 'admin'
-                ? `/admin?q=${encodeURIComponent(u.email)}`
-                : `/hr?tab=employees&q=${encodeURIComponent(u.email)}`,
+            href: canManageUsers
+              ? `/admin?q=${encodeURIComponent(u.email)}`
+              : `/hr?tab=employees&q=${encodeURIComponent(u.email)}`,
           });
         }
       }
     }
     return local.slice(0, 15);
-  }, [accounts, debounced, departments, invoices, isDevAuth, journalEntries, liveQuery.data, locale, profiles, projects, role]);
+  }, [accounts, debounced, departments, hasPermission, invoices, isDevAuth, journalEntries, liveQuery.data, locale, profiles, projects]);
 
   useEffect(() => {
     setActiveIndex(0);

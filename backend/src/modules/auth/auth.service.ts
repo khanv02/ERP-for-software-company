@@ -157,7 +157,7 @@ export class AuthService {
     );
 
     const row = res.rows[0];
-    if (!row || !verifyPassword(input.password, row.password_hash)) {
+    if (!row || !(await verifyPassword(input.password, row.password_hash))) {
       await this.redis.incrWithTtl(failKey, LOGIN_LOCKOUT_MS);
       throw new AppException(
         HttpStatus.UNAUTHORIZED,
@@ -246,7 +246,7 @@ export class AuthService {
             'Current password is required',
           );
         }
-        if (!verifyPassword(input.currentPassword, row.password_hash)) {
+        if (!(await verifyPassword(input.currentPassword, row.password_hash))) {
           throw new AppException(
             HttpStatus.UNAUTHORIZED,
             'INVALID_CREDENTIALS',
@@ -255,7 +255,7 @@ export class AuthService {
         }
       }
 
-      const newHash = hashPassword(input.newPassword);
+      const newHash = await hashPassword(input.newPassword);
       await client.query(
         'UPDATE public.users SET password_hash = $1, updated_at = now() WHERE id = $2',
         [newHash, authUser.id],

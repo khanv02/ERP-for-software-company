@@ -98,7 +98,7 @@ export class MasterDataService {
       return toDepartment(res.rows[0]);
     });
 
-    await this.redis.bumpReportsVersion();
+    await this.redis.bumpReportsVersion('hr', 'search');
     return created;
   }
 
@@ -131,7 +131,7 @@ export class MasterDataService {
       return toDepartment(row);
     });
 
-    await this.redis.bumpReportsVersion();
+    await this.redis.bumpReportsVersion('hr', 'search');
     return updated;
   }
 
@@ -173,7 +173,7 @@ export class MasterDataService {
       return toAccount(res.rows[0]);
     });
 
-    await this.redis.bumpReportsVersion();
+    await this.redis.bumpReportsVersion('finance', 'search');
 
     await this.audit.record({
       actor: user,
@@ -241,7 +241,7 @@ export class MasterDataService {
       return { before: toAccount(existing), after: toAccount(updatedRes.rows[0]) };
     });
 
-    await this.redis.bumpReportsVersion();
+    await this.redis.bumpReportsVersion('finance', 'search');
 
     await this.audit.record({
       actor: user,

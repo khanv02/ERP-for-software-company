@@ -1,14 +1,23 @@
+import type { Profile } from '@erp/shared';
 import { PageTransition } from './page-transition';
 import { RouteGuard } from './route-guard';
 import { RouteLoadingOverlay, RouteLoadingProvider } from './route-loading';
+import { SessionHydrator } from './session-hydrator';
 import { Sidebar } from './sidebar';
 import { SyncErrorBanner } from './sync-error-banner';
 import { Topbar } from './topbar';
 import styles from './app-shell.module.css';
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({
+  children,
+  initialMe,
+}: {
+  children: React.ReactNode;
+  initialMe?: Profile | null;
+}) {
   return (
     <RouteLoadingProvider>
+      <SessionHydrator initialMe={initialMe} />
       <div className={styles.shell}>
         <Sidebar />
         <div className={styles.main}>
@@ -27,7 +36,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <main className={styles.content}>
             <RouteLoadingOverlay />
             <SyncErrorBanner />
-            <RouteGuard>
+            <RouteGuard initialMe={initialMe}>
               <PageTransition>{children}</PageTransition>
             </RouteGuard>
           </main>

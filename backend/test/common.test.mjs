@@ -75,12 +75,12 @@ test('buildPage computes nextCursor only when limit+1 rows are present', () => {
   assert.equal(last.meta.nextCursor, null);
 });
 
-test('password hash and verify use scrypt$<saltHex>$<hashHex> format', () => {
-  const hashed = hashPassword('Password123!');
+test('password hash and verify use scrypt$<saltHex>$<hashHex> format', async () => {
+  const hashed = await hashPassword('Password123!');
   assert.match(hashed, /^scrypt\$[0-9a-f]{32}\$[0-9a-f]{128}$/);
-  assert.equal(verifyPassword('Password123!', hashed), true);
-  assert.equal(verifyPassword('WrongPassword!', hashed), false);
-  assert.equal(verifyPassword('Password123!', 'malformed'), false);
+  assert.equal(await verifyPassword('Password123!', hashed), true);
+  assert.equal(await verifyPassword('WrongPassword!', hashed), false);
+  assert.equal(await verifyPassword('Password123!', 'malformed'), false);
 });
 
 test('handlePgError maps all 13 P0001 hints, SQLSTATE codes, and redacts raw 500 DB messages', () => {
@@ -140,24 +140,21 @@ test('handlePgError maps all 13 P0001 hints, SQLSTATE codes, and redacts raw 500
   );
 });
 
-test('RolesGuard enforces allowed roles and allows public or unrestricted routes', () => {
-  const makeCtx = (role) => ({
+test('RolesGuard enforces dynamic permissions and allows public or unrestricted routes', () => {
+  const guardPublic = new RolesGuard({
+    getAllAndOverride: (key) => (key === 'isPublic' ? true : undefined),
+  });
+  const emptyCtx = {
     getHandler: () => ({}),
     getClass: () => ({}),
-    switchToHttp: () => ({
-      getRequest: () => ({ user: role ? { role } : undefined }),
-    }),
-  });
+    switchToHttp: () => ({ getRequest: () => ({ user: undefined }) }),
+  };
+  assert.equal(guardPublic.canActivate(emptyCtx), true);
 
-  const guardWithRoles = new RolesGuard({
-    getAllAndOverride: (key) => (key === 'roles' ? ['admin', 'finance'] : false),
+  const guardOpen = new RolesGuard({
+    getAllAndOverride: () => undefined,
   });
-  assert.equal(guardWithRoles.canActivate(makeCtx('finance')), true);
-  assert.throws(() => guardWithRoles.canActivate(makeCtx('employee')), (err) => {
-    assert.ok(err instanceof AppException);
-    assert.equal(err.getStatus(), 403);
-    return true;
-  });
+  assert.equal(guardOpen.canActivate(emptyCtx), true);
 
   const guardWithPerms = new RolesGuard({
     getAllAndOverride: (key) => (key === 'permissions' ? ['finance:invoices:approve'] : false),
@@ -166,11 +163,16 @@ test('RolesGuard enforces allowed roles and allows public or unrestricted routes
     getHandler: () => ({}),
     getClass: () => ({}),
     switchToHttp: () => ({
-      getRequest: () => ({ user: { role, permissions } }),
+      getRequest: () => ({ user: role ? { role, permissions } : undefined }),
     }),
   });
   assert.equal(guardWithPerms.canActivate(makePermCtx('custom_approver', ['finance:invoices:approve'])), true);
   assert.throws(() => guardWithPerms.canActivate(makePermCtx('junior_accountant', ['finance:invoices:write'])), (err) => {
+    assert.ok(err instanceof AppException);
+    assert.equal(err.getStatus(), 403);
+    return true;
+  });
+  assert.throws(() => guardWithPerms.canActivate(makePermCtx(null, [])), (err) => {
     assert.ok(err instanceof AppException);
     assert.equal(err.getStatus(), 403);
     return true;

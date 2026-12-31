@@ -123,16 +123,17 @@ export function useCreateJournalEntryMutation() {
     setAccounts,
     setJournalEntries,
   } = useDevMockStore();
-  const { invalidateResources, invalidateDashboard, invalidateAuditLogs } = useErpInvalidation();
+  const { invalidateWithOptions } = useErpInvalidation();
   const { reportSyncError } = useSyncError();
 
   const { mutateAsync } = useMutation({
     mutationFn: async (input: CreateJournalEntryInput) => {
       if (liveMode) {
         const { data } = await createJournalEntryApi(input);
-        await invalidateResources('journalEntries', 'accounts');
-        invalidateDashboard();
-        invalidateAuditLogs();
+        await invalidateWithOptions(['journalEntries', 'accounts'], {
+          dashboard: true,
+          audit: true,
+        });
         return { ok: true, data: data.id } as StoreActionResult<string | number>;
       }
 
@@ -244,7 +245,7 @@ export function useApproveInvoiceMutation() {
     setInvoices,
     setJournalEntries,
   } = useDevMockStore();
-  const { invalidateResources, invalidateDashboard, invalidateAuditLogs } = useErpInvalidation();
+  const { invalidateWithOptions } = useErpInvalidation();
   const { reportSyncError } = useSyncError();
 
   const { mutateAsync } = useMutation({
@@ -255,9 +256,10 @@ export function useApproveInvoiceMutation() {
           throw new Error('Invoice is missing server ID');
         }
         await approveInvoiceApi(targetId);
-        await invalidateResources('invoices', 'journalEntries', 'accounts');
-        invalidateDashboard();
-        invalidateAuditLogs();
+        await invalidateWithOptions(['invoices', 'journalEntries', 'accounts'], {
+          dashboard: true,
+          audit: true,
+        });
         return { ok: true, data: undefined } as StoreActionResult<void>;
       }
 
@@ -322,7 +324,7 @@ export function usePayInvoiceMutation() {
     setInvoices,
     setJournalEntries,
   } = useDevMockStore();
-  const { invalidateResources, invalidateDashboard, invalidateAuditLogs } = useErpInvalidation();
+  const { invalidateWithOptions } = useErpInvalidation();
   const { reportSyncError } = useSyncError();
 
   const { mutateAsync } = useMutation({
@@ -333,9 +335,10 @@ export function usePayInvoiceMutation() {
           throw new Error('Invoice is missing server ID');
         }
         await payInvoiceApi(targetId);
-        await invalidateResources('invoices', 'journalEntries', 'accounts');
-        invalidateDashboard();
-        invalidateAuditLogs();
+        await invalidateWithOptions(['invoices', 'journalEntries', 'accounts'], {
+          dashboard: true,
+          audit: true,
+        });
         return { ok: true, data: undefined } as StoreActionResult<void>;
       }
 
@@ -435,7 +438,7 @@ export function useReverseInvoiceMutation() {
     setInvoices,
     setJournalEntries,
   } = useDevMockStore();
-  const { invalidateResources, invalidateDashboard, invalidateAuditLogs } = useErpInvalidation();
+  const { invalidateWithOptions } = useErpInvalidation();
   const { reportSyncError } = useSyncError();
 
   const { mutateAsync } = useMutation({
@@ -446,9 +449,10 @@ export function useReverseInvoiceMutation() {
           throw new Error('Invoice is missing server ID');
         }
         await creditNoteInvoiceApi(targetId, reason);
-        await invalidateResources('invoices', 'journalEntries', 'accounts');
-        invalidateDashboard();
-        invalidateAuditLogs();
+        await invalidateWithOptions(['invoices', 'journalEntries', 'accounts'], {
+          dashboard: true,
+          audit: true,
+        });
         return { ok: true, data: undefined } as StoreActionResult<void>;
       }
 

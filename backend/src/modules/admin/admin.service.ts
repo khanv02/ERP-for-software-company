@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import type { PoolClient } from 'pg';
 import type {
   AuditLog,
   AuditLogQuery,
@@ -22,7 +23,7 @@ import { DatabaseService } from '../../common/infra/database.service.js';
 import { AppException, assertNonEmptyPatch } from '../../common/http/errors.js';
 import { NotificationService } from '../../common/infra/notification.service.js';
 import { hashPassword } from '../../common/security/password.js';
-import { COMPANY_SETTINGS_KEY, RedisService } from '../../common/infra/redis.service.js';
+import { AUTH_PROFILE_KEY, COMPANY_SETTINGS_KEY, RedisService } from '../../common/infra/redis.service.js';
 
 interface ProfileRow {
   id: string;
@@ -109,6 +110,22 @@ const PROFILE_DIRECTORY_COLUMNS =
 const AUDIT_LOG_COLUMNS =
   'id, actor_id, actor_email, actor_role, action, entity_type, entity_id, before_data, after_data, metadata, created_at';
 
+const ROLE_AGG_SQL = `SELECT
+  r.slug,
+  r.name,
+  r.description,
+  r.is_system,
+  r.created_at,
+  r.updated_at,
+  coalesce(array_agg(DISTINCT rp.permission_code ORDER BY rp.permission_code) FILTER (WHERE rp.permission_code IS NOT NULL), '{}') AS permissions,
+  count(DISTINCT p.id)::int AS user_count
+FROM public.roles r
+LEFT JOIN public.role_permissions rp ON rp.role_slug = r.slug
+LEFT JOIN public.profiles p ON p.role = r.slug`;
+
+const ROLE_AGG_GROUP_BY =
+  'GROUP BY r.slug, r.name, r.description, r.is_system, r.created_at, r.updated_at';
+
 function toCompanySettings(row: CompanySettingsRow): CompanySettings {
   return {
     companyName: row.company_name,
@@ -173,36 +190,26 @@ export class AdminService {
   ) {}
 
   async getMe(user: AuthUser): Promise<Profile> {
-    const profile = await this.db.withUserTransaction(user.id, async (client) => {
-      const res = await client.query<ProfileRow>(
-        `SELECT ${PROFILE_COLUMNS} FROM public.profiles WHERE id = $1`,
+    // Reuse permissions already cached by JwtAuthGuard; join public.roles in the same query (1 pool).
+    const res = await this.db.withUserTransaction(user.id, (client) =>
+      client.query<ProfileRow & { role_name: string | null }>(
+        `SELECT p.id, p.full_name, p.email, p.role, p.department_id, p.contract_type,
+                p.annual_leave_balance, p.hourly_rate_usd, p.position, p.status, p.created_at,
+                r.name AS role_name
+         FROM public.profiles p
+         LEFT JOIN public.roles r ON r.slug = p.role
+         WHERE p.id = $1`,
         [user.id],
-      );
-      const row = res.rows[0];
-      if (!row) {
-        throw new AppException(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'User profile not found');
-      }
-      return toProfile(row);
-    });
-
-    const metaRes = await this.db.adminQuery<{
-      role_name: string | null;
-      permissions: PermissionCode[];
-    }>(
-      `SELECT
-         r.name AS role_name,
-         coalesce(array_agg(rp.permission_code ORDER BY rp.permission_code) FILTER (WHERE rp.permission_code IS NOT NULL), '{}') AS permissions
-       FROM public.roles r
-       LEFT JOIN public.role_permissions rp ON rp.role_slug = r.slug
-       WHERE r.slug = $1
-       GROUP BY r.name`,
-      [profile.role],
+      ),
     );
-    const meta = metaRes.rows[0];
+    const row = res.rows[0];
+    if (!row) {
+      throw new AppException(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'User profile not found');
+    }
     return {
-      ...profile,
-      ...(meta?.role_name ? { roleName: meta.role_name } : {}),
-      permissions: Array.isArray(meta?.permissions) ? meta.permissions : [],
+      ...toProfile(row),
+      ...(row.role_name ? { roleName: row.role_name } : {}),
+      permissions: Array.isArray(user.permissions) ? [...user.permissions] : [],
     };
   }
 
@@ -247,7 +254,7 @@ export class AdminService {
       input.temporaryPassword ?? input.password ?? randomBytes(24).toString('base64url');
     const initialStatus: Profile['status'] =
       input.temporaryPassword || !input.password ? 'invited' : 'active';
-    const passwordHash = hashPassword(initialPassword);
+    const passwordHash = await hashPassword(initialPassword);
     const hourlyRateUsd = input.hourlyRateUsd ?? 0;
     const annualLeaveBalance = input.annualLeaveBalance ?? 12;
 
@@ -469,22 +476,17 @@ export class AdminService {
     return after;
   }
 
+  private async fetchRoleBySlug(client: PoolClient, slug: string): Promise<RoleRow | null> {
+    const res = await client.query<RoleRow>(
+      `${ROLE_AGG_SQL} WHERE r.slug = $1 ${ROLE_AGG_GROUP_BY}`,
+      [slug],
+    );
+    return res.rows[0] ?? null;
+  }
+
   async listRoles(): Promise<RoleDefinition[]> {
     const res = await this.db.adminQuery<RoleRow>(
-      `SELECT
-         r.slug,
-         r.name,
-         r.description,
-         r.is_system,
-         r.created_at,
-         r.updated_at,
-         coalesce(array_agg(DISTINCT rp.permission_code ORDER BY rp.permission_code) FILTER (WHERE rp.permission_code IS NOT NULL), '{}') AS permissions,
-         count(DISTINCT p.id)::int AS user_count
-       FROM public.roles r
-       LEFT JOIN public.role_permissions rp ON rp.role_slug = r.slug
-       LEFT JOIN public.profiles p ON p.role = r.slug
-       GROUP BY r.slug, r.name, r.description, r.is_system, r.created_at, r.updated_at
-       ORDER BY r.is_system DESC, r.slug ASC`,
+      `${ROLE_AGG_SQL} ${ROLE_AGG_GROUP_BY} ORDER BY r.is_system DESC, r.slug ASC`,
     );
     return res.rows.map(toRoleDefinition);
   }
@@ -505,18 +507,8 @@ export class AdminService {
           [input.slug, uniquePerms],
         );
       }
-      const res = await client.query<RoleRow>(
-        `SELECT
-           r.slug, r.name, r.description, r.is_system, r.created_at, r.updated_at,
-           coalesce(array_agg(rp.permission_code ORDER BY rp.permission_code) FILTER (WHERE rp.permission_code IS NOT NULL), '{}') AS permissions,
-           0::int AS user_count
-         FROM public.roles r
-         LEFT JOIN public.role_permissions rp ON rp.role_slug = r.slug
-         WHERE r.slug = $1
-         GROUP BY r.slug, r.name, r.description, r.is_system, r.created_at, r.updated_at`,
-        [input.slug],
-      );
-      return toRoleDefinition(res.rows[0]);
+      const row = await this.fetchRoleBySlug(client, input.slug);
+      return toRoleDefinition(row!);
     });
 
     await this.audit.record({
@@ -537,19 +529,7 @@ export class AdminService {
     assertNonEmptyPatch(input as Record<string, unknown>);
 
     const { before, after, affectedUserIds } = await this.db.withAdminTransaction(async (client) => {
-      const prevRes = await client.query<RoleRow>(
-        `SELECT
-           r.slug, r.name, r.description, r.is_system, r.created_at, r.updated_at,
-           coalesce(array_agg(DISTINCT rp.permission_code ORDER BY rp.permission_code) FILTER (WHERE rp.permission_code IS NOT NULL), '{}') AS permissions,
-           count(DISTINCT p.id)::int AS user_count
-         FROM public.roles r
-         LEFT JOIN public.role_permissions rp ON rp.role_slug = r.slug
-         LEFT JOIN public.profiles p ON p.role = r.slug
-         WHERE r.slug = $1
-         GROUP BY r.slug, r.name, r.description, r.is_system, r.created_at, r.updated_at`,
-        [slug],
-      );
-      const existing = prevRes.rows[0];
+      const existing = await this.fetchRoleBySlug(client, slug);
       if (!existing) {
         throw new AppException(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'Role not found');
       }
@@ -593,29 +573,18 @@ export class AdminService {
         [slug],
       );
 
-      const updatedRes = await client.query<RoleRow>(
-        `SELECT
-           r.slug, r.name, r.description, r.is_system, r.created_at, r.updated_at,
-           coalesce(array_agg(DISTINCT rp.permission_code ORDER BY rp.permission_code) FILTER (WHERE rp.permission_code IS NOT NULL), '{}') AS permissions,
-           count(DISTINCT p.id)::int AS user_count
-         FROM public.roles r
-         LEFT JOIN public.role_permissions rp ON rp.role_slug = r.slug
-         LEFT JOIN public.profiles p ON p.role = r.slug
-         WHERE r.slug = $1
-         GROUP BY r.slug, r.name, r.description, r.is_system, r.created_at, r.updated_at`,
-        [slug],
-      );
+      const updated = await this.fetchRoleBySlug(client, slug);
 
       return {
         before: toRoleDefinition(existing),
-        after: toRoleDefinition(updatedRes.rows[0]),
+        after: toRoleDefinition(updated!),
         affectedUserIds: usersRes.rows.map((u) => u.id),
       };
     });
 
-    // Immediately invalidate cached permission sets for every user assigned this role
+    // Immediately invalidate cached permission sets for every user assigned this role in 1 DEL RTT
     await Promise.all([
-      ...affectedUserIds.map((uid) => this.redis.invalidateAuthProfile(uid)),
+      this.redis.delMany(affectedUserIds.map((uid) => AUTH_PROFILE_KEY(uid))),
       this.redis.bumpReportsVersion(),
     ]);
 
@@ -633,19 +602,7 @@ export class AdminService {
 
   async deleteRole(actor: AuthUser, slug: string): Promise<{ slug: string; deleted: true }> {
     const before = await this.db.withAdminTransaction(async (client) => {
-      const existingRes = await client.query<RoleRow>(
-        `SELECT
-           r.slug, r.name, r.description, r.is_system, r.created_at, r.updated_at,
-           coalesce(array_agg(DISTINCT rp.permission_code ORDER BY rp.permission_code) FILTER (WHERE rp.permission_code IS NOT NULL), '{}') AS permissions,
-           count(DISTINCT p.id)::int AS user_count
-         FROM public.roles r
-         LEFT JOIN public.role_permissions rp ON rp.role_slug = r.slug
-         LEFT JOIN public.profiles p ON p.role = r.slug
-         WHERE r.slug = $1
-         GROUP BY r.slug, r.name, r.description, r.is_system, r.created_at, r.updated_at`,
-        [slug],
-      );
-      const existing = existingRes.rows[0];
+      const existing = await this.fetchRoleBySlug(client, slug);
       if (!existing) {
         throw new AppException(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'Role not found');
       }

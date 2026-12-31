@@ -5,9 +5,8 @@ import {
   useMemo,
   useState,
   type DragEvent,
-  type FormEvent,
 } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   ArrowRight,
@@ -18,10 +17,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
-  TASK_PRIORITIES,
   TASK_STATUSES,
-  createProjectTaskSchema,
-  updateProjectTaskSchema,
   type CreateProjectTaskInput,
   type Paginated,
   type ProjectTask,
@@ -34,7 +30,7 @@ import pageStyles from '@/components/ui/data-page.module.css';
 import { useProfilesQuery } from '@/features/admin/queries';
 import { toLocalIsoDate } from '@/lib/erp-analytics';
 import { useLanguage } from '@/lib/i18n';
-import { erpKeys } from '@/lib/query-keys';
+import { erpKeys, useLiveQueryGate } from '@/lib/query-keys';
 import { useRole } from '@/lib/role-context';
 import {
   createTaskApi,
@@ -42,107 +38,10 @@ import {
   fetchTasks,
   updateTaskApi,
 } from './api';
+import { INITIAL_DEV_TASKS } from './mock-data';
+import { TaskFormModal } from './task-form-modal';
 import styles from './kanban.module.css';
 import { useProjectsQuery } from './queries';
-
-export const INITIAL_DEV_TASKS: ProjectTask[] = [
-  {
-    id: '77777777-7777-4777-8777-777777777701',
-    projectId: '55555555-5555-4555-8555-555555555501',
-    projectCode: 'PRJ-FIN',
-    title: 'Implement SEPA bank reconciliation import',
-    description: 'Parse ISO 20022 camt.053 statements and match against open AR invoices.',
-    status: 'in_progress',
-    priority: 'urgent',
-    assigneeId: '11111111-1111-4111-8111-111111111105',
-    assigneeName: 'Nam Vu',
-    dueDate: '2026-12-12',
-    position: 0,
-    createdBy: '11111111-1111-4111-8111-111111111104',
-    createdAt: '2026-12-01T09:00:00Z',
-    updatedAt: '2026-12-05T14:20:00Z',
-  },
-  {
-    id: '77777777-7777-4777-8777-777777777702',
-    projectId: '55555555-5555-4555-8555-555555555502',
-    projectCode: 'PRJ-AI',
-    title: 'Optimize PDF semantic chunking latency',
-    description: 'Reduce 95th percentile ingestion time below 1.2s per clinical report.',
-    status: 'review',
-    priority: 'high',
-    assigneeId: '11111111-1111-4111-8111-111111111106',
-    assigneeName: 'Trang Do',
-    dueDate: '2026-12-16',
-    position: 0,
-    createdBy: '11111111-1111-4111-8111-111111111104',
-    createdAt: '2026-12-02T10:15:00Z',
-    updatedAt: '2026-12-06T09:40:00Z',
-  },
-  {
-    id: '77777777-7777-4777-8777-777777777703',
-    projectId: '55555555-5555-4555-8555-555555555503',
-    projectCode: 'PRJ-ERP',
-    title: 'Ship Company Calendar & Kanban Board',
-    description: 'Unify leave schedules, payroll cutoffs, invoice dates, and task delivery.',
-    status: 'in_progress',
-    priority: 'high',
-    assigneeId: '11111111-1111-4111-8111-111111111105',
-    assigneeName: 'Nam Vu',
-    dueDate: '2026-12-19',
-    position: 1,
-    createdBy: '11111111-1111-4111-8111-111111111101',
-    createdAt: '2026-12-03T08:00:00Z',
-    updatedAt: '2026-12-06T11:30:00Z',
-  },
-  {
-    id: '77777777-7777-4777-8777-777777777704',
-    projectId: '55555555-5555-4555-8555-555555555505',
-    projectCode: 'PRJ-DATA',
-    title: 'Partition telemetry rollup tables by month',
-    description: 'Enable automated retention policy and zero-downtime partition swaps.',
-    status: 'todo',
-    priority: 'medium',
-    assigneeId: '11111111-1111-4111-8111-111111111107',
-    assigneeName: 'Duc Bui',
-    dueDate: '2026-12-22',
-    position: 0,
-    createdBy: '11111111-1111-4111-8111-111111111104',
-    createdAt: '2026-12-04T09:30:00Z',
-    updatedAt: '2026-12-04T09:30:00Z',
-  },
-  {
-    id: '77777777-7777-4777-8777-777777777705',
-    projectId: '55555555-5555-4555-8555-555555555501',
-    projectCode: 'PRJ-FIN',
-    title: 'Prepare client UAT release checklist',
-    description: 'Confirm sign-off criteria and rollback plan with Apex Financial.',
-    status: 'todo',
-    priority: 'low',
-    assigneeId: '11111111-1111-4111-8111-111111111104',
-    assigneeName: 'Hoa Le',
-    dueDate: '2026-12-26',
-    position: 1,
-    createdBy: '11111111-1111-4111-8111-111111111104',
-    createdAt: '2026-12-05T08:45:00Z',
-    updatedAt: '2026-12-05T08:45:00Z',
-  },
-  {
-    id: '77777777-7777-4777-8777-777777777706',
-    projectId: '55555555-5555-4555-8555-555555555503',
-    projectCode: 'PRJ-ERP',
-    title: 'Audit PostgreSQL RLS policies for timesheets',
-    description: 'Verify NOBYPASSRLS enforcement across all 5 role personas.',
-    status: 'done',
-    priority: 'high',
-    assigneeId: '11111111-1111-4111-8111-111111111101',
-    assigneeName: 'Khang Pham',
-    dueDate: '2026-12-09',
-    position: 0,
-    createdBy: '11111111-1111-4111-8111-111111111101',
-    createdAt: '2026-11-28T10:00:00Z',
-    updatedAt: '2026-12-06T16:00:00Z',
-  },
-];
 
 const STATUS_META: Record<
   TaskStatus,
@@ -178,7 +77,7 @@ export function KanbanBoard({
   onLogTimeForTask,
 }: KanbanBoardProps) {
   const { locale } = useLanguage();
-  const { profile, me, isDevAuth, authLoading, authSessionKey, hasPermission } = useRole();
+  const { profile, isDevAuth, authSessionKey, hasPermission } = useRole();
   const { data: projects } = useProjectsQuery();
   const { data: profiles } = useProfilesQuery();
   const queryClient = useQueryClient();
@@ -190,17 +89,9 @@ export function KanbanBoard({
   const [boardError, setBoardError] = useState<string | null>(null);
   const [todayIso, setTodayIso] = useState<string | null>(null);
 
-  // Modal state for create / edit
+  // Modal state for create / edit (form field state lives inside TaskFormModal)
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<ProjectTask | null>(null);
-  const [formProjectId, setFormProjectId] = useState('');
-  const [formTitle, setFormTitle] = useState('');
-  const [formDesc, setFormDesc] = useState('');
-  const [formStatus, setFormStatus] = useState<TaskStatus>('todo');
-  const [formPriority, setFormPriority] = useState<TaskPriority>('medium');
-  const [formAssigneeId, setFormAssigneeId] = useState('');
-  const [formDueDate, setFormDueDate] = useState('');
-  const [formError, setFormError] = useState<string | null>(null);
 
   // Delete confirmation modal state
   const [deletingTask, setDeletingTask] = useState<ProjectTask | null>(null);
@@ -216,7 +107,7 @@ export function KanbanBoard({
   const canMoveTask = (task: ProjectTask): boolean =>
     canManageTasks || task.assigneeId === profile.profileId;
 
-  const liveEnabled = !isDevAuth && !authLoading && Boolean(me) && me?.status === 'active';
+  const { liveReady: liveEnabled } = useLiveQueryGate();
   const effectiveProjectFilter = personalMode ? '' : projectFilter;
   const trimmedServerQuery = serverQuery.trim();
   const tasksQueryKey = useMemo(
@@ -233,11 +124,11 @@ export function KanbanBoard({
       }),
     enabled: liveEnabled,
     staleTime: 20_000,
+    placeholderData: keepPreviousData,
   });
 
   const invalidateTasks = () => {
     void queryClient.invalidateQueries({ queryKey: erpKeys.tasksAll });
-    void queryClient.invalidateQueries({ queryKey: erpKeys.tasksCalendarAll });
   };
 
   const createMutation = useMutation({
@@ -356,27 +247,11 @@ export function KanbanBoard({
 
   const openCreateModal = () => {
     setEditingTask(null);
-    setFormProjectId(projectFilter || projects[0]?.id || '');
-    setFormTitle('');
-    setFormDesc('');
-    setFormStatus('todo');
-    setFormPriority('medium');
-    setFormAssigneeId('');
-    setFormDueDate('');
-    setFormError(null);
     setModalOpen(true);
   };
 
   const openEditModal = (task: ProjectTask) => {
     setEditingTask(task);
-    setFormProjectId(task.projectId);
-    setFormTitle(task.title);
-    setFormDesc(task.description ?? '');
-    setFormStatus(task.status);
-    setFormPriority(task.priority);
-    setFormAssigneeId(task.assigneeId ?? '');
-    setFormDueDate(task.dueDate ?? '');
-    setFormError(null);
     setModalOpen(true);
   };
 
@@ -440,124 +315,56 @@ export function KanbanBoard({
     }
   };
 
-  const handleSubmitModal = async (e: FormEvent) => {
-    e.preventDefault();
-    setFormError(null);
-
-    const trimmedDesc = formDesc.trim();
-    const assigneeId = formAssigneeId || null;
-    const dueDate = formDueDate || null;
-
-    if (editingTask) {
-      const parsed = updateProjectTaskSchema.safeParse({
-        title: formTitle.trim(),
-        description: trimmedDesc ? trimmedDesc : null,
-        status: formStatus,
-        priority: formPriority,
-        assigneeId,
-        dueDate,
-      });
-      if (!parsed.success) {
-        setFormError(
-          parsed.error.issues[0]?.message ??
-            (locale === 'vi' ? 'Thông tin công việc không hợp lệ.' : 'Invalid task details.'),
-        );
-        return;
-      }
-
-      if (isDevAuth) {
-        const assigneeName = assigneeId
-          ? (profiles.find((p) => p.id === assigneeId)?.fullName ?? '')
-          : '';
-        setDevTasks((prev) =>
-          prev.map((item) =>
-            item.id === editingTask.id
-              ? {
-                  ...item,
-                  ...parsed.data,
-                  assigneeId,
-                  assigneeName,
-                  updatedAt: new Date().toISOString(),
-                }
-              : item,
-          ),
-        );
-        setModalOpen(false);
-        return;
-      }
-
-      try {
-        await updateMutation.mutateAsync({ id: editingTask.id, input: parsed.data });
-        setModalOpen(false);
-      } catch (err) {
-        setFormError(
-          err instanceof Error
-            ? err.message
-            : locale === 'vi'
-              ? 'Không thể cập nhật công việc.'
-              : 'Failed to update task.',
-        );
-      }
-      return;
-    }
-
-    const parsed = createProjectTaskSchema.safeParse({
-      projectId: formProjectId,
-      title: formTitle.trim(),
-      description: trimmedDesc ? trimmedDesc : null,
-      status: formStatus,
-      priority: formPriority,
-      assigneeId,
-      dueDate,
-      position: tasksByStatus[formStatus].length,
-    });
-    if (!parsed.success) {
-      setFormError(
-        parsed.error.issues[0]?.message ??
-          (locale === 'vi' ? 'Thông tin công việc không hợp lệ.' : 'Invalid task details.'),
-      );
-      return;
-    }
-
+  const handleCreateTask = async (input: CreateProjectTaskInput) => {
     if (isDevAuth) {
-      const project = projects.find((p) => p.id === parsed.data.projectId);
-      const assigneeName = assigneeId
-        ? (profiles.find((p) => p.id === assigneeId)?.fullName ?? '')
+      const project = projects.find((p) => p.id === input.projectId);
+      const assigneeName = input.assigneeId
+        ? (profiles.find((p) => p.id === input.assigneeId)?.fullName ?? '')
         : '';
       const nowIso = new Date().toISOString();
       const created: ProjectTask = {
         id: crypto.randomUUID(),
-        projectId: parsed.data.projectId,
+        projectId: input.projectId,
         projectCode: project?.code ?? 'PRJ',
-        title: parsed.data.title,
-        description: parsed.data.description,
-        status: parsed.data.status,
-        priority: parsed.data.priority,
-        assigneeId: parsed.data.assigneeId,
+        title: input.title,
+        description: input.description ?? null,
+        status: input.status ?? 'todo',
+        priority: input.priority ?? 'medium',
+        assigneeId: input.assigneeId ?? null,
         assigneeName,
-        dueDate: parsed.data.dueDate,
-        position: parsed.data.position,
+        dueDate: input.dueDate ?? null,
+        position: input.position ?? 0,
         createdBy: profile.profileId,
         createdAt: nowIso,
         updatedAt: nowIso,
       };
       setDevTasks((prev) => [created, ...prev]);
-      setModalOpen(false);
       return;
     }
+    await createMutation.mutateAsync(input);
+  };
 
-    try {
-      await createMutation.mutateAsync(parsed.data);
-      setModalOpen(false);
-    } catch (err) {
-      setFormError(
-        err instanceof Error
-          ? err.message
-          : locale === 'vi'
-            ? 'Không thể tạo công việc.'
-            : 'Failed to create task.',
+  const handleUpdateTask = async (id: string, input: UpdateProjectTaskInput) => {
+    if (isDevAuth) {
+      const assigneeId = input.assigneeId ?? null;
+      const assigneeName = assigneeId
+        ? (profiles.find((p) => p.id === assigneeId)?.fullName ?? '')
+        : '';
+      setDevTasks((prev) =>
+        prev.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                ...input,
+                ...(input.assigneeId !== undefined ? { assigneeId, assigneeName } : {}),
+                updatedAt: new Date().toISOString(),
+              }
+            : item,
+        ),
       );
+      return;
     }
+    await updateMutation.mutateAsync({ id, input });
   };
 
   const handleConfirmDelete = async () => {
@@ -861,177 +668,20 @@ export function KanbanBoard({
       )}
 
       {showManagement && (
-        <Modal
+        <TaskFormModal
           open={modalOpen}
+          editingTask={editingTask}
+          defaultProjectId={projectFilter}
+          projects={projects}
+          profiles={profiles}
+          statusLabels={STATUS_META}
+          priorityLabels={PRIORITY_META}
+          saving={saving}
+          nextPositionForStatus={(status) => tasksByStatus[status].length}
           onClose={() => setModalOpen(false)}
-          ariaLabel={
-            editingTask
-              ? locale === 'vi'
-                ? 'Sửa công việc'
-                : 'Edit Task'
-              : locale === 'vi'
-                ? 'Tạo công việc'
-                : 'New Task'
-          }
-        >
-        <form className={pageStyles.modal} onSubmit={(e) => void handleSubmitModal(e)}>
-          <h3 className={pageStyles.modalTitle}>
-            {editingTask
-              ? locale === 'vi'
-                ? 'Sửa công việc'
-                : 'Edit Task'
-              : locale === 'vi'
-                ? 'Tạo công việc'
-                : 'New Task'}
-          </h3>
-
-          <div className={pageStyles.formGrid}>
-            <label className={`${pageStyles.formField} ${pageStyles.formFieldFull}`}>
-              <span className={pageStyles.formLabel}>
-                {locale === 'vi' ? 'Dự án' : 'Project'}
-              </span>
-              <select
-                className={pageStyles.formInput}
-                value={formProjectId}
-                onChange={(e) => setFormProjectId(e.target.value)}
-                disabled={Boolean(editingTask)}
-                required
-              >
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.code} — {p.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className={`${pageStyles.formField} ${pageStyles.formFieldFull}`}>
-              <span className={pageStyles.formLabel}>
-                {locale === 'vi' ? 'Tiêu đề' : 'Title'}
-              </span>
-              <input
-                type="text"
-                className={pageStyles.formInput}
-                value={formTitle}
-                onChange={(e) => setFormTitle(e.target.value)}
-                placeholder={
-                  locale === 'vi' ? 'Tên công việc...' : 'Task title...'
-                }
-                maxLength={200}
-                required
-              />
-            </label>
-
-            <label className={`${pageStyles.formField} ${pageStyles.formFieldFull}`}>
-              <span className={pageStyles.formLabel}>
-                {locale === 'vi' ? 'Mô tả' : 'Description'}
-              </span>
-              <textarea
-                className={styles.textarea}
-                value={formDesc}
-                onChange={(e) => setFormDesc(e.target.value)}
-                placeholder={
-                  locale === 'vi'
-                    ? 'Mô tả (tùy chọn)...'
-                    : 'Description (optional)...'
-                }
-                maxLength={2000}
-              />
-            </label>
-
-            <label className={pageStyles.formField}>
-              <span className={pageStyles.formLabel}>
-                {locale === 'vi' ? 'Trạng thái' : 'Status'}
-              </span>
-              <select
-                className={pageStyles.formInput}
-                value={formStatus}
-                onChange={(e) => setFormStatus(e.target.value as TaskStatus)}
-              >
-                {TASK_STATUSES.map((s) => (
-                  <option key={s} value={s}>
-                    {STATUS_META[s][locale]}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className={pageStyles.formField}>
-              <span className={pageStyles.formLabel}>
-                {locale === 'vi' ? 'Ưu tiên' : 'Priority'}
-              </span>
-              <select
-                className={pageStyles.formInput}
-                value={formPriority}
-                onChange={(e) => setFormPriority(e.target.value as TaskPriority)}
-              >
-                {TASK_PRIORITIES.map((p) => (
-                  <option key={p} value={p}>
-                    {PRIORITY_META[p][locale]}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className={pageStyles.formField}>
-              <span className={pageStyles.formLabel}>
-                {locale === 'vi' ? 'Phụ trách' : 'Assignee'}
-              </span>
-              <select
-                className={pageStyles.formInput}
-                value={formAssigneeId}
-                onChange={(e) => setFormAssigneeId(e.target.value)}
-              >
-                <option value="">
-                  {locale === 'vi' ? 'Chưa giao' : 'Unassigned'}
-                </option>
-                {profiles.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.fullName}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className={pageStyles.formField}>
-              <span className={pageStyles.formLabel}>
-                {locale === 'vi' ? 'Hạn chót' : 'Due Date'}
-              </span>
-              <input
-                type="date"
-                className={pageStyles.formInput}
-                value={formDueDate}
-                onChange={(e) => setFormDueDate(e.target.value)}
-              />
-            </label>
-          </div>
-
-          {formError && (
-            <p className={pageStyles.formError} role="alert">
-              {formError}
-            </p>
-          )}
-
-          <div className={pageStyles.modalActions}>
-            <button
-              type="button"
-              className={pageStyles.secondaryBtn}
-              onClick={() => setModalOpen(false)}
-            >
-              {locale === 'vi' ? 'Hủy' : 'Cancel'}
-            </button>
-            <button type="submit" className={pageStyles.primaryBtn} disabled={saving}>
-              {editingTask
-                ? locale === 'vi'
-                  ? 'Lưu'
-                  : 'Save'
-                : locale === 'vi'
-                  ? 'Tạo'
-                  : 'Create'}
-            </button>
-          </div>
-        </form>
-        </Modal>
+          onCreate={handleCreateTask}
+          onUpdate={handleUpdateTask}
+        />
       )}
 
       {showManagement && (

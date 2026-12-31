@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { erpKeys, useLiveQueryGate } from './query-keys';
 
 export const ERP_SEARCH_NAV_EVENT = 'erp:search-navigate';
 
@@ -19,6 +20,7 @@ export function useServerSearch<T>(options: {
   fetcher: (q: string) => Promise<T>;
   onTabParam?: (tab: string) => void;
 }) {
+  const { liveReady, authSessionKey } = useLiveQueryGate();
   const [query, setQuery] = useState('');
   const [debounced, setDebounced] = useState('');
   const onTabRef = useRef(options.onTabParam);
@@ -64,10 +66,11 @@ export function useServerSearch<T>(options: {
   }, [query]);
 
   const result = useQuery({
-    queryKey: ['search-list', options.queryKey, debounced],
+    queryKey: erpKeys.searchList(options.queryKey, authSessionKey, debounced),
     queryFn: () => options.fetcher(debounced),
-    enabled: options.enabled && debounced.length > 0,
+    enabled: liveReady && options.enabled && debounced.length > 0,
     staleTime: 20_000,
+    placeholderData: keepPreviousData,
   });
 
   return {

@@ -9,6 +9,7 @@ import styles from '@/components/ui/data-page.module.css';
 import { useProfilesQuery } from '@/features/admin/queries';
 import { useAccountsQuery } from '@/features/master-data/queries';
 import { computeDevProjectProfitability } from '@/features/projects/profitability-helpers';
+import { ProjectProfitabilityCard } from '@/features/projects/project-profitability-card';
 import { useProjectsQuery, useTimesheetsQuery } from '@/features/projects/queries';
 import { useInvoicesQuery } from '@/features/transactions/queries';
 import { downloadCsv } from '@/lib/csv';
@@ -381,132 +382,64 @@ export function ReportsView() {
       )}
 
       {canSeeProfitability && profitability && profitability.rows.length > 0 && (
-        <section className={styles.card} aria-labelledby="reports-profitability-title">
-          <div className={styles.header}>
-            <div>
-              <h2 id="reports-profitability-title" className={styles.title}>
-                {locale === 'vi'
-                  ? 'Biên lợi nhuận dự án (PSA)'
-                  : 'Project Profitability & Gross Margin'}
-              </h2>
-              <p className={styles.subtitle}>
-                {locale === 'vi'
-                  ? `Đã xuất HĐ ${formatMoney(profitability.totalBilledRevenueUsd, true)} · Chi phí nhân công ${formatMoney(profitability.totalLaborCostUsd, true)} · Lãi gộp ${formatMoney(profitability.totalGrossMarginUsd, true)}`
-                  : `Billed ${formatMoney(profitability.totalBilledRevenueUsd, true)} · Labor ${formatMoney(profitability.totalLaborCostUsd, true)} · Gross Margin ${formatMoney(profitability.totalGrossMarginUsd, true)}`}
-              </p>
-            </div>
-            <div className={styles.toolbar}>
-              <button
-                type="button"
-                className={styles.secondaryBtn}
-                onClick={() =>
-                  downloadCsv(
-                    'project-profitability.csv',
-                    [
-                      'Code',
-                      'Project',
-                      'Client',
-                      'Rate (USD/h)',
-                      'Logged Hours',
-                      'Billable Hours',
-                      'Unbilled Hours',
-                      'Unbilled Amount (USD)',
-                      'Billed Revenue (USD)',
-                      'Pending Revenue (USD)',
-                      'Labor Cost (USD)',
-                      'Gross Margin (USD)',
-                      'Gross Margin (%)',
-                    ],
-                    profitability.rows.map((r) => [
-                      r.code,
-                      r.name,
-                      r.clientName,
-                      r.billingRateUsd,
-                      r.loggedHours,
-                      r.billableHours,
-                      r.unbilledHours,
-                      r.unbilledAmountUsd,
-                      r.billedRevenueUsd,
-                      r.pendingRevenueUsd,
-                      r.laborCostUsd,
-                      r.grossMarginUsd,
-                      r.grossMarginPct ?? '',
-                    ]),
-                  )
-                }
-              >
-                <Download size={15} aria-hidden />
-                {locale === 'vi' ? 'Tải CSV' : 'Export CSV'}
-              </button>
-            </div>
-          </div>
-
-          <div className={styles.tableWrap}>
-            <table className={styles.table}>
-              <thead>
-                <tr>
-                  <th>{locale === 'vi' ? 'Mã' : 'Code'}</th>
-                  <th>{locale === 'vi' ? 'Dự án' : 'Project'}</th>
-                  <th className={styles.alignRight}>
-                    {locale === 'vi' ? 'Chưa xuất HĐ' : 'Unbilled'}
-                  </th>
-                  <th className={styles.alignRight}>
-                    {locale === 'vi' ? 'Doanh thu' : 'Billed Rev.'}
-                  </th>
-                  <th className={styles.alignRight}>
-                    {locale === 'vi' ? 'Chi phí' : 'Labor Cost'}
-                  </th>
-                  <th className={styles.alignRight}>
-                    {locale === 'vi' ? 'Lãi gộp' : 'Gross Margin'}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {profitability.rows.map((row) => {
-                  const marginClass =
-                    row.grossMarginPct === null
-                      ? styles.badgeMuted
-                      : row.grossMarginPct >= 30
-                        ? styles.badgeGreen
-                        : row.grossMarginPct >= 0
-                          ? styles.badgeAmber
-                          : styles.badgeRed;
-                  return (
-                    <tr key={row.projectId}>
-                      <td className={`${styles.strong} ${styles.tabular}`}>{row.code}</td>
-                      <td>
-                        <div className={styles.strong}>{row.name}</div>
-                        <div className={styles.metaSubtext} style={{ marginTop: 0 }}>
-                          {row.clientName}
-                        </div>
-                      </td>
-                      <td className={`${styles.alignRight} ${styles.tabular}`}>
-                        {row.unbilledHours} h
-                      </td>
-                      <td className={`${styles.alignRight} ${styles.tabular}`}>
-                        {formatMoney(row.billedRevenueUsd, true)}
-                      </td>
-                      <td className={`${styles.alignRight} ${styles.tabular}`}>
-                        {formatMoney(row.laborCostUsd, true)}
-                      </td>
-                      <td className={`${styles.alignRight} ${styles.tabular}`}>
-                        <span className={styles.strong}>
-                          {formatMoney(row.grossMarginUsd, true)}
-                        </span>{' '}
-                        <span
-                          className={`${styles.badge} ${marginClass}`}
-                          style={{ fontSize: 11, padding: '1px 8px' }}
-                        >
-                          {row.grossMarginPct === null ? '—' : `${row.grossMarginPct}%`}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
+        <ProjectProfitabilityCard
+          report={profitability}
+          titleId="reports-profitability-title"
+          title={
+            locale === 'vi'
+              ? 'Biên lợi nhuận dự án (PSA)'
+              : 'Project Profitability & Gross Margin'
+          }
+          subtitle={
+            locale === 'vi'
+              ? `Đã xuất HĐ ${formatMoney(profitability.totalBilledRevenueUsd, true)} · Chi phí nhân công ${formatMoney(profitability.totalLaborCostUsd, true)} · Lãi gộp ${formatMoney(profitability.totalGrossMarginUsd, true)}`
+              : `Billed ${formatMoney(profitability.totalBilledRevenueUsd, true)} · Labor ${formatMoney(profitability.totalLaborCostUsd, true)} · Gross Margin ${formatMoney(profitability.totalGrossMarginUsd, true)}`
+          }
+          headerRight={
+            <button
+              type="button"
+              className={styles.secondaryBtn}
+              onClick={() =>
+                downloadCsv(
+                  'project-profitability.csv',
+                  [
+                    'Code',
+                    'Project',
+                    'Client',
+                    'Rate (USD/h)',
+                    'Logged Hours',
+                    'Billable Hours',
+                    'Unbilled Hours',
+                    'Unbilled Amount (USD)',
+                    'Billed Revenue (USD)',
+                    'Pending Revenue (USD)',
+                    'Labor Cost (USD)',
+                    'Gross Margin (USD)',
+                    'Gross Margin (%)',
+                  ],
+                  profitability.rows.map((r) => [
+                    r.code,
+                    r.name,
+                    r.clientName,
+                    r.billingRateUsd,
+                    r.loggedHours,
+                    r.billableHours,
+                    r.unbilledHours,
+                    r.unbilledAmountUsd,
+                    r.billedRevenueUsd,
+                    r.pendingRevenueUsd,
+                    r.laborCostUsd,
+                    r.grossMarginUsd,
+                    r.grossMarginPct ?? '',
+                  ]),
+                )
+              }
+            >
+              <Download size={15} aria-hidden />
+              {locale === 'vi' ? 'Tải CSV' : 'Export CSV'}
+            </button>
+          }
+        />
       )}
 
       <section className={styles.card} aria-labelledby="reports-title">

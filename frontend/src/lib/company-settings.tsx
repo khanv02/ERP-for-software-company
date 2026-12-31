@@ -12,8 +12,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { CompanySettings } from '@erp/shared';
 import { fetchCompanySettings, replaceCompanySettings } from '@/features/admin/api';
-import { erpKeys } from './query-keys';
-import { useRole } from './role-context';
+import { erpKeys, useLiveQueryGate } from './query-keys';
 
 export type { CompanySettings };
 
@@ -47,7 +46,7 @@ function normalizeSettings(next: CompanySettings): CompanySettings {
 }
 
 export function CompanySettingsProvider({ children }: { children: ReactNode }) {
-  const { isDevAuth, authLoading, authSessionKey } = useRole();
+  const { liveReady: liveEnabled, authSessionKey } = useLiveQueryGate();
   const queryClient = useQueryClient();
   const [devSettings, setDevSettings] = useState<CompanySettings>(DEFAULT_COMPANY_SETTINGS);
 
@@ -75,7 +74,6 @@ export function CompanySettingsProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const liveEnabled = !isDevAuth && !authLoading;
   const { data: liveSettings } = useQuery({
     queryKey: erpKeys.companySettings(authSessionKey),
     queryFn: async () => {
@@ -100,7 +98,6 @@ export function CompanySettingsProvider({ children }: { children: ReactNode }) {
         try {
           const { data } = await replaceCompanySettings(normalized);
           queryClient.setQueryData(erpKeys.companySettings(authSessionKey), data);
-          await queryClient.invalidateQueries({ queryKey: erpKeys.companySettingsAll });
           setDevSettings(data);
           window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
           return true;

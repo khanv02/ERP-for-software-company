@@ -2,9 +2,9 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { FolderPlus, ReceiptText, Search, TrendingUp, Users } from 'lucide-react';
+import { FolderPlus, ReceiptText, Search, TrendingUp } from 'lucide-react';
 import {
-  createProjectSchema,
+  DEFAULT_ROLE_PERMISSIONS,
   isTimesheetInPeriod,
   isUserRole,
   type Project,
@@ -20,7 +20,7 @@ import {
   toLocalIsoDate,
   type BudgetBurnStatus,
 } from '@/lib/erp-analytics';
-import { useProfilesQuery } from '@/features/admin/queries';
+import { useProfilesQuery, useRolesQuery } from '@/features/admin/queries';
 import { useLeaveRequestsQuery, usePayrollPeriodsQuery } from '@/features/hr/queries';
 import { fetchProjectProfitability, fetchUtilizationReport } from '@/features/reports/api';
 import { useDevMockStore } from '@/lib/dev-mock-store';
@@ -31,8 +31,11 @@ import { ROLE_PROFILES, useRole } from '@/lib/role-context';
 import { useServerSearch } from '@/lib/use-query-search';
 import { fetchProjects, fetchTimesheets } from './api';
 import { BillProjectModal } from './bill-project-modal';
+import { CreateProjectModal } from './create-project-modal';
 import { KanbanBoard } from './kanban-board';
 import { computeDevProjectProfitability } from './profitability-helpers';
+import { ProjectProfitabilityCard } from './project-profitability-card';
+import { TeamWorkloadCard, type WorkloadStatus } from './team-workload-card';
 import {
   useCreateProjectMutation,
   useDecideTimesheetMutation,
@@ -64,15 +67,6 @@ const burnBarColor: Record<BudgetBurnStatus, string> = {
   no_budget: 'var(--chart-track)',
 };
 
-type WorkloadStatus = 'available' | 'busy' | 'overloaded' | 'on_leave';
-
-const workloadTone: Record<WorkloadStatus, string> = {
-  available: styles.badgeGreen,
-  busy: styles.badgeAmber,
-  overloaded: styles.badgeRed,
-  on_leave: styles.badgeBlue,
-};
-
 const WEEKLY_TARGET_HOURS = 40;
 const OVERLOAD_WEEKLY_HOURS = 45;
 
@@ -90,14 +84,16 @@ export function ProjectsView() {
   const canSeeUtilization =
     hasPermission('reports:hr') || hasPermission('reports:projects');
   const { data: profiles } = useProfilesQuery();
+  const { data: roles } = useRolesQuery(canManageAllProjects);
   const projectsQuery = useProjectsQuery();
   const timesheetsQuery = useTimesheetsQuery();
   const { data: leaveRequests } = useLeaveRequestsQuery(isDevAuth);
   const { data: payrollPeriods } = usePayrollPeriodsQuery();
+  const [tab, setTab] = useState<ProjectsTab>('projects');
   const { data: liveUtilization } = useQuery({
     queryKey: erpKeys.utilization(role, authSessionKey),
     queryFn: fetchUtilizationReport,
-    enabled: liveReady && canSeeUtilization,
+    enabled: liveReady && canSeeUtilization && tab !== 'kanban',
   });
   const canSeeProfitability =
     hasPermission('reports:projects') || hasPermission('reports:finance');
@@ -105,7 +101,7 @@ export function ProjectsView() {
   const { data: liveProfitability } = useQuery({
     queryKey: erpKeys.profitability(role, authSessionKey),
     queryFn: fetchProjectProfitability,
-    enabled: liveReady && canSeeProfitability,
+    enabled: liveReady && canSeeProfitability && tab !== 'kanban',
   });
   const createProject = useCreateProjectMutation();
   const decideTimesheet = useDecideTimesheetMutation();
@@ -116,7 +112,6 @@ export function ProjectsView() {
   useEffect(() => {
     setTodayIso(toLocalIsoDate(new Date()));
   }, []);
-  const [tab, setTab] = useState<ProjectsTab>('projects');
   const { query, setQuery, debouncedQuery, serverData: searchedData } = useServerSearch({
     queryKey: `projects-${tab}`,
     enabled: !isDevAuth && tab !== 'kanban',
@@ -139,15 +134,6 @@ export function ProjectsView() {
   const [page, setPage] = useState(1);
 
   const [modalOpen, setModalOpen] = useState(false);
-
-  const [code, setCode] = useState('');
-  const [name, setName] = useState('');
-  const [clientName, setClientName] = useState('');
-  const [budgetHours, setBudgetHours] = useState('320');
-  const [budgetUsd, setBudgetUsd] = useState('25000');
-  const [billingRateUsd, setBillingRateUsd] = useState('120');
-  const [formError, setFormError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [billingNotice, setBillingNotice] = useState<string | null>(null);
   const [billingProject, setBillingProject] = useState<Project | null>(null);
@@ -155,14 +141,35 @@ export function ProjectsView() {
   const [rejectingTsId, setRejectingTsId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
 
+  const pmRoleSlugs = useMemo(() => {
+    const slugs = new Set<string>();
+    for (const r of roles) {
+      if (
+        r.permissions.includes('projects:manage_own') ||
+        r.permissions.includes('projects:manage_all')
+      ) {
+        slugs.add(r.slug);
+      }
+    }
+    if (slugs.size === 0) {
+      for (const [slug, perms] of Object.entries(DEFAULT_ROLE_PERMISSIONS)) {
+        if (perms.includes('projects:manage_own') || perms.includes('projects:manage_all')) {
+          slugs.add(slug);
+        }
+      }
+    }
+    return slugs;
+  }, [roles]);
+
   const pmCandidates = useMemo(
-    () => profiles.filter((p) => p.role === 'pm' || p.role === 'admin'),
-    [profiles],
+    () =>
+      profiles.filter(
+        (p) =>
+          p.status === 'active' &&
+          (pmRoleSlugs.has(p.role) || (roles.length === 0 && !(p.role in DEFAULT_ROLE_PERMISSIONS))),
+      ),
+    [pmRoleSlugs, profiles, roles.length],
   );
-  const [selectedPmId, setSelectedPmId] = useState('');
-  const effectivePmId = !canManageAllProjects
-    ? profile.profileId
-    : (selectedPmId || pmCandidates[0]?.id || profile.profileId);
 
   const activeProjectsCount = projects.filter((p) => p.status === 'active').length;
   const activePeriod = useMemo(
@@ -304,53 +311,6 @@ export function ProjectsView() {
     }
   };
 
-  const handleCreateProject = async (e: FormEvent) => {
-    e.preventDefault();
-    setFormError(null);
-
-    const pmId = effectivePmId;
-    const pmOwner = profiles.find((p) => p.id === pmId);
-    const parsed = createProjectSchema.safeParse({
-      code: code.trim().toUpperCase(),
-      name: name.trim(),
-      clientName: clientName.trim(),
-      pmId,
-      budgetHours: Number(budgetHours),
-      budgetUsd: Number(budgetUsd),
-      billingRateUsd: Number(billingRateUsd || 0),
-      status: 'active',
-    });
-
-    if (!parsed.success) {
-      setFormError(parsed.error.issues[0]?.message ?? t.projectsPage.invalidProject);
-      return;
-    }
-
-    const created: Project = {
-      id: crypto.randomUUID(),
-      ...parsed.data,
-      pmName: pmOwner?.fullName ?? profile.name,
-      loggedHours: 0,
-    };
-    setSubmitting(true);
-    try {
-      const ok = await createProject(created);
-      if (!ok) {
-        setFormError(
-          locale === 'vi' ? 'Không thể tạo dự án.' : 'Failed to create project.',
-        );
-        return;
-      }
-      setCode('');
-      setName('');
-      setClientName('');
-      setModalOpen(false);
-      setPage(1);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   const handleTimesheetDecision = async (
     id: string,
     decision: 'approved' | 'rejected',
@@ -425,10 +385,7 @@ export function ProjectsView() {
               <button
                 type="button"
                 className={styles.primaryBtn}
-                onClick={() => {
-                  setFormError(null);
-                  setModalOpen(true);
-                }}
+                onClick={() => setModalOpen(true)}
               >
                 <FolderPlus size={15} aria-hidden />
                 {t.projectsPage.newProject}
@@ -746,354 +703,48 @@ export function ProjectsView() {
       </section>
 
       {tab === 'projects' && canSeeProfitability && profitability && profitability.rows.length > 0 && (
-        <section className={styles.card} aria-labelledby="profitability-title">
-          <div className={styles.header}>
-            <div>
-              <h2
-                id="profitability-title"
-                className={styles.title}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}
-              >
-                <TrendingUp size={17} aria-hidden />
-                {locale === 'vi' ? 'Lãi gộp & Doanh thu dự án' : 'Project Profitability & Margin'}
-              </h2>
-              <p className={styles.subtitle}>
-                {locale === 'vi'
-                  ? 'Doanh thu đã duyệt − Chi phí nhân công thực tế (timesheet đã duyệt/khóa)'
-                  : 'Approved AR revenue minus approved/locked labor cost'}
-              </p>
-            </div>
-            <div className={styles.toolbar}>
-              <span className={`${styles.badge} ${styles.badgeBlue}`}>
-                {locale === 'vi' ? 'Chưa xuất HĐ:' : 'Unbilled:'}{' '}
-                {profitability.totalUnbilledHours}h ·{' '}
-                {formatMoney(profitability.totalUnbilledAmountUsd, true)}
-              </span>
-            </div>
-          </div>
-
-          <div className={styles.tableWrap}>
-            <table className={styles.table}>
-              <thead>
-                <tr>
-                  <th>{t.projectsPage.code}</th>
-                  <th>{t.projectsPage.project}</th>
-                  <th className={styles.alignRight}>
-                    {locale === 'vi' ? 'Giờ chưa xuất HĐ' : 'Unbilled Hrs'}
-                  </th>
-                  <th className={styles.alignRight}>
-                    {locale === 'vi' ? 'Doanh thu đã duyệt' : 'Billed Rev.'}
-                  </th>
-                  <th className={styles.alignRight}>
-                    {locale === 'vi' ? 'Chi phí nhân công' : 'Labor Cost'}
-                  </th>
-                  <th className={styles.alignRight}>
-                    {locale === 'vi' ? 'Lãi gộp' : 'Gross Margin'}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {profitability.rows.map((row) => {
-                  const marginClass =
-                    row.grossMarginPct === null
-                      ? styles.badgeMuted
-                      : row.grossMarginPct >= 30
-                        ? styles.badgeGreen
-                        : row.grossMarginPct >= 0
-                          ? styles.badgeAmber
-                          : styles.badgeRed;
-                  return (
-                    <tr key={row.projectId}>
-                      <td className={`${styles.strong} ${styles.tabular}`}>{row.code}</td>
-                      <td>
-                        <div className={styles.strong}>{row.name}</div>
-                        <div className={styles.metaSubtext} style={{ marginTop: 0 }}>
-                          {row.clientName}
-                          {row.pendingRevenueUsd > 0
-                            ? ` · +${formatMoney(row.pendingRevenueUsd, true)} ${locale === 'vi' ? 'chờ duyệt' : 'pending'}`
-                            : ''}
-                        </div>
-                      </td>
-                      <td className={`${styles.alignRight} ${styles.tabular}`}>
-                        {row.unbilledHours} h
-                      </td>
-                      <td className={`${styles.alignRight} ${styles.tabular}`}>
-                        {formatMoney(row.billedRevenueUsd, true)}
-                      </td>
-                      <td className={`${styles.alignRight} ${styles.tabular}`}>
-                        {formatMoney(row.laborCostUsd, true)}
-                      </td>
-                      <td className={`${styles.alignRight} ${styles.tabular}`}>
-                        <span className={styles.strong}>
-                          {formatMoney(row.grossMarginUsd, true)}
-                        </span>{' '}
-                        <span
-                          className={`${styles.badge} ${marginClass}`}
-                          style={{ fontSize: 11, padding: '1px 8px' }}
-                        >
-                          {row.grossMarginPct === null ? '—' : `${row.grossMarginPct}%`}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
+        <ProjectProfitabilityCard
+          report={profitability}
+          titleId="profitability-title"
+          title={
+            <>
+              <TrendingUp size={17} aria-hidden />
+              {locale === 'vi' ? 'Lãi gộp & Doanh thu dự án' : 'Project Profitability & Margin'}
+            </>
+          }
+          subtitle={
+            locale === 'vi'
+              ? 'Doanh thu đã duyệt − Chi phí nhân công thực tế (timesheet đã duyệt/khóa)'
+              : 'Approved AR revenue minus approved/locked labor cost'
+          }
+          headerRight={
+            <span className={`${styles.badge} ${styles.badgeBlue}`}>
+              {locale === 'vi' ? 'Chưa xuất HĐ:' : 'Unbilled:'}{' '}
+              {profitability.totalUnbilledHours}h ·{' '}
+              {formatMoney(profitability.totalUnbilledAmountUsd, true)}
+            </span>
+          }
+        />
       )}
 
       {(tab === 'projects' || tab === 'timesheets') && teamWorkload.length > 0 && (
-        <section className={styles.card} aria-labelledby="team-workload-title">
-          <div className={styles.header}>
-            <div>
-              <h2
-                id="team-workload-title"
-                className={styles.title}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}
-              >
-                <Users size={17} aria-hidden />
-                {locale === 'vi' ? 'Tải công việc đội ngũ' : 'Team Workload'}
-              </h2>
-              <p className={styles.subtitle}>
-                {locale === 'vi'
-                  ? `Kỳ ${workloadPeriodKey ?? 'hiện tại'} · định mức 40h/tuần`
-                  : `${workloadPeriodKey ?? 'Current period'} · 40h/wk target`}
-              </p>
-            </div>
-            <div className={styles.toolbar}>
-              <span className={`${styles.badge} ${styles.badgeMuted}`}>
-                {teamWorkload.length} {locale === 'vi' ? 'nhân sự' : 'members'}
-              </span>
-            </div>
-          </div>
-
-          <div className={styles.tableWrap}>
-            <table className={styles.table}>
-              <thead>
-                <tr>
-                  <th>{t.projectsPage.employee}</th>
-                  <th>{locale === 'vi' ? 'Vai trò' : 'Role'}</th>
-                  <th className={styles.alignRight}>
-                    {locale === 'vi' ? 'Tải tuần' : 'Weekly Load'}
-                  </th>
-                  <th className={styles.alignRight}>
-                    {locale === 'vi' ? 'Nghỉ phép' : 'Leave'}
-                  </th>
-                  <th>{locale === 'vi' ? 'Tình trạng' : 'Status'}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {teamWorkload.map((member) => {
-                  const statusLabel =
-                    member.status === 'overloaded'
-                      ? locale === 'vi'
-                        ? 'Quá tải (>45h)'
-                        : 'Overloaded'
-                      : member.status === 'on_leave'
-                        ? locale === 'vi'
-                          ? 'Nghỉ phép'
-                          : 'On Leave'
-                        : member.status === 'busy'
-                          ? locale === 'vi'
-                            ? 'Bận'
-                            : 'Busy'
-                          : locale === 'vi'
-                            ? 'Sẵn sàng'
-                            : 'Available';
-                  const barTone: BudgetBurnStatus =
-                    member.status === 'overloaded'
-                      ? 'over'
-                      : member.status === 'busy'
-                        ? 'warning'
-                        : 'healthy';
-                  return (
-                    <tr key={member.id}>
-                      <td className={styles.strong}>{member.name}</td>
-                      <td>{member.position}</td>
-                      <td className={`${styles.alignRight} ${styles.tabular}`}>
-                        <div
-                          style={{
-                            display: 'inline-flex',
-                            flexDirection: 'column',
-                            gap: 4,
-                            minWidth: 164,
-                          }}
-                        >
-                          <div
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              gap: 8,
-                            }}
-                          >
-                            <span>
-                              {member.avgWeeklyHours} / {WEEKLY_TARGET_HOURS} h
-                            </span>
-                            <span style={{ color: 'var(--text-muted)', fontSize: 11.5 }}>
-                              {member.weeksLogged > 1
-                                ? `${member.totalHours}h · ${member.weeksLogged}w`
-                                : `${member.burn.percent}%`}
-                            </span>
-                          </div>
-                          <div
-                            role="progressbar"
-                            aria-label={`${member.name} weekly workload`}
-                            aria-valuenow={member.burn.percent}
-                            aria-valuemin={0}
-                            aria-valuemax={100}
-                            style={{
-                              height: 5,
-                              width: '100%',
-                              borderRadius: 999,
-                              background: 'var(--chart-track)',
-                              overflow: 'hidden',
-                            }}
-                          >
-                            <div
-                              style={{
-                                height: '100%',
-                                width: `${member.burn.clampedPercent}%`,
-                                borderRadius: 999,
-                                background: burnBarColor[barTone],
-                              }}
-                            />
-                          </div>
-                        </div>
-                      </td>
-                      <td className={`${styles.alignRight} ${styles.tabular}`}>
-                        {member.approvedLeaveDays > 0
-                          ? `${member.approvedLeaveDays} ${locale === 'vi' ? 'ngày' : 'd'}`
-                          : '—'}
-                      </td>
-                      <td>
-                        <span className={`${styles.badge} ${workloadTone[member.status]}`}>
-                          {statusLabel}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
+        <TeamWorkloadCard members={teamWorkload} periodKey={workloadPeriodKey} />
       )}
 
-      <Modal
+      <CreateProjectModal
         open={modalOpen}
+        canManageAllProjects={canManageAllProjects}
+        pmCandidates={pmCandidates}
+        defaultPmId={profile.profileId}
+        defaultPmName={profile.name}
+        profiles={profiles}
         onClose={() => setModalOpen(false)}
-        ariaLabel={t.projectsPage.newProject}
-      >
-        <form className={styles.modal} onSubmit={(e) => void handleCreateProject(e)}>
-            <h3 className={styles.modalTitle}>{t.projectsPage.newProject}</h3>
-            <div className={styles.formGrid}>
-              <label className={styles.formField}>
-                <span className={styles.formLabel}>{t.projectsPage.code}</span>
-                <input
-                  className={styles.formInput}
-                  value={code}
-                  onChange={(e) => setCode(e.target.value)}
-                  placeholder="PRJ-WEB"
-                  required
-                />
-              </label>
-              <label className={styles.formField}>
-                <span className={styles.formLabel}>{t.projectsPage.client}</span>
-                <input
-                  className={styles.formInput}
-                  value={clientName}
-                  onChange={(e) => setClientName(e.target.value)}
-                  placeholder="Apex Tech JSC"
-                  required
-                />
-              </label>
-              <label className={`${styles.formField} ${styles.formFieldFull}`}>
-                <span className={styles.formLabel}>{t.projectsPage.project}</span>
-                <input
-                  className={styles.formInput}
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Customer Portal Redesign"
-                  required
-                />
-              </label>
-              {canManageAllProjects && pmCandidates.length > 0 && (
-                <label className={`${styles.formField} ${styles.formFieldFull}`}>
-                  <span className={styles.formLabel}>PM</span>
-                  <select
-                    className={styles.formInput}
-                    value={effectivePmId}
-                    onChange={(e) => setSelectedPmId(e.target.value)}
-                  >
-                    {pmCandidates.map((pm) => (
-                      <option key={pm.id} value={pm.id}>
-                        {pm.fullName} ({pm.role})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              <label className={styles.formField}>
-                <span className={styles.formLabel}>{t.projectsPage.budgetHours}</span>
-                <input
-                  type="number"
-                  min={0}
-                  className={styles.formInput}
-                  value={budgetHours}
-                  onChange={(e) => setBudgetHours(e.target.value)}
-                  required
-                />
-              </label>
-              <label className={styles.formField}>
-                <span className={styles.formLabel}>{t.projectsPage.budget}</span>
-                <input
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  className={styles.formInput}
-                  value={budgetUsd}
-                  onChange={(e) => setBudgetUsd(e.target.value)}
-                  required
-                />
-              </label>
-              <label className={`${styles.formField} ${styles.formFieldFull}`}>
-                <span className={styles.formLabel}>
-                  {locale === 'vi'
-                    ? 'Đơn giá tính phí khách hàng (USD/h, 0 = nội bộ)'
-                    : 'Client Billing Rate (USD/h, 0 = internal)'}
-                </span>
-                <input
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  className={styles.formInput}
-                  value={billingRateUsd}
-                  onChange={(e) => setBillingRateUsd(e.target.value)}
-                  required
-                />
-              </label>
-            </div>
-            {formError && (
-              <p className={styles.formError} role="alert">
-                {formError}
-              </p>
-            )}
-            <div className={styles.modalActions}>
-              <button
-                type="button"
-                className={styles.secondaryBtn}
-                onClick={() => setModalOpen(false)}
-              >
-                {t.dashboard.cancel}
-              </button>
-              <button type="submit" className={styles.primaryBtn} disabled={submitting}>
-                {t.projectsPage.createProject}
-              </button>
-            </div>
-          </form>
-      </Modal>
+        onCreate={async (created) => {
+          const ok = await createProject(created);
+          if (ok) setPage(1);
+          return ok;
+        }}
+      />
 
       {billingProject && (
         <BillProjectModal

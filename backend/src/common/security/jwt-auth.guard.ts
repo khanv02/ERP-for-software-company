@@ -20,10 +20,19 @@ const AUTH_PROFILE_TTL_SEC = 180;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const WEAK_JWT_SECRETS = new Set([
+  'dev-erp-jwt-secret-change-me-in-production',
+  'change-me',
+  'secret',
+]);
+
 export function getJwtSecret(): string {
   const secret = process.env.JWT_SECRET;
   if (!secret || secret.length < 16) {
     throw new Error('Missing or insecure JWT_SECRET environment variable');
+  }
+  if (process.env.NODE_ENV === 'production' && WEAK_JWT_SECRETS.has(secret)) {
+    throw new Error('Refusing to start in production with a default/placeholder JWT_SECRET');
   }
   return secret;
 }
@@ -83,7 +92,11 @@ export class JwtAuthGuard implements CanActivate {
       throw new AppException(HttpStatus.UNAUTHORIZED, 'UNAUTHORIZED', 'Invalid or expired session');
     }
 
-    const revokedBefore = await this.redis.getUserRevokedBefore(userId);
+    const profileKey = AUTH_PROFILE_KEY(userId);
+    const [revokedBefore, cachedProfile] = await Promise.all([
+      this.redis.getUserRevokedBefore(userId),
+      this.redis.getJson<AuthProfileRow>(profileKey),
+    ]);
     if (
       revokedBefore !== null &&
       tokenIssuedAtMs !== undefined &&
@@ -96,8 +109,7 @@ export class JwtAuthGuard implements CanActivate {
       );
     }
 
-    const profileKey = AUTH_PROFILE_KEY(userId);
-    let profile = await this.redis.getJson<AuthProfileRow>(profileKey);
+    let profile = cachedProfile;
     // Treat pre-Phase-2 cached entries without `permissions[]` as stale cache misses
     if (!profile || !Array.isArray(profile.permissions)) {
       const res = await this.db.adminQuery<AuthProfileRow>(

@@ -156,6 +156,18 @@ export class HrService {
   }
 
   async listLeaveRequests(user: AuthUser, query: CursorQuery): Promise<Paginated<LeaveRequest>> {
+    // Match timesheets pattern: resolve matching employee IDs via profiles GIN index first
+    // so leave_requests search stays index-friendly instead of concatenating joined columns.
+    let matchedEmployeeIds: string[] = [];
+    if (query.q) {
+      const pattern = buildIlikePattern(query.q);
+      const empMatches = await this.db.adminQuery<{ id: string }>(
+        `SELECT id FROM public.profiles WHERE ${unaccentLike("full_name || ' ' || email", 1)}`,
+        [pattern],
+      );
+      matchedEmployeeIds = empMatches.rows.map((r) => r.id);
+    }
+
     return this.db.withUserTransaction(user.id, async (client) => {
       // Defense-in-depth explicit scoping alongside PostgreSQL RLS (Audit #4)
       const where: string[] = [];
@@ -166,12 +178,17 @@ export class HrService {
       }
       if (query.q) {
         params.push(buildIlikePattern(query.q));
-        where.push(
+        const likeClauses = [
           unaccentLike(
-            "coalesce(p.full_name, '') || ' ' || coalesce(p.email, '') || ' ' || lr.leave_type || ' ' || coalesce(lr.reason, '') || ' ' || lr.status",
+            "lr.leave_type || ' ' || coalesce(lr.reason, '') || ' ' || lr.status",
             params.length,
           ),
-        );
+        ];
+        if (matchedEmployeeIds.length > 0) {
+          params.push(matchedEmployeeIds);
+          likeClauses.push(`lr.employee_id = ANY($${params.length}::uuid[])`);
+        }
+        where.push(`(${likeClauses.join(' OR ')})`);
       }
 
       const { items, meta } = await paginateQuery<LeaveRequestRow>(client, {
@@ -202,7 +219,7 @@ export class HrService {
       return this.fetchLeaveById(client, insertRes.rows[0].id);
     });
 
-    await this.redis.bumpReportsVersion();
+    await this.redis.bumpReportsVersion('search');
     return created;
   }
 
@@ -213,7 +230,7 @@ export class HrService {
   ): Promise<LeaveRequest> {
     assertNonEmptyPatch(input as Record<string, unknown>);
 
-    const updated = await this.db.withUserTransaction(user.id, async (client) => {
+    const { updated, wasRejected } = await this.db.withUserTransaction(user.id, async (client) => {
       const existingRes = await client.query<LeaveRequestRow>(
         `SELECT
            id, employee_id, NULL::text AS employee_name, leave_type, start_date, end_date,
@@ -309,10 +326,14 @@ export class HrService {
         );
       }
 
-      return this.fetchLeaveById(client, id);
+      return { updated: await this.fetchLeaveById(client, id), wasRejected: row.status === 'rejected' };
     });
 
-    await this.redis.bumpReportsVersion();
+    if (wasRejected) {
+      await this.redis.bumpReportsVersion('hr', 'search');
+    } else {
+      await this.redis.bumpReportsVersion('search');
+    }
     return updated;
   }
 
@@ -386,7 +407,11 @@ export class HrService {
       return toLeaveRequest(row);
     });
 
-    await this.redis.bumpReportsVersion();
+    if (before.status === 'rejected') {
+      await this.redis.bumpReportsVersion('hr', 'search');
+    } else {
+      await this.redis.bumpReportsVersion('search');
+    }
 
     await this.audit.record({
       actor: user,
@@ -453,7 +478,7 @@ export class HrService {
       return this.fetchLeaveById(client, id);
     });
 
-    await this.redis.bumpReportsVersion();
+    await this.redis.bumpReportsVersion('hr', 'search');
     return submitted;
   }
 
@@ -495,7 +520,7 @@ export class HrService {
       return { before: beforeLeave, after: afterLeave };
     });
 
-    await this.redis.bumpReportsVersion();
+    await this.redis.bumpReportsVersion('hr', 'search');
 
     await this.audit.record({
       actor: user,
@@ -542,7 +567,7 @@ export class HrService {
       return { before: beforeLeave, after: afterLeave };
     });
 
-    await this.redis.bumpReportsVersion();
+    await this.redis.bumpReportsVersion('hr', 'search');
 
     await this.audit.record({
       actor: user,
@@ -591,7 +616,7 @@ export class HrService {
       return toPayrollPeriod(res.rows[0]);
     });
 
-    await this.redis.bumpReportsVersion();
+    await this.redis.bumpReportsVersion('hr', 'search');
     return created;
   }
 
@@ -605,7 +630,7 @@ export class HrService {
       return res.rows[0].result;
     });
 
-    await this.redis.bumpReportsVersion();
+    await this.redis.bumpReportsVersion('hr', 'projects', 'finance', 'search');
 
     await this.audit.record({
       actor: user,
@@ -615,7 +640,7 @@ export class HrService {
       afterData: result,
     });
 
-    const periodKey = typeof result.period_key === 'string' ? result.period_key : id;
+    const periodKey = typeof result.periodKey === 'string' ? result.periodKey : id;
     void this.notifications.sendSlackAlert(
       `[ERP] Payroll period \`${periodKey}\` locked by ${user.email}.`,
     );

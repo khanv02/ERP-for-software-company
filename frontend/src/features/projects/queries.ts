@@ -56,7 +56,7 @@ export function useTimesheetsQuery(enabled = true) {
 export function useCreateProjectMutation() {
   const { liveMode } = useLiveQueryGate();
   const { setProjects } = useDevMockStore();
-  const { invalidateResources } = useErpInvalidation();
+  const { invalidateWithOptions } = useErpInvalidation();
   const { reportSyncError } = useSyncError();
 
   const { mutateAsync } = useMutation({
@@ -72,7 +72,7 @@ export function useCreateProjectMutation() {
           billingRateUsd: project.billingRateUsd,
           status: project.status,
         });
-        await invalidateResources('projects');
+        await invalidateWithOptions(['projects'], { dashboard: true });
         return true;
       }
       setProjects((prev) => [project, ...prev]);
@@ -182,16 +182,14 @@ export function useUpdateTimesheetMutation() {
 export function useDeleteTimesheetMutation() {
   const { liveMode } = useLiveQueryGate();
   const { setTimesheets } = useDevMockStore();
-  const { invalidateResources, invalidateDashboard, invalidateAuditLogs } = useErpInvalidation();
+  const { invalidateWithOptions } = useErpInvalidation();
   const { reportSyncError } = useSyncError();
 
   const { mutateAsync } = useMutation({
     mutationFn: async (id: string) => {
       if (liveMode) {
         await deleteTimesheetApi(id);
-        await invalidateResources('timesheets', 'projects');
-        invalidateDashboard();
-        invalidateAuditLogs();
+        await invalidateWithOptions(['timesheets', 'projects'], { dashboard: true, audit: true });
         return { ok: true, data: undefined } as StoreActionResult<void>;
       }
       setTimesheets((prev) => prev.filter((ts) => ts.id !== id));
@@ -216,14 +214,14 @@ export function useSubmitTimesheetMutation() {
   const { liveMode } = useLiveQueryGate();
   const { timesheets: devTimesheets, payrollPeriods: devPeriods, setTimesheets } =
     useDevMockStore();
-  const { invalidateResources } = useErpInvalidation();
+  const { invalidateWithOptions } = useErpInvalidation();
   const { reportSyncError } = useSyncError();
 
   const { mutateAsync } = useMutation({
     mutationFn: async (timesheetId: string) => {
       if (liveMode) {
         await submitTimesheetApi(timesheetId);
-        await invalidateResources('timesheets');
+        await invalidateWithOptions(['timesheets'], { dashboard: true });
         return { ok: true, data: undefined } as StoreActionResult<void>;
       }
 
@@ -269,7 +267,7 @@ export function useDecideTimesheetMutation() {
     setTimesheets,
     setProjects,
   } = useDevMockStore();
-  const { invalidateResources, invalidateDashboard, invalidateAuditLogs } = useErpInvalidation();
+  const { invalidateWithOptions } = useErpInvalidation();
   const { reportSyncError } = useSyncError();
 
   const { mutateAsync } = useMutation({
@@ -287,12 +285,13 @@ export function useDecideTimesheetMutation() {
       if (liveMode) {
         if (decision === 'approved') {
           await approveTimesheetApi(timesheetId);
-          invalidateDashboard();
         } else {
           await rejectTimesheetApi(timesheetId, { reason });
         }
-        await invalidateResources('timesheets', 'projects');
-        invalidateAuditLogs();
+        await invalidateWithOptions(['timesheets', 'projects'], {
+          dashboard: decision === 'approved',
+          audit: true,
+        });
         return { ok: true, data: undefined } as StoreActionResult<void>;
       }
 
@@ -346,7 +345,7 @@ export function useGenerateProjectInvoiceMutation() {
     setTimesheets,
     setInvoices,
   } = useDevMockStore();
-  const { invalidateResources, invalidateDashboard, invalidateAuditLogs } = useErpInvalidation();
+  const { invalidateWithOptions } = useErpInvalidation();
   const { reportSyncError } = useSyncError();
 
   const { mutateAsync } = useMutation({
@@ -359,9 +358,10 @@ export function useGenerateProjectInvoiceMutation() {
     }): Promise<GenerateProjectInvoiceResult> => {
       if (liveMode) {
         const res = await generateProjectInvoiceApi(projectId, input, crypto.randomUUID());
-        await invalidateResources('projects', 'timesheets', 'invoices');
-        invalidateDashboard();
-        invalidateAuditLogs();
+        await invalidateWithOptions(['projects', 'timesheets', 'invoices'], {
+          dashboard: true,
+          audit: true,
+        });
         return res.data;
       }
 

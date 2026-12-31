@@ -40,10 +40,15 @@ import { CurrentUser, RequirePermission } from '../../common/security/decorators
 import { IdempotencyInterceptor } from '../../common/http/idempotency.interceptor.js';
 import { ZodValidationPipe } from '../../common/http/zod-validation.pipe.js';
 import { ProjectsService } from './projects.service.js';
+import { ProjectTasksService } from './project-tasks.service.js';
+import { TimesheetsService } from './timesheets.service.js';
 
 @Controller('projects')
 export class ProjectsController {
-  constructor(@Inject(ProjectsService) private readonly projectsService: ProjectsService) {}
+  constructor(
+    @Inject(ProjectsService) private readonly projectsService: ProjectsService,
+    @Inject(TimesheetsService) private readonly timesheetsService: TimesheetsService,
+  ) {}
 
   @Get()
   async list(
@@ -83,20 +88,20 @@ export class ProjectsController {
     @Body(new ZodValidationPipe(generateProjectInvoiceSchema))
     body: GenerateProjectInvoiceInput,
   ) {
-    return { data: await this.projectsService.generateProjectInvoice(user, id, body) };
+    return { data: await this.timesheetsService.generateProjectInvoice(user, id, body) };
   }
 }
 
 @Controller('timesheets')
 export class TimesheetsController {
-  constructor(@Inject(ProjectsService) private readonly projectsService: ProjectsService) {}
+  constructor(@Inject(TimesheetsService) private readonly timesheetsService: TimesheetsService) {}
 
   @Get()
   async list(
     @CurrentUser() user: AuthUser,
     @Query(new ZodValidationPipe(cursorQuerySchema)) query: CursorQuery,
   ) {
-    return this.projectsService.listTimesheets(user, query);
+    return this.timesheetsService.listTimesheets(user, query);
   }
 
   @Post()
@@ -105,7 +110,7 @@ export class TimesheetsController {
     @CurrentUser() user: AuthUser,
     @Body(new ZodValidationPipe(createTimesheetSchema)) body: CreateTimesheetInput,
   ) {
-    return { data: await this.projectsService.createTimesheet(user, body) };
+    return { data: await this.timesheetsService.createTimesheet(user, body) };
   }
 
   @Patch(':id')
@@ -114,7 +119,7 @@ export class TimesheetsController {
     @Param('id', new ZodValidationPipe(idSchema)) id: string,
     @Body(new ZodValidationPipe(updateTimesheetSchema)) body: UpdateTimesheetInput,
   ) {
-    return { data: await this.projectsService.updateTimesheet(user, id, body) };
+    return { data: await this.timesheetsService.updateTimesheet(user, id, body) };
   }
 
   @Delete(':id')
@@ -123,7 +128,7 @@ export class TimesheetsController {
     @CurrentUser() user: AuthUser,
     @Param('id', new ZodValidationPipe(idSchema)) id: string,
   ) {
-    return { data: await this.projectsService.deleteTimesheet(user, id) };
+    return { data: await this.timesheetsService.deleteTimesheet(user, id) };
   }
 
   @Post(':id/submit')
@@ -132,7 +137,7 @@ export class TimesheetsController {
     @CurrentUser() user: AuthUser,
     @Param('id', new ZodValidationPipe(idSchema)) id: string,
   ) {
-    return { data: await this.projectsService.submitTimesheet(user, id) };
+    return { data: await this.timesheetsService.submitTimesheet(user, id) };
   }
 
   @Post(':id/approve')
@@ -142,7 +147,7 @@ export class TimesheetsController {
     @CurrentUser() user: AuthUser,
     @Param('id', new ZodValidationPipe(idSchema)) id: string,
   ) {
-    return { data: await this.projectsService.decideTimesheet(user, id, 'approved') };
+    return { data: await this.timesheetsService.decideTimesheet(user, id, 'approved') };
   }
 
   @Post(':id/reject')
@@ -153,20 +158,20 @@ export class TimesheetsController {
     @Param('id', new ZodValidationPipe(idSchema)) id: string,
     @Body(new ZodValidationPipe(rejectSchema)) body: RejectInput,
   ) {
-    return { data: await this.projectsService.decideTimesheet(user, id, 'rejected', body) };
+    return { data: await this.timesheetsService.decideTimesheet(user, id, 'rejected', body) };
   }
 }
 
 @Controller('tasks')
 export class TasksController {
-  constructor(@Inject(ProjectsService) private readonly projectsService: ProjectsService) {}
+  constructor(@Inject(ProjectTasksService) private readonly tasksService: ProjectTasksService) {}
 
   @Get()
   async list(
     @CurrentUser() user: AuthUser,
     @Query(new ZodValidationPipe(taskQuerySchema)) query: TaskQuery,
   ) {
-    return this.projectsService.listTasks(user, query);
+    return this.tasksService.listTasks(user, query);
   }
 
   @Post()
@@ -176,7 +181,7 @@ export class TasksController {
     @CurrentUser() user: AuthUser,
     @Body(new ZodValidationPipe(createProjectTaskSchema)) body: CreateProjectTaskInput,
   ) {
-    return { data: await this.projectsService.createTask(user, body) };
+    return { data: await this.tasksService.createTask(user, body) };
   }
 
   @Patch(':id')
@@ -185,7 +190,7 @@ export class TasksController {
     @Param('id', new ZodValidationPipe(idSchema)) id: string,
     @Body(new ZodValidationPipe(updateProjectTaskSchema)) body: UpdateProjectTaskInput,
   ) {
-    return { data: await this.projectsService.updateTask(user, id, body) };
+    return { data: await this.tasksService.updateTask(user, id, body) };
   }
 
   @Delete(':id')
@@ -195,6 +200,6 @@ export class TasksController {
     @CurrentUser() user: AuthUser,
     @Param('id', new ZodValidationPipe(idSchema)) id: string,
   ) {
-    return { data: await this.projectsService.deleteTask(user, id) };
+    return { data: await this.tasksService.deleteTask(user, id) };
   }
 }

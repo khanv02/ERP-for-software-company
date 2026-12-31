@@ -28,6 +28,8 @@ import { getRoleProfileMeta, useRole } from '@/lib/role-context';
 import { useTheme } from '@/lib/theme-context';
 import styles from './login.module.css';
 
+import { DEMO_LOGIN_ENABLED, DEMO_PASSWORD } from '@/lib/demo-accounts';
+
 interface DemoAccount {
   role: UserRole;
   email: string;
@@ -35,15 +37,14 @@ interface DemoAccount {
 }
 
 const DEMO_ACCOUNTS: readonly DemoAccount[] = [
-  { role: 'admin', email: 'admin@acme.dev', password: 'Password123!' },
-  { role: 'executive', email: 'executive@acme.dev', password: 'Password123!' },
-  { role: 'hr', email: 'hr@acme.dev', password: 'Password123!' },
-  { role: 'finance', email: 'finance@acme.dev', password: 'Password123!' },
-  { role: 'pm', email: 'pm@acme.dev', password: 'Password123!' },
-  { role: 'employee', email: 'employee@acme.dev', password: 'Password123!' },
+  { role: 'admin', email: 'admin@acme.dev', password: DEMO_PASSWORD },
+  { role: 'executive', email: 'executive@acme.dev', password: DEMO_PASSWORD },
+  { role: 'hr', email: 'hr@acme.dev', password: DEMO_PASSWORD },
+  { role: 'finance', email: 'finance@acme.dev', password: DEMO_PASSWORD },
+  { role: 'pm', email: 'pm@acme.dev', password: DEMO_PASSWORD },
+  { role: 'employee', email: 'employee@acme.dev', password: DEMO_PASSWORD },
 ];
 
-const DEMO_LOGIN_ENABLED = process.env.NEXT_PUBLIC_DEMO_LOGIN_ENABLED !== 'false';
 type QuickMode = 'live' | 'dev';
 
 interface LoginFormProps {
@@ -54,7 +55,7 @@ export function LoginForm({ devModeAvailable = false }: LoginFormProps) {
   const router = useRouter();
   const { locale, setLocale, t } = useLanguage();
   const { theme, toggleTheme } = useTheme();
-  const { isDevAuth, setDevMode, refreshSession } = useRole();
+  const { isDevAuth, setDevMode, setSessionProfile } = useRole();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -98,7 +99,7 @@ export function LoginForm({ devModeAvailable = false }: LoginFormProps) {
       if (isDevAuth) {
         setDevMode(false);
       }
-      await refreshSession();
+      setSessionProfile(data.user);
 
       if (data.requiresPasswordChange || data.user.status === 'invited') {
         router.push('/set-password');
@@ -107,7 +108,6 @@ export function LoginForm({ devModeAvailable = false }: LoginFormProps) {
           data.user.permissions ?? DEFAULT_ROLE_PERMISSIONS[data.user.role] ?? [];
         router.push(getDefaultRouteForPermissions(nextPerms));
       }
-      router.refresh();
     } catch (err) {
       if (err instanceof ApiClientError) {
         setError(err.message);

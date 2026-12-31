@@ -173,16 +173,14 @@ export function useUpdateLeaveRequestMutation() {
 export function useDeleteLeaveRequestMutation() {
   const { liveMode } = useLiveQueryGate();
   const { setLeaveRequests } = useDevMockStore();
-  const { invalidateResources, invalidateDashboard, invalidateAuditLogs } = useErpInvalidation();
+  const { invalidateWithOptions } = useErpInvalidation();
   const { reportSyncError } = useSyncError();
 
   const { mutateAsync } = useMutation({
     mutationFn: async (id: string) => {
       if (liveMode) {
         await deleteLeaveRequestApi(id);
-        await invalidateResources('leaveRequests', 'profiles');
-        invalidateDashboard();
-        invalidateAuditLogs();
+        await invalidateWithOptions(['leaveRequests', 'profiles'], { dashboard: true, audit: true });
         return { ok: true, data: undefined } as StoreActionResult<void>;
       }
       setLeaveRequests((prev) => prev.filter((l) => l.id !== id));
@@ -210,14 +208,14 @@ export function useSubmitLeaveRequestMutation() {
     payrollPeriods: devPeriods,
     setLeaveRequests,
   } = useDevMockStore();
-  const { invalidateResources } = useErpInvalidation();
+  const { invalidateWithOptions } = useErpInvalidation();
   const { reportSyncError } = useSyncError();
 
   const { mutateAsync } = useMutation({
     mutationFn: async (leaveId: string) => {
       if (liveMode) {
         await submitLeaveRequestApi(leaveId);
-        await invalidateResources('leaveRequests');
+        await invalidateWithOptions(['leaveRequests'], { dashboard: true });
         return { ok: true, data: undefined } as StoreActionResult<void>;
       }
 
@@ -264,7 +262,7 @@ export function useDecideLeaveRequestMutation() {
     setProfiles,
     setLeaveRequests,
   } = useDevMockStore();
-  const { invalidateResources, invalidateDashboard, invalidateAuditLogs } = useErpInvalidation();
+  const { invalidateWithOptions } = useErpInvalidation();
   const { reportSyncError } = useSyncError();
 
   const { mutateAsync } = useMutation({
@@ -282,12 +280,13 @@ export function useDecideLeaveRequestMutation() {
       if (liveMode) {
         if (decision === 'approved') {
           await approveLeaveRequestApi(leaveId);
-          invalidateDashboard();
         } else {
           await rejectLeaveRequestApi(leaveId, { reason });
         }
-        await invalidateResources('leaveRequests', 'profiles');
-        invalidateAuditLogs();
+        await invalidateWithOptions(['leaveRequests', 'profiles'], {
+          dashboard: decision === 'approved',
+          audit: true,
+        });
         return { ok: true, data: undefined } as StoreActionResult<void>;
       }
 
@@ -335,16 +334,17 @@ export function useLockPeriodMutation() {
     setLeaveRequests,
     setTimesheets,
   } = useDevMockStore();
-  const { invalidateResources, invalidateDashboard, invalidateAuditLogs } = useErpInvalidation();
+  const { invalidateWithOptions } = useErpInvalidation();
   const { reportSyncError } = useSyncError();
 
   const { mutateAsync } = useMutation({
     mutationFn: async ({ periodId, lockedBy }: { periodId: string; lockedBy: string }) => {
       if (liveMode) {
         await lockPayrollPeriodApi(periodId);
-        await invalidateResources('payrollPeriods', 'leaveRequests', 'timesheets');
-        invalidateDashboard();
-        invalidateAuditLogs();
+        await invalidateWithOptions(
+          ['payrollPeriods', 'leaveRequests', 'timesheets'],
+          { dashboard: true, audit: true },
+        );
         return { ok: true, data: undefined } as StoreActionResult<void>;
       }
 

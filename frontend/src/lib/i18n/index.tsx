@@ -2,8 +2,10 @@
 
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
   type ReactNode,
 } from 'react';
@@ -40,13 +42,18 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     document.documentElement.lang = locale;
   }, [locale]);
 
-  const setLocale = (next: Locale) => {
+  const setLocale = useCallback((next: Locale) => {
     setLocaleState(next);
     window.localStorage.setItem(STORAGE_KEY, next);
-  };
+  }, []);
+
+  const value = useMemo(
+    () => ({ locale, setLocale, t: TRANSLATIONS[locale] }),
+    [locale, setLocale],
+  );
 
   return (
-    <LanguageContext.Provider value={{ locale, setLocale, t: TRANSLATIONS[locale] }}>
+    <LanguageContext.Provider value={value}>
       {children}
     </LanguageContext.Provider>
   );

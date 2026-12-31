@@ -755,6 +755,30 @@ describe('ERP Backend Phase 2 Integration Suite (PostgreSQL 16 + Redis 7)', () =
     assert.equal(doubleBill.status, 409, doubleBill.text);
     assert.equal(doubleBill.json.error.code, 'NO_BILLABLE_TIMESHEETS');
 
+    // Timesheet-billed submitted invoice rejects mutations to totalUsd, direction, or projectId (409)
+    for (const badPatch of [
+      { totalUsd: 999 },
+      { direction: 'ap' },
+      { projectId: null },
+    ]) {
+      const blockedPatch = await api(`/api/v1/invoices/${generatedInvId}`, {
+        method: 'PATCH',
+        headers: authHeaders(fin.cookie),
+        body: JSON.stringify(badPatch),
+      });
+      assert.equal(blockedPatch.status, 409, blockedPatch.text);
+      assert.equal(blockedPatch.json.error.code, 'TIMESHEET_BILLED_INVOICE');
+    }
+
+    // Safe metadata edit (dueDate) on a timesheet-billed submitted invoice still succeeds (200)
+    const allowedPatch = await api(`/api/v1/invoices/${generatedInvId}`, {
+      method: 'PATCH',
+      headers: authHeaders(fin.cookie),
+      body: JSON.stringify({ dueDate: '2027-01-15' }),
+    });
+    assert.equal(allowedPatch.status, 200, allowedPatch.text);
+    assert.equal(allowedPatch.json.data.dueDate, '2027-01-15');
+
     // Employee cannot see billing profitability endpoint
     const empProf = await api('/api/v1/reports/project-profitability', {
       headers: authHeaders(emp.cookie),
@@ -794,10 +818,52 @@ describe('ERP Backend Phase 2 Integration Suite (PostgreSQL 16 + Redis 7)', () =
     assert.equal(reversedInv.json.data.status, 'reversed');
 
     const afterReverseProf = await api('/api/v1/reports/project-profitability', {
+      method: 'GET',
       headers: authHeaders(pm.cookie),
     });
     const finRowReversed = afterReverseProf.json.data.rows.find((r) => r.code === 'PRJ-FIN');
     assert.equal(finRowReversed.unbilledHours, 74.5);
+
+    // Concurrent double-billing race on freshly unbilled timesheets: exactly one wins (201), one fails (409)
+    const raceTs = Date.now();
+    const [raceA, raceB] = await Promise.all([
+      api(`/api/v1/projects/${finProject.id}/generate-invoice`, {
+        method: 'POST',
+        headers: authHeaders(pm.cookie),
+        body: JSON.stringify({
+          invoiceNo: `INV-RACE-A-${raceTs}`,
+          issueDate: '2026-12-12',
+          dueDate: '2027-01-12',
+        }),
+      }),
+      api(`/api/v1/projects/${finProject.id}/generate-invoice`, {
+        method: 'POST',
+        headers: authHeaders(pm.cookie),
+        body: JSON.stringify({
+          invoiceNo: `INV-RACE-B-${raceTs}`,
+          issueDate: '2026-12-12',
+          dueDate: '2027-01-12',
+        }),
+      }),
+    ]);
+    const raceStatuses = [raceA.status, raceB.status].sort((a, b) => a - b);
+    assert.deepEqual(raceStatuses, [201, 409], `race statuses: ${raceA.text} | ${raceB.text}`);
+    const raceWinner = raceA.status === 201 ? raceA : raceB;
+    const raceLoser = raceA.status === 201 ? raceB : raceA;
+    assert.equal(raceLoser.json.error.code, 'NO_BILLABLE_TIMESHEETS');
+
+    // Approve then credit-note the winning race invoice to restore unbilled state cleanly
+    const raceApprove = await api(`/api/v1/invoices/${raceWinner.json.data.invoice.id}/approve`, {
+      method: 'POST',
+      headers: authHeaders(fin.cookie),
+    });
+    assert.equal(raceApprove.status, 200, raceApprove.text);
+    const raceReverse = await api(`/api/v1/invoices/${raceWinner.json.data.invoice.id}/credit-note`, {
+      method: 'POST',
+      headers: authHeaders(fin.cookie),
+      body: JSON.stringify({ reason: 'Cleanup after concurrency race test' }),
+    });
+    assert.equal(raceReverse.status, 200, raceReverse.text);
   });
 
   it('Dynamic RBAC: executive read-only access, custom role creation, live Redis permission revocation, and system-role guards', async () => {
@@ -985,5 +1051,142 @@ describe('ERP Backend Phase 2 Integration Suite (PostgreSQL 16 + Redis 7)', () =
       headers: authHeaders(admin.cookie),
     });
     assert.equal(delOk.status, 200, delOk.text);
+
+    // Custom `reports:finance`-only role receives non-zero Dashboard, P&L, Aging, and full Profitability (#2)
+    const finAnalystSlug = 'fin_analyst_test';
+    const createAnalystRole = await api('/api/v1/roles', {
+      method: 'POST',
+      headers: authHeaders(admin.cookie),
+      body: JSON.stringify({
+        slug: finAnalystSlug,
+        name: 'Financial Analyst Test',
+        description: 'BI reporting only',
+        permissions: ['reports:dashboard', 'reports:finance'],
+      }),
+    });
+    assert.equal(createAnalystRole.status, 201, createAnalystRole.text);
+
+    const faEmail = `fin.analyst.${Date.now()}@acme.dev`;
+    const faPass = 'Password123!';
+    const createFa = await api('/api/v1/users', {
+      method: 'POST',
+      headers: authHeaders(admin.cookie),
+      body: JSON.stringify({
+        email: faEmail,
+        fullName: 'Fin Analyst Test',
+        role: finAnalystSlug,
+        departmentId: null,
+        position: 'Financial Analyst',
+        password: faPass,
+      }),
+    });
+    assert.equal(createFa.status, 201, createFa.text);
+    const faId = createFa.json.data.id;
+
+    const fa = await loginAs(faEmail, faPass);
+    const faDash = await api('/api/v1/dashboard', { headers: authHeaders(fa.cookie) });
+    assert.equal(faDash.status, 200, faDash.text);
+    assert.ok(faDash.json.data.finance.cashUsd > 0, `expected cashUsd > 0: ${faDash.text}`);
+
+    const faPnl = await api('/api/v1/reports?kind=pnl', { headers: authHeaders(fa.cookie) });
+    assert.equal(faPnl.status, 200, faPnl.text);
+    assert.ok(faPnl.json.data.length > 0, 'expected non-empty P&L rows');
+
+    const faAging = await api('/api/v1/reports/aging', { headers: authHeaders(fa.cookie) });
+    assert.equal(faAging.status, 200, faAging.text);
+    assert.ok(faAging.json.data.ar.total.count > 0, 'expected AR aging count > 0');
+
+    const faProf = await api('/api/v1/reports/project-profitability', {
+      headers: authHeaders(fa.cookie),
+    });
+    assert.equal(faProf.status, 200, faProf.text);
+    assert.ok(faProf.json.data.rows.length >= 2, `expected >= 2 projects: ${faProf.text}`);
+
+    // Custom super-admin role can self-approve its own invoice in rpc_approve_invoice (#4)
+    const superAdminSlug = 'super_admin_test';
+    const createSuperRole = await api('/api/v1/roles', {
+      method: 'POST',
+      headers: authHeaders(admin.cookie),
+      body: JSON.stringify({
+        slug: superAdminSlug,
+        name: 'Custom Super Admin',
+        description: 'Dynamic admin role test',
+        permissions: [
+          'admin:users',
+          'admin:roles',
+          'master_data:accounts:read',
+          'finance:invoices:read',
+          'finance:invoices:write',
+          'finance:invoices:approve',
+        ],
+      }),
+    });
+    assert.equal(createSuperRole.status, 201, createSuperRole.text);
+
+    const saEmail = `super.admin.${Date.now()}@acme.dev`;
+    const saPass = 'Password123!';
+    const createSa = await api('/api/v1/users', {
+      method: 'POST',
+      headers: authHeaders(admin.cookie),
+      body: JSON.stringify({
+        email: saEmail,
+        fullName: 'Custom Super Admin',
+        role: superAdminSlug,
+        departmentId: null,
+        position: 'VP Operations',
+        password: saPass,
+      }),
+    });
+    assert.equal(createSa.status, 201, createSa.text);
+    const saId = createSa.json.data.id;
+
+    const sa = await loginAs(saEmail, saPass);
+    const saInv = await api('/api/v1/invoices', {
+      method: 'POST',
+      headers: authHeaders(sa.cookie),
+      body: JSON.stringify({
+        invoiceNo: `INV-SA-${Date.now()}`,
+        direction: 'ar',
+        projectId: null,
+        offsetAccountId: revAccount.id,
+        counterparty: 'Self Approval Test Client',
+        issueDate: '2026-12-10',
+        dueDate: '2027-01-09',
+        totalUsd: 100,
+      }),
+    });
+    assert.equal(saInv.status, 201, saInv.text);
+
+    const saApprove = await api(`/api/v1/invoices/${saInv.json.data.id}/approve`, {
+      method: 'POST',
+      headers: authHeaders(sa.cookie),
+    });
+    assert.equal(saApprove.status, 200, saApprove.text);
+    assert.equal(saApprove.json.data.status, 'approved');
+
+    // Reverse self-approved test invoice & clean up temporary roles/users
+    const saReverse = await api(`/api/v1/invoices/${saInv.json.data.id}/credit-note`, {
+      method: 'POST',
+      headers: authHeaders(sa.cookie),
+      body: JSON.stringify({ reason: 'Cleanup after custom admin self-approval test' }),
+    });
+    assert.equal(saReverse.status, 200, saReverse.text);
+
+    for (const [uid, slug] of [
+      [faId, finAnalystSlug],
+      [saId, superAdminSlug],
+    ]) {
+      const rUser = await api(`/api/v1/users/${uid}`, {
+        method: 'PATCH',
+        headers: authHeaders(admin.cookie),
+        body: JSON.stringify({ role: 'employee', status: 'inactive' }),
+      });
+      assert.equal(rUser.status, 200, rUser.text);
+      const dRole = await api(`/api/v1/roles/${slug}`, {
+        method: 'DELETE',
+        headers: authHeaders(admin.cookie),
+      });
+      assert.equal(dRole.status, 200, dRole.text);
+    }
   });
 });

@@ -20,7 +20,7 @@ export class SearchService {
   ) {}
 
   async search(user: AuthUser, query: GlobalSearchQuery): Promise<SearchHit[]> {
-    const version = await this.redis.getReportsVersion();
+    const version = await this.redis.getReportsVersion('search');
     const normalizedQ = query.q.trim().toLowerCase();
     const cacheKey = `search:v${version}:${user.role}:${user.id}:${query.limit}:${normalizedQ}`;
 
@@ -51,26 +51,27 @@ export class SearchService {
       !canReadProfiles;
 
     if (isSelfServiceOnly) {
-      // Employee only accesses /my-workspace; return own timesheets/leaves via RLS + project directory codes.
-      await this.db.withUserTransaction(user.id, async (client) => {
-        const [tsRes, leaveRes, taskRes] = await Promise.all([
-          client.query<{ id: string; week_start: string; hours: string | number; note: string | null; status: string }>(
+      // Run employee RLS search and public project-code directory search concurrently across separate pools.
+      const [, projRes] = await Promise.all([
+        this.db.withUserTransaction(user.id, async (client) => {
+          // Sequential queries on a single pg PoolClient avoid pg@9 concurrent-query deprecation.
+          const tsRes = await client.query<{ id: string; week_start: string; hours: string | number; note: string | null; status: string }>(
             `SELECT id, week_start::text AS week_start, hours, note, status
              FROM public.timesheets
              WHERE ${unaccentLike("coalesce(note, '') || ' ' || status", 1)}
              ORDER BY created_at DESC, id DESC
              LIMIT $2`,
             [pattern, limit],
-          ),
-          client.query<{ id: string; leave_type: string; start_date: string; reason: string | null; status: string }>(
+          );
+          const leaveRes = await client.query<{ id: string; leave_type: string; start_date: string; reason: string | null; status: string }>(
             `SELECT id, leave_type, start_date::text AS start_date, reason, status
              FROM public.leave_requests
              WHERE ${unaccentLike("leave_type || ' ' || coalesce(reason, '') || ' ' || status", 1)}
              ORDER BY created_at DESC, id DESC
              LIMIT $2`,
             [pattern, limit],
-          ),
-          client.query<{ id: string; title: string; status: string; priority: string; due_date: string | null }>(
+          );
+          const taskRes = await client.query<{ id: string; title: string; status: string; priority: string; due_date: string | null }>(
             `SELECT id, title, status, priority, due_date::text AS due_date
              FROM public.project_tasks
              WHERE assignee_id = $3
@@ -78,49 +79,48 @@ export class SearchService {
              ORDER BY created_at DESC, id DESC
              LIMIT $2`,
             [pattern, limit, user.id],
-          ),
-        ]);
+          );
 
-        for (const r of tsRes.rows) {
-          hits.push({
-            entityType: 'timesheet',
-            id: r.id,
-            title: `${r.week_start} · ${Number(r.hours)}h`,
-            subtitle: r.note || 'Timesheet',
-            badge: r.status,
-            href: `/my-workspace/timesheets?q=${encodeURIComponent(query.q)}`,
-          });
-        }
-        for (const r of leaveRes.rows) {
-          hits.push({
-            entityType: 'leave_request',
-            id: r.id,
-            title: `${r.leave_type} · ${r.start_date}`,
-            subtitle: r.reason || 'Leave request',
-            badge: r.status,
-            href: `/my-workspace/leaves?q=${encodeURIComponent(query.q)}`,
-          });
-        }
-        for (const r of taskRes.rows) {
-          hits.push({
-            entityType: 'task',
-            id: r.id,
-            title: r.title,
-            subtitle: r.due_date ? `${r.priority} · due ${r.due_date}` : r.priority,
-            badge: r.status,
-            href: `/my-workspace?q=${encodeURIComponent(r.title)}`,
-          });
-        }
-      });
-
-      const projRes = await this.db.adminQuery<{ id: string; code: string; name: string; status: string }>(
-        `SELECT id, code, name, status
-         FROM public.projects
-         WHERE ${unaccentLike("code || ' ' || name", 1)}
-         ORDER BY created_at DESC, id DESC
-         LIMIT $2`,
-        [pattern, limit],
-      );
+          for (const r of tsRes.rows) {
+            hits.push({
+              entityType: 'timesheet',
+              id: r.id,
+              title: `${r.week_start} · ${Number(r.hours)}h`,
+              subtitle: r.note || 'Timesheet',
+              badge: r.status,
+              href: `/my-workspace/timesheets?q=${encodeURIComponent(query.q)}`,
+            });
+          }
+          for (const r of leaveRes.rows) {
+            hits.push({
+              entityType: 'leave_request',
+              id: r.id,
+              title: `${r.leave_type} · ${r.start_date}`,
+              subtitle: r.reason || 'Leave request',
+              badge: r.status,
+              href: `/my-workspace/leaves?q=${encodeURIComponent(query.q)}`,
+            });
+          }
+          for (const r of taskRes.rows) {
+            hits.push({
+              entityType: 'task',
+              id: r.id,
+              title: r.title,
+              subtitle: r.due_date ? `${r.priority} · due ${r.due_date}` : r.priority,
+              badge: r.status,
+              href: `/my-workspace?q=${encodeURIComponent(r.title)}`,
+            });
+          }
+        }),
+        this.db.adminQuery<{ id: string; code: string; name: string; status: string }>(
+          `SELECT id, code, name, status
+           FROM public.projects
+           WHERE ${unaccentLike("code || ' ' || name", 1)}
+           ORDER BY created_at DESC, id DESC
+           LIMIT $2`,
+          [pattern, limit],
+        ),
+      ]);
       for (const r of projRes.rows) {
         hits.push({
           entityType: 'project',
@@ -238,30 +238,28 @@ export class SearchService {
         }
       }
 
-      // Invoices & Journal Entries
+      // Invoices & Journal Entries (sequential on a single pg PoolClient)
       if (hasAnyPermission(user, ['finance:invoices:read', 'finance:journals:read'])) {
-        const [invRes, jeRes] = await Promise.all([
-          canReadInvoices
-            ? client.query<{ id: string; invoice_no: string; counterparty: string; direction: string; status: string }>(
-                `SELECT id, invoice_no, counterparty, direction, status
-                 FROM public.invoices
-                 WHERE ${unaccentLike("invoice_no || ' ' || counterparty || ' ' || status", 1)}
-                 ORDER BY created_at DESC, id DESC
-                 LIMIT $2`,
-                [pattern, limit],
-              )
-            : Promise.resolve({ rows: [] }),
-          canReadJournals
-            ? client.query<{ id: string; reference_no: string; description: string; status: string }>(
-                `SELECT id, reference_no, description, status
-                 FROM public.journal_entries
-                 WHERE ${unaccentLike("reference_no || ' ' || description || ' ' || status", 1)}
-                 ORDER BY created_at DESC, id DESC
-                 LIMIT $2`,
-                [pattern, limit],
-              )
-            : Promise.resolve({ rows: [] }),
-        ]);
+        const invRes = canReadInvoices
+          ? await client.query<{ id: string; invoice_no: string; counterparty: string; direction: string; status: string }>(
+              `SELECT id, invoice_no, counterparty, direction, status
+               FROM public.invoices
+               WHERE ${unaccentLike("invoice_no || ' ' || counterparty || ' ' || status", 1)}
+               ORDER BY created_at DESC, id DESC
+               LIMIT $2`,
+              [pattern, limit],
+            )
+          : { rows: [] };
+        const jeRes = canReadJournals
+          ? await client.query<{ id: string; reference_no: string; description: string; status: string }>(
+              `SELECT id, reference_no, description, status
+               FROM public.journal_entries
+               WHERE ${unaccentLike("reference_no || ' ' || description || ' ' || status", 1)}
+               ORDER BY created_at DESC, id DESC
+               LIMIT $2`,
+              [pattern, limit],
+            )
+          : { rows: [] };
 
         for (const r of invRes.rows) {
           hits.push({

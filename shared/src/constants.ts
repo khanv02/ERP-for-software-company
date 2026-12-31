@@ -11,6 +11,18 @@ export type SystemRole = (typeof SYSTEM_ROLES)[number];
 /** Backward-compatible alias for the 5 built-in system roles. */
 export const ROLES = SYSTEM_ROLES;
 
+/** All seeded roles including `executive` for local Dev Mode switchers. */
+export const BUILTIN_ROLES = [
+  'admin',
+  'hr',
+  'finance',
+  'pm',
+  'executive',
+  'employee',
+] as const;
+
+export type BuiltinRole = (typeof BUILTIN_ROLES)[number];
+
 /** Dynamic role slug — includes the 5 system roles, `executive`, and admin-created custom roles. */
 export type UserRole = string;
 
@@ -245,16 +257,6 @@ export function canAccessRouteWithPermissions(
     (route) => pathname === route || pathname.startsWith(`${route}/`),
   );
 }
-
-/** Static route map retained for built-in defaults & Dev Mode convenience. */
-export const ROLE_ROUTES: Record<string, readonly AppRoute[]> = {
-  admin: getRoutesForPermissions(DEFAULT_ROLE_PERMISSIONS.admin),
-  hr: getRoutesForPermissions(DEFAULT_ROLE_PERMISSIONS.hr),
-  finance: getRoutesForPermissions(DEFAULT_ROLE_PERMISSIONS.finance),
-  pm: getRoutesForPermissions(DEFAULT_ROLE_PERMISSIONS.pm),
-  employee: getRoutesForPermissions(DEFAULT_ROLE_PERMISSIONS.employee),
-  executive: getRoutesForPermissions(DEFAULT_ROLE_PERMISSIONS.executive),
-};
 
 export function getDefaultRoute(role: UserRole): AppRoute {
   return getDefaultRouteForPermissions(DEFAULT_ROLE_PERMISSIONS[role] ?? []);

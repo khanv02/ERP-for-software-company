@@ -3,35 +3,27 @@
 import {
   createContext,
   useContext,
-  useMemo,
-  useState,
   type Dispatch,
   type ReactNode,
   type SetStateAction,
 } from 'react';
-import type { LeaveRequest, PayrollPeriod, Profile, Project, Timesheet } from '@erp/shared';
-import {
-  INITIAL_LEAVE_REQUESTS,
-  INITIAL_PAYROLL_PERIODS,
-  INITIAL_PROFILES,
-} from '@/features/hr/mock-data';
-import {
-  INITIAL_ACCOUNTS,
-  INITIAL_DEPARTMENTS,
-  type AccountRecord,
-  type DepartmentRecord,
-} from '@/features/master-data/mock-data';
-import { INITIAL_PROJECTS, INITIAL_TIMESHEETS } from '@/features/projects/mock-data';
+import dynamic from 'next/dynamic';
+import type {
+  LeaveRequest,
+  PayrollPeriod,
+  Profile,
+  Project,
+  RoleDefinition,
+  Timesheet,
+} from '@erp/shared';
+import type { AccountRecord, DepartmentRecord } from '@/features/master-data/mock-data';
 import type { InvoiceApiStatus, JournalEntryWithSource } from '@/features/transactions/api';
-import {
-  INITIAL_INTERACTIVE_INVOICES,
-  type InteractiveInvoice,
-} from '@/features/transactions/ledger-helpers';
-import {
-  journalEntries as INITIAL_JOURNAL_MOCK,
-  type JournalEntry as UiJournalEntry,
-  type JournalLine as UiJournalLine,
+import type { InteractiveInvoice } from '@/features/transactions/ledger-helpers';
+import type {
+  JournalEntry as UiJournalEntry,
+  JournalLine as UiJournalLine,
 } from '@/features/transactions/mock-data';
+import { useRole } from './role-context';
 
 export interface StoreJournalLine extends UiJournalLine {
   accountId?: string;
@@ -54,13 +46,15 @@ export interface StoreInvoice extends Omit<InteractiveInvoice, 'id' | 'status'> 
   reversalReason?: string | null;
 }
 
-interface DevMockStoreValue {
+export interface DevMockStoreValue {
   departments: DepartmentRecord[];
   setDepartments: Dispatch<SetStateAction<DepartmentRecord[]>>;
   accounts: AccountRecord[];
   setAccounts: Dispatch<SetStateAction<AccountRecord[]>>;
   profiles: Profile[];
   setProfiles: Dispatch<SetStateAction<Profile[]>>;
+  roles: RoleDefinition[];
+  setRoles: Dispatch<SetStateAction<RoleDefinition[]>>;
   projects: Project[];
   setProjects: Dispatch<SetStateAction<Project[]>>;
   timesheets: Timesheet[];
@@ -75,64 +69,48 @@ interface DevMockStoreValue {
   setInvoices: Dispatch<SetStateAction<StoreInvoice[]>>;
 }
 
-const DevMockStoreContext = createContext<DevMockStoreValue | null>(null);
+export const DevMockStoreContext = createContext<DevMockStoreValue | null>(null);
+
+const noop = () => {};
+
+const EMPTY_DEV_STORE: DevMockStoreValue = {
+  departments: [],
+  setDepartments: noop,
+  accounts: [],
+  setAccounts: noop,
+  profiles: [],
+  setProfiles: noop,
+  roles: [],
+  setRoles: noop,
+  projects: [],
+  setProjects: noop,
+  timesheets: [],
+  setTimesheets: noop,
+  leaveRequests: [],
+  setLeaveRequests: noop,
+  payrollPeriods: [],
+  setPayrollPeriods: noop,
+  journalEntries: [],
+  setJournalEntries: noop,
+  invoices: [],
+  setInvoices: noop,
+};
+
+const LazyDevMockStoreProvider = dynamic(
+  () => import('./dev-mock-store-provider'),
+  { ssr: false },
+);
 
 /**
- * Isolated in-memory state used ONLY when `isDevAuth === true` (Dev Mode sandbox).
- * Live Mode bypasses this store completely and reads/writes via TanStack Query hooks.
+ * Lazy-loads the isolated Dev Mode mock store ONLY when `isDevAuth === true`.
+ * Live Mode / production builds never allocate or ship the mock fixtures.
  */
 export function DevMockStoreProvider({ children }: { children: ReactNode }) {
-  const [departments, setDepartments] = useState<DepartmentRecord[]>(INITIAL_DEPARTMENTS);
-  const [accounts, setAccounts] = useState<AccountRecord[]>(INITIAL_ACCOUNTS);
-  const [profiles, setProfiles] = useState<Profile[]>(INITIAL_PROFILES);
-  const [projects, setProjects] = useState<Project[]>(INITIAL_PROJECTS);
-  const [timesheets, setTimesheets] = useState<Timesheet[]>(INITIAL_TIMESHEETS);
-  const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>(INITIAL_LEAVE_REQUESTS);
-  const [payrollPeriods, setPayrollPeriods] = useState<PayrollPeriod[]>(INITIAL_PAYROLL_PERIODS);
-  const [journalEntries, setJournalEntries] = useState<StoreJournalEntry[]>(INITIAL_JOURNAL_MOCK);
-  const [invoices, setInvoices] = useState<StoreInvoice[]>(INITIAL_INTERACTIVE_INVOICES);
-
-  const value = useMemo<DevMockStoreValue>(
-    () => ({
-      departments,
-      setDepartments,
-      accounts,
-      setAccounts,
-      profiles,
-      setProfiles,
-      projects,
-      setProjects,
-      timesheets,
-      setTimesheets,
-      leaveRequests,
-      setLeaveRequests,
-      payrollPeriods,
-      setPayrollPeriods,
-      journalEntries,
-      setJournalEntries,
-      invoices,
-      setInvoices,
-    }),
-    [
-      accounts,
-      departments,
-      invoices,
-      journalEntries,
-      leaveRequests,
-      payrollPeriods,
-      profiles,
-      projects,
-      timesheets,
-    ],
-  );
-
-  return <DevMockStoreContext.Provider value={value}>{children}</DevMockStoreContext.Provider>;
+  const { isDevAuth } = useRole();
+  if (!isDevAuth) return <>{children}</>;
+  return <LazyDevMockStoreProvider>{children}</LazyDevMockStoreProvider>;
 }
 
 export function useDevMockStore(): DevMockStoreValue {
-  const ctx = useContext(DevMockStoreContext);
-  if (!ctx) {
-    throw new Error('useDevMockStore must be used within a DevMockStoreProvider');
-  }
-  return ctx;
+  return useContext(DevMockStoreContext) ?? EMPTY_DEV_STORE;
 }

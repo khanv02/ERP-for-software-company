@@ -19,12 +19,13 @@ import {
 } from '@erp/shared';
 import { useLeaveRequestsQuery, usePayrollPeriodsQuery } from '@/features/hr/queries';
 import { fetchTasks } from '@/features/projects/api';
-import { INITIAL_DEV_TASKS } from '@/features/projects/kanban-board';
+import { INITIAL_DEV_TASKS } from '@/features/projects/mock-data';
 import type { InvoiceApiStatus } from '@/features/transactions/api';
 import { useInvoicesQuery } from '@/features/transactions/queries';
 import { useCurrency } from '@/lib/currency-context';
+import { toLocalIsoDate } from '@/lib/erp-analytics';
 import { useLanguage } from '@/lib/i18n';
-import { erpKeys } from '@/lib/query-keys';
+import { erpKeys, useLiveQueryGate } from '@/lib/query-keys';
 import { useRole } from '@/lib/role-context';
 import styles from './calendar.module.css';
 
@@ -159,10 +160,6 @@ function formatIsoDate(year: number, monthIndex: number, day: number): string {
   return `${year}-${m}-${d}`;
 }
 
-function toLocalIsoDate(date: Date): string {
-  return formatIsoDate(date.getFullYear(), date.getMonth(), date.getDate());
-}
-
 function parseIsoParts(iso: string): [number, number, number] | null {
   if (!ISO_DATE_RE.test(iso)) return null;
   const y = Number(iso.slice(0, 4));
@@ -232,8 +229,8 @@ function buildMonthGrid(year: number, monthIndex: number): CalendarCell[] {
 export function CalendarView() {
   const { locale } = useLanguage();
   const { formatMoney } = useCurrency();
-  const { role, me, isDevAuth, authLoading, authSessionKey, canAccess } = useRole();
-  const canSeeInvoices = role === 'admin' || role === 'finance';
+  const { role, me, isDevAuth, authLoading, authSessionKey, canAccess, hasPermission } = useRole();
+  const canSeeInvoices = hasPermission('finance:invoices:read');
   const { data: leaveRequests } = useLeaveRequestsQuery();
   const { data: payrollPeriods } = usePayrollPeriodsQuery();
   const { data: invoices } = useInvoicesQuery(canSeeInvoices);
@@ -265,11 +262,10 @@ export function CalendarView() {
     ? ['leave', 'payroll', 'invoice', 'task']
     : ['leave', 'payroll', 'task'];
 
-  const liveTasksEnabled =
-    !isDevAuth && !authLoading && Boolean(me) && me?.status === 'active';
+  const { liveReady: liveTasksEnabled } = useLiveQueryGate();
 
   const tasksQuery = useQuery({
-    queryKey: erpKeys.tasksCalendar(authSessionKey),
+    queryKey: erpKeys.tasks(authSessionKey, '', ''),
     queryFn: () => fetchTasks(undefined, 100),
     enabled: liveTasksEnabled,
     staleTime: 30_000,

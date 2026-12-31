@@ -1,23 +1,25 @@
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
 
+const scrypt = promisify(scryptCb);
 const ALGORITHM = 'scrypt';
 const SALT_BYTES = 16;
 const KEY_LENGTH = 64;
 
 /**
- * Hash a password using Node's scrypt with format `scrypt$<saltHex>$<hashHex>`.
- * Matches `db/seed.sql` and `db/migrate.mjs` exactly (`scryptSync(password, saltHex, 64)`).
+ * Hash a password asynchronously via libuv threadpool using Node's scrypt
+ * with format `scrypt$<saltHex>$<hashHex>` matching `db/seed.sql`.
  */
-export function hashPassword(password: string): string {
+export async function hashPassword(password: string): Promise<string> {
   const saltHex = randomBytes(SALT_BYTES).toString('hex');
-  const hashHex = scryptSync(password, saltHex, KEY_LENGTH).toString('hex');
-  return `${ALGORITHM}$${saltHex}$${hashHex}`;
+  const derived = (await scrypt(password, saltHex, KEY_LENGTH)) as Buffer;
+  return `${ALGORITHM}$${saltHex}$${derived.toString('hex')}`;
 }
 
 /**
- * Constant-time verification of a password against a `scrypt$<saltHex>$<hashHex>` hash.
+ * Async constant-time verification of a password against `scrypt$<saltHex>$<hashHex>`.
  */
-export function verifyPassword(password: string, storedHash: string): boolean {
+export async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
   if (!storedHash || typeof storedHash !== 'string') return false;
   const parts = storedHash.split('$');
   if (parts.length !== 3) return false;
@@ -30,7 +32,7 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   try {
     const expected = Buffer.from(hashHex, 'hex');
     if (expected.length !== KEY_LENGTH) return false;
-    const derived = scryptSync(password, saltHex, KEY_LENGTH);
+    const derived = (await scrypt(password, saltHex, KEY_LENGTH)) as Buffer;
     return timingSafeEqual(derived, expected);
   } catch {
     return false;

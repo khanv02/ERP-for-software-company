@@ -6,9 +6,9 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import type { PermissionCode, UserRole } from '@erp/shared';
+import type { PermissionCode } from '@erp/shared';
 import type { AuthenticatedRequest } from './auth.types.js';
-import { IS_PUBLIC_KEY, PERMISSIONS_KEY, ROLES_KEY } from './decorators.js';
+import { IS_PUBLIC_KEY, PERMISSIONS_KEY } from './decorators.js';
 import { hasAnyPermission } from './permissions.js';
 import { AppException } from '../http/errors.js';
 
@@ -29,21 +29,10 @@ export class RolesGuard implements CanActivate {
       PERMISSIONS_KEY,
       [context.getHandler(), context.getClass()],
     );
-    if (requiredPermissions && requiredPermissions.length > 0) {
-      if (!req.user || !hasAnyPermission(req.user, requiredPermissions)) {
-        throw new AppException(HttpStatus.FORBIDDEN, 'FORBIDDEN', 'Insufficient permissions');
-      }
-      return true;
-    }
+    if (!requiredPermissions || requiredPermissions.length === 0) return true;
 
-    const requiredRoles = this.reflector.getAllAndOverride<UserRole[] | undefined>(ROLES_KEY, [
-      context.getHandler(),
-      context.getClass(),
-    ]);
-    if (!requiredRoles || requiredRoles.length === 0) return true;
-
-    if (!req.user || !requiredRoles.includes(req.user.role)) {
-      throw new AppException(HttpStatus.FORBIDDEN, 'FORBIDDEN', 'Insufficient role permissions');
+    if (!req.user || !hasAnyPermission(req.user, requiredPermissions)) {
+      throw new AppException(HttpStatus.FORBIDDEN, 'FORBIDDEN', 'Insufficient permissions');
     }
     return true;
   }
