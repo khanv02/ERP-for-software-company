@@ -31,12 +31,15 @@ Build self-hosted Connected Modular Monolith ERP unifying Admin, Master Data, HR
 - `0006_fix_pm_task_update_rls.sql`: allow `pm` assigned to task on other project → update `status|position` under RLS.
 - `0007_psa_project_billing.sql`: `projects.billing_rate_usd`, `timesheets.{is_billable,billed_invoice_id}` + CHECK constraint, `prevent_locked_timesheet_mutation()` (supports Order A bill, Order B payroll-lock, Order C credit-note unbill), `rpc_reverse_invoice` unbilling, owner RLS `billed_invoice_id IS NULL`, atomic `rpc_generate_project_invoice`.
 - `0008_dynamic_rbac.sql`: `roles`, `permissions` (25 orthogonal codes), `role_permissions`, `executive` read-only role, FK `profiles.role → roles.slug`, system-role & admin lockout triggers, `private.has_permission(text)` / `private.is_active_user()`, dynamic RLS across all 13 tables.
+- `0009_rbac_and_psa_hardening.sql`: dynamic admin permissions in `rpc_approve_invoice`.
+- `0010_perf_indexes.sql`: composite/partial performance indexes & sargable dashboard view.
+- `0011_system_design_hardening.sql`: `users.sessions_revoked_at`, `outbox_events` transactional outbox (CHECK constraints + partial poll index + RLS lockdown), append-only `SECURITY DEFINER` RPCs `rpc_record_audit` & `rpc_enqueue_outbox`.
 
 ### §I.api (`backend/` NestJS BFF `/api/v1/*`)
 - Envelope: `200/201 { data, meta?: { nextCursor: string | null, limit: number } }` | `4xx/5xx { error: { code: string, message: string, details?: unknown } }`
-- `GET /health` → `200 { status, service, checks: { postgres, redis } }` (public)
+- `GET /health/live` → `200 { status: 'alive', uptimeSec }`; `GET /health/ready` & `GET /health` → `200` (`ok|degraded`) or `503` (`unhealthy|draining`) incl. `pool`, `outbox`, `eventLoopLagMs` (public)
 - `GET /api/docs` → Swagger OpenAPI UI (public)
-- `POST /api/v1/auth/{login|logout|change-password}` → HttpOnly cookie JWT + per-email lockout (`5` fails / 15m → `429`)
+- `POST /api/v1/auth/{login|logout|logout-all|change-password}` → HttpOnly cookie JWT (`jti` per-device logout + DB-backed `sessions_revoked_at` global revocation) + per-email lockout (`5` fails / 15m → `429`)
 - `GET /api/v1/me` → `200 { data: Profile }`
 - `GET /api/v1/search?q=<1..100>&limit=<1..10>` → RLS-scoped global search across allowed entities (Redis cached 30s)
 - `GET|POST|PATCH /api/v1/users` → `admin` (`POST` sends Resend invite email when configured); `GET /api/v1/audit-logs` → `admin:audit_logs`
@@ -87,6 +90,9 @@ Build self-hosted Connected Modular Monolith ERP unifying Admin, Master Data, HR
 - `V15`: `∀` Redis-cached role/user data (`dashboard`, `reports`, `search`, `auth:profile`) → cache key ! encode caller authorization scope (`userId` for `pm`/user-scoped data); Redis outage → graceful fallback to PostgreSQL.
 - `V16`: `∀` billable timesheet (`is_billable = true`, `status ∈ {'approved','locked'}`) → `billed_invoice_id` transitions strictly atomic via `rpc_generate_project_invoice` (`FOR UPDATE` ordered by `id`, prevents double-billing) & cleared only by `rpc_reverse_invoice` on AR credit-note reversal; billed timesheet `⊥` edit/delete.
 - `V17`: `∀` `/api/v1/*` permission-gated endpoint & PostgreSQL RLS policy → authorize via dynamic `role_permissions` (`@RequirePermission` + `private.has_permission(perm)`); role mutation invalidates Redis `auth:profile` for all assigned users & bumps `reports:version`; `admin` permissions & `is_system` roles `⊥` remove/delete (`409`).
+- `V18`: `∀` HTTP req → `X-Request-Id` propagated via `AsyncLocalStorage` across FE, structured JSON logs, SQL timings, `audit_logs.metadata.requestId` & `ApiError.error.requestId`; PG enforces `lock_timeout (3s) < statement_timeout (10s) < idle_in_tx (15s) < HTTP (20s) < Idempotency TTL (30s)`; `55P03→409`, `57014→504`.
+- `V19`: `∀` `Idempotency-Key` replay → SHA-256 canonical body hash checked via `timingSafeEqual`; payload mismatch → `422 IDEMPOTENCY_PAYLOAD_MISMATCH`.
+- `V20`: `∀` JWT logout → revokes `jti` only; `logout-all`/password/role/status revocation persists `users.sessions_revoked_at` in PG + Redis; `audit_logs` & `outbox_events` co-committed atomically via `SECURITY DEFINER` RPCs (zero plaintext passwords in outbox JSONB).
 
 ## §T Tasks
 id|status|task|cites
@@ -100,6 +106,7 @@ T28|x|Phase A role upgrades & audit hardening: Employee 6-page Sidebar split (`/
 T29|x|Migrate FE server state from monolithic `erp-store.tsx` to colocated TanStack Query hooks (`erpKeys`) & add SQL+Redis aggregation endpoints (`/reports/aging`, `/reports/utilization`, `/notifications/summary`) removing 50-row client caps in Reports, Projects, HR, and Topbar|V2,V3,V9,V10,V15
 T30|x|Add PSA Project Billing & Profitability (`0007_psa_project_billing.sql`, `POST /api/v1/projects/:id/generate-invoice`, `GET /api/v1/reports/project-profitability`, billable timesheet checkbox, `BillProjectModal`, Margin cards + CSV export)|V2,V3,V4,V7,V10,V11,V15,V16
 T31|x|Add Dynamic Custom Roles (PBAC): `0008_dynamic_rbac.sql` (`roles`/`permissions`/`role_permissions`, `private.has_permission`, `executive` read-only role), `/api/v1/roles` CRUD with Redis invalidation, `@RequirePermission` across backend, permission-driven middleware/sidebar/views, live Admin Role Builder UI|V1,V2,V3,V10,V15,V17
+T32|x|Lean Production-Ready System Design Hardening: `AsyncLocalStorage` `X-Request-Id` JSON logging, PG timeout hierarchy (`3s/10s/15s`), `LifecycleService` + `/health/{live,ready}` (`503`), SHA-256 payload-bound idempotency, `jti` logout + `users.sessions_revoked_at` fallback, `0011_system_design_hardening.sql` (`outbox_events` + `SECURITY DEFINER` atomic audit/outbox RPCs + `OutboxWorkerService`), API CSP, Redis AOF & `127.0.0.1` Docker port binds|V1,V7,V15,V18,V19,V20
 
 ## §B Bugs
 id|date|cause|fix

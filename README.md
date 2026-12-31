@@ -23,9 +23,9 @@
 ## Kiến trúc & Tech Stack
 
 - **Frontend:** Next.js 15 (App Router), React 19, TypeScript (`strict`), TanStack React Query (lazy per-feature server state + keyset pagination), SSR session hydration (`x-erp-me` → `SessionHydrator`), lazy Dev Mode sandbox, live Admin Role Builder UI, permission-driven SSR Middleware, song ngữ `VI/EN`, Dual-Theme.
-- **Backend (BFF):** NestJS 12, REST API `/api/v1/*`, `pg` (parameterized SQL), Zod validation (`@erp/shared`), `HttpOnly` JWT Cookie + async `scrypt`, `@RequirePermission` PBAC, per-user/IP rate limiting (`AppThrottlerGuard`), PSA project billing (`POST /projects/:id/generate-invoice` + `FOR UPDATE` và guard `409 TIMESHEET_BILLED_INVOICE`), server-side SQL CTE reports (`/reports/aging`, `/reports/utilization`, `/reports/project-profitability`, `/notifications/summary`), OpenAPI/Swagger.
-- **Database:** PostgreSQL 16 với **Dynamic Row-Level Security (RLS)** (`erp_app` `NOBYPASSRLS`, `private.has_permission(perm)`), 25-permission catalog (`roles`/`permissions`/`role_permissions`), `DEFERRABLE` double-entry balance trigger, immutability triggers, PL/pgSQL RPCs, composite/partial performance indexes (`0010_perf_indexes.sql`) và `pg_trgm`/`unaccent` full-text search.
-- **Cache & Security:** Redis 7 cho domain-scoped versioned cache-aside (`ver:finance|hr|projects|search`), instant permission revocation khi sửa role, per-user/IP distributed rate limiting, login lockout, JWT revocation và `Idempotency-Key` (tự động fallback về PostgreSQL khi Redis offline).
+- **Backend (BFF):** NestJS 12, REST API `/api/v1/*`, `pg` (parameterized SQL + timeout hierarchy `3s/10s/15s`), Zod validation (`@erp/shared`), `HttpOnly` JWT Cookie (`jti` + `sessions_revoked_at`) + async `scrypt`, `@RequirePermission` PBAC, per-user/IP rate limiting (`AppThrottlerGuard`), SHA-256 payload-bound `Idempotency-Key`, `AsyncLocalStorage` `X-Request-Id` JSON logging, graceful shutdown + `/health/{live,ready}` (`503`), API CSP, PSA project billing (`FOR UPDATE` + `409 TIMESHEET_BILLED_INVOICE`), SQL CTE reports và OpenAPI/Swagger.
+- **Database:** PostgreSQL 16 với **Dynamic Row-Level Security (RLS)** (`erp_app` `NOBYPASSRLS`, `private.has_permission(perm)`), 25-permission catalog (`roles`/`permissions`/`role_permissions`), `DEFERRABLE` double-entry balance trigger, immutability triggers, transactional `outbox_events` + append-only `SECURITY DEFINER` RPCs (`0011_system_design_hardening.sql`), composite/partial performance indexes (`0010_perf_indexes.sql`) và `pg_trgm`/`unaccent` full-text search.
+- **Cache & Security:** Redis 7 (bật AOF + `volatile-lru`) cho domain-scoped versioned cache-aside (`ver:finance|hr|projects|search`), instant permission revocation khi sửa role, per-user/IP distributed rate limiting, login lockout, `jti` JWT revocation (fallback PG `sessions_revoked_at`) và `Idempotency-Key` (tự động fallback về PostgreSQL khi Redis offline).
 
 ---
 
@@ -55,9 +55,9 @@ docker compose -f docker/docker-compose.yml up --build
 | **Frontend** | `3000` | `http://localhost:3000/login` |
 | **Backend API** | `4000` | `http://localhost:4000/api/v1` |
 | **Swagger UI** | `4000` | `http://localhost:4000/api/docs` |
-| **Healthcheck** | `4000` | `http://localhost:4000/health` |
-| **PostgreSQL** | `5432` | `localhost:5432` (`erp`) |
-| **Redis** | `6379` | `localhost:6379` |
+| **Healthcheck** | `4000` | `http://localhost:4000/health` (`/live`, `/ready`) |
+| **PostgreSQL** | `5432` | `127.0.0.1:5432` (`erp`) |
+| **Redis** | `6379` | `127.0.0.1:6379` |
 
 > Biến môi trường mẫu xem tại [`.env.example`](.env.example). `/api/v1` là prefix gốc của REST API (không trả về trang web khi mở trực tiếp — hãy dùng `/api/docs` hoặc `/health`); PostgreSQL (`:5432`) và Redis (`:6379`) giao tiếp qua giao thức TCP (dùng client chuyên dụng, không mở bằng trình duyệt).
 
