@@ -4,7 +4,7 @@
 
 # ERP for Software Companies
 
-**Self-hosted Modular Monolith ERP cho công ty phần mềm — quản lý Admin, HR, Projects, Double-Entry Accounting và Reports trên một nguồn dữ liệu duy nhất.**
+**Self-hosted Modular Monolith ERP cho công ty phần mềm — Admin, HR, Projects/PSA, Double-Entry Accounting & Reports.**
 
 <p>
   <a href="https://github.com/khanv02/ERP-for-software-company/actions/workflows/ci.yml"><img src="https://github.com/khanv02/ERP-for-software-company/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
@@ -13,6 +13,7 @@
   <img src="https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript" alt="TypeScript" />
   <img src="https://img.shields.io/badge/PostgreSQL-16-4169e1?logo=postgresql&logoColor=white" alt="PostgreSQL 16" />
   <img src="https://img.shields.io/badge/Redis-7-dc382d?logo=redis&logoColor=white" alt="Redis 7" />
+  <img src="https://img.shields.io/badge/BullMQ-6-e0234e" alt="BullMQ 6" />
   <img src="https://img.shields.io/badge/Docker-Compose-2496ed?logo=docker&logoColor=white" alt="Docker Compose" />
 </p>
 
@@ -20,28 +21,23 @@
 
 ---
 
-## Kiến trúc & Tech Stack
+## Tech Stack
 
-- **Frontend:** Next.js 15 (App Router), React 19, TypeScript (`strict`), TanStack React Query (lazy per-feature server state + keyset pagination), SSR session hydration (`x-erp-me` → `SessionHydrator`), lazy Dev Mode sandbox, live Admin Role Builder UI, permission-driven SSR Middleware, song ngữ `VI/EN`, Dual-Theme.
-- **Backend (BFF):** NestJS 12, REST API `/api/v1/*`, `pg` (parameterized SQL + timeout hierarchy `3s/10s/15s`), Zod validation (`@erp/shared`), `HttpOnly` JWT Cookie (`jti` single-device logout + `POST /api/v1/auth/logout-all` + PG `sessions_revoked_at`) + async `scrypt`, `@RequirePermission` PBAC, per-user/IP rate limiting (`AppThrottlerGuard`), SHA-256 payload-bound `Idempotency-Key`, `AsyncLocalStorage` `X-Request-Id` JSON logging, graceful shutdown + `/health/{live,ready}` (`503`), API CSP, PSA project billing (`FOR UPDATE` + `409 TIMESHEET_BILLED_INVOICE`), SQL CTE reports và OpenAPI/Swagger (tắt ở prod trừ khi bật `ENABLE_SWAGGER=true`).
-- **Database:** PostgreSQL 16 với **Dynamic Row-Level Security (RLS)** (`erp_app` `NOBYPASSRLS`, `private.has_permission(perm)`), 25-permission catalog (`roles`/`permissions`/`role_permissions`), `DEFERRABLE` double-entry balance trigger, immutability triggers, transactional `outbox_events` + append-only `SECURITY DEFINER` RPCs (`0011`–`0012`), composite/partial performance indexes (`0010_perf_indexes.sql`) và `pg_trgm`/`unaccent` full-text search.
-- **Cache & Security:** Redis 7 (bật AOF + `noeviction`) cho **BullMQ** hybrid outbox relay & job schedulers (`erp-jobs`), domain-scoped versioned cache-aside (`ver:finance|hr|projects|search`), instant permission revocation khi sửa role, per-user/IP distributed rate limiting, login lockout, `jti` JWT revocation (fallback PG `sessions_revoked_at`) và `Idempotency-Key` replay (tự bỏ qua an toàn khi Redis offline — nghiệp vụ sổ cái vẫn được bảo vệ bởi `FOR UPDATE` và unique constraints trong PostgreSQL).
+| Layer | Technologies |
+| :--- | :--- |
+| **Frontend** | Next.js 15 (App Router), React 19, TypeScript (`strict`), TanStack Query, SSR Middleware RBAC, `VI/EN`, Dual-Theme |
+| **Backend** | NestJS 12 (`/api/v1`), `pg`, Zod (`@erp/shared`), `HttpOnly` JWT + `scrypt`, OpenAPI/Swagger |
+| **Database** | PostgreSQL 16 — Dynamic RLS (`erp_app` `NOBYPASSRLS`), Triggers, PL/pgSQL RPCs, `pg_trgm`/`unaccent` |
+| **Cache & Queue** | Redis 7 (AOF, `noeviction`), BullMQ (`erp-jobs`), Distributed Rate Limiting, Session Revocation |
+| **Infra & CI** | Docker Compose, Non-root Containers, GitHub Actions CI |
 
----
+## Kiến trúc nổi bật
 
-## Background Jobs & BullMQ (`erp-jobs`)
-
-Hệ thống dùng mô hình **Hybrid Outbox → BullMQ** để vừa **không mất job** khi Redis/mạng chập chờn (nhờ ghi `outbox_events` cùng transaction PostgreSQL), vừa có **tốc độ đẩy tức thì, phân mức ưu tiên, rate limit và hẹn giờ phân tán** trên Redis 7 sẵn có:
-
-- **Queue & Concurrency:** 1 queue duy nhất `erp-jobs` (`concurrency: 5`, rate limit `10 jobs/s`), tách socket `Queue` (`enableOfflineQueue: false`, fail-fast) và `Worker` (`maxRetriesPerRequest: null`), tự động **fallback gửi trực tiếp từ PostgreSQL** khi Redis offline.
-- **Priority & Retry:** `email.invite` (`priority: 1`) chạy trước `slack.alert` (`priority: 5`); lỗi tạm thời (`408`/`429`/`5xx`) tự retry tối đa 5 lần với exponential backoff rồi đưa vào `dead_letter` trong `outbox_events`.
-- **3 Scheduled Jobs (UTC, `upsertJobScheduler`):**
-  1. `fx.warm-cache` (`*/8 * * * *`): làm nóng trước cache tỷ giá `USD/VND/EUR` (TTL `10m`) qua `FxService`.
-  2. `finance.overdue-ar-digest` (`OVERDUE_DIGEST_CRON`, mặc định `0 8 * * *`): tổng hợp hóa đơn AR quá hạn bằng 1 câu SQL CTE và gửi nhắc nợ lên Slack (chống trùng theo ngày).
-  3. `maintenance.prune-outbox` (`0 3 * * *`): xóa bản ghi `outbox_events` đã `delivered` quá 30 ngày.
-- **Biến môi trường tùy chọn:** `BULLMQ_ENABLED`, `BULLMQ_SCHEDULERS_ENABLED`, `BULLMQ_CONCURRENCY`, `OVERDUE_DIGEST_CRON` (xem [`.env.example`](.env.example)).
-
----
+- **Security (3 layers):** Next.js Middleware → NestJS `@RequirePermission` PBAC → PostgreSQL Dynamic RLS (25 permissions, live **Role Builder**). Hỗ trợ `jti` single-device logout, `POST /api/v1/auth/logout-all` và fallback thu hồi qua PG `sessions_revoked_at`.
+- **Data Integrity & Concurrency:** Kế toán kép ép ở tầng DB (`DEFERRABLE` trigger, immutability cho bản ghi `locked` & `audit_logs`), `FOR UPDATE` cho PSA Billing, SHA-256 payload-bound `Idempotency-Key` (tự bỏ qua an toàn khi Redis offline).
+- **Hybrid Outbox → BullMQ (`erp-jobs`):** Ghi `outbox_events` cùng transaction PG (không mất job), đẩy sang BullMQ (`priority: 1` invite / `5` Slack, `concurrency: 5`, `10 jobs/s`, fallback gửi trực tiếp từ PG khi Redis down). 3 UTC cron jobs: `fx.warm-cache` (`*/8 * * * *`), `finance.overdue-ar-digest` (`0 8 * * *`), `maintenance.prune-outbox` (`0 3 * * *`).
+- **Performance & Caching:** Keyset pagination, composite/partial indexes, SQL CTE reports, domain-scoped Redis cache-aside (`ver:finance|hr|projects|search`), FX stampede dedup và SSR session hydration.
+- **Production Hardening:** `AsyncLocalStorage` `X-Request-Id` JSON logs, PG timeout hierarchy (`3s / 10s / 15s`), graceful shutdown + `/health/{live,ready}` (`503`), API CSP và tắt Swagger ở `production` (trừ khi bật `ENABLE_SWAGGER=true`).
 
 ---
 
@@ -49,7 +45,7 @@ Hệ thống dùng mô hình **Hybrid Outbox → BullMQ** để vừa **không m
 
 **Yêu cầu:** `Node.js >= 22`, `pnpm >= 9`, `Docker` + `Docker Compose`.
 
-### Local Development (hot-reload)
+### Local Development
 ```bash
 cp .env.example .env
 pnpm install
@@ -58,12 +54,12 @@ docker compose -f docker/docker-compose.yml up -d postgres redis
 pnpm dev
 ```
 
-### Full Docker Stack
+### Docker Compose
 ```bash
 docker compose -f docker/docker-compose.yml up --build
 ```
 
-> Lưu ý: cần khai báo `JWT_SECRET` (tối thiểu 16 ký tự, không dùng placeholder) trong `.env` trước khi chạy Docker Compose. Nút đăng nhập demo (`NEXT_PUBLIC_DEMO_LOGIN_ENABLED`) mặc định là `false` khi build Docker.
+> Khai báo `JWT_SECRET` (≥16 ký tự, không dùng placeholder) trong `.env` trước khi chạy Docker. `NEXT_PUBLIC_DEMO_LOGIN_ENABLED` mặc định `false` khi build Docker.
 
 ### Services & Ports
 
@@ -76,51 +72,50 @@ docker compose -f docker/docker-compose.yml up --build
 | **PostgreSQL** | `5432` | `127.0.0.1:5432` (`erp`) |
 | **Redis** | `6379` | `127.0.0.1:6379` |
 
-> Biến môi trường mẫu xem tại [`.env.example`](.env.example). `/api/v1` là prefix gốc của REST API (không trả về trang web khi mở trực tiếp — hãy dùng `/api/docs` hoặc `/health`); PostgreSQL (`:5432`) và Redis (`:6379`) giao tiếp qua giao thức TCP (dùng client chuyên dụng, không mở bằng trình duyệt).
+> Biến môi trường xem tại [`.env.example`](.env.example). `/api/v1` là base prefix của REST API (xem docs tại `/api/docs`); PostgreSQL và Redis chỉ kết nối qua TCP client.
 
 ---
 
-## RBAC & Tài khoản Demo
+## Demo Accounts
 
-Trang `/login` hỗ trợ đăng nhập 1-click ở cả **Live Demo** (gọi NestJS + PostgreSQL thật) và **Dev Mode** (mock sandbox offline, chỉ bật ở môi trường dev). Mật khẩu chung: **`Password123!`**.
+Đăng nhập 1-click tại `/login` (**Live Demo** hoặc **Dev Mode** offline). Mật khẩu chung: **`Password123!`**.
 
 | Role | Email | Scope |
 | :--- | :--- | :--- |
-| `admin` | `admin@acme.dev` | Toàn quyền hệ thống, user provisioning, live **Role Builder**, settings & `audit_logs` |
-| `executive` | `executive@acme.dev` | CFO / Leadership **chỉ đọc** toàn bộ dashboard, báo cáo, P&L, finance, HR, projects & `audit_logs` |
-| `hr` | `hr@acme.dev` | Directory, leave approval, team utilization & atomic payroll lock |
-| `finance` | `finance@acme.dev` | Chart of Accounts, AR/AP invoices, credit notes, double-entry ledger, aging & profitability |
-| `pm` | `pm@acme.dev` | Owned projects, Kanban tasks, budget burn, timesheet approval & **Bill Hours** (PSA AR invoice) |
-| `employee` | `employee@acme.dev` | My Tasks, billable timesheets, leave requests, calendar, payslips (CSV/PDF) & profile |
+| `admin` | `admin@acme.dev` | Full access, user provisioning, Role Builder, settings, `audit_logs` |
+| `executive` | `executive@acme.dev` | Read-only dashboard, P&L, finance, HR, projects, `audit_logs` |
+| `hr` | `hr@acme.dev` | Directory, leave approval, utilization, payroll lock |
+| `finance` | `finance@acme.dev` | COA, AR/AP invoices, credit notes, journal entries, aging, profitability |
+| `pm` | `pm@acme.dev` | Owned projects, Kanban, budget burn, timesheet approval, PSA billing |
+| `employee` | `employee@acme.dev` | My Tasks, timesheets, leave requests, calendar, payslips, profile |
 
 ---
 
-## Cấu trúc Monorepo
+## Project Structure
 
-| Workspace / Dir | Mô tả |
-| :--- | :--- |
-| `frontend/` | Next.js 15 App Router, middleware RBAC, TanStack Query hooks và domain feature slices |
-| `backend/` | NestJS 12 REST BFF, guards/interceptors, DB/Redis infra và domain modules |
-| `shared/` | Package `@erp/shared` — Zod contracts, DTOs, `PERMISSIONS` và business rules |
-| `db/` | SQL migrations, `migrate.mjs` runner và `seed.sql` |
-| `docker/` | `docker-compose.yml`, `frontend.Dockerfile`, `backend.Dockerfile` |
-
----
+```text
+erp/
+├── frontend/   # Next.js 15 App Router, RBAC middleware, TanStack Query, feature slices
+├── backend/    # NestJS 12 BFF, guards, BullMQ/Outbox/Redis infra, domain modules
+├── shared/     # @erp/shared — Zod contracts, DTOs, PERMISSIONS, domain rules
+├── db/         # SQL migrations (0001–0012), migrate.mjs, seed.sql
+└── docker/     # docker-compose.yml, frontend.Dockerfile, backend.Dockerfile
+```
 
 ## Scripts
 
 ```bash
-pnpm dev                     # Chạy song song Frontend (:3000) và Backend (:4000)
-pnpm dev:fe                  # Chỉ chạy Frontend (:3000)
-pnpm dev:be                  # Chỉ chạy Backend (:4000)
-pnpm typecheck               # Kiểm tra TypeScript strict toàn monorepo
-pnpm build                   # Build @erp/shared, backend và frontend
-node db/migrate.mjs          # Chạy SQL migrations (thêm --seed để nạp seed.sql)
-pnpm build && pnpm -r test   # Build và chạy unit tests các workspaces
+pnpm dev                     # Frontend (:3000) + Backend (:4000)
+pnpm dev:fe                  # Frontend only
+pnpm dev:be                  # Backend only
+pnpm typecheck               # TypeScript strict check
+pnpm build                   # Build shared, backend, frontend
+node db/migrate.mjs --seed   # Run migrations + seed
+pnpm build && pnpm -r test    # Build & run unit tests
 ```
 
-## Tài liệu kỹ thuật
+## Docs
 
-- [`SPEC.md`](SPEC.md) — Architecture constraints, invariants (`§V`) và API interfaces (`§I`)
-- [`AGENTS.md`](AGENTS.md) — Code conventions, workspace boundaries và Git workflow
-- [`docs/diagrams/`](docs/diagrams/) — Architecture, Database ER và Invoice Lifecycle diagrams
+- [`SPEC.md`](SPEC.md) — Constraints, invariants (`§V`) & API contracts (`§I`)
+- [`AGENTS.md`](AGENTS.md) — Conventions, boundaries & Git workflow
+- [`docs/diagrams/`](docs/diagrams/) — Architecture, ER & Invoice Lifecycle diagrams
