@@ -89,18 +89,19 @@ export function DevHealthView() {
     try {
       const res = await fetch(`${API_BASE}/health`, { cache: 'no-store' });
       apiLatency = Math.round(performance.now() - hStart);
-      if (res.ok) {
-        const json = (await res.json()) as {
-          status?: string;
-          service?: string;
-          database?: string;
-          checks?: { postgres?: string; redis?: string };
-        };
-        apiOk = json.status === 'ok';
+      const json = (await res.json().catch(() => null)) as {
+        status?: string;
+        service?: string;
+        database?: string;
+        checks?: { postgres?: string; redis?: string };
+      } | null;
+      if (json) {
+        apiOk = res.ok && json.status === 'ok';
         apiStatus = `HTTP ${res.status}`;
         postgresStatus = json.checks?.postgres ?? json.database ?? (apiOk ? 'up' : 'down');
         redisStatus = json.checks?.redis ?? 'disabled';
-        apiService = `${json.service ?? 'erp-backend'} · PG:${postgresStatus} · Redis:${redisStatus}`;
+        const statusSuffix = json.status && json.status !== 'ok' ? ` · ${json.status}` : '';
+        apiService = `${json.service ?? 'erp-backend'} · PG:${postgresStatus} · Redis:${redisStatus}${statusSuffix}`;
       } else {
         apiStatus = `HTTP ${res.status}`;
       }

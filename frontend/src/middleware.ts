@@ -33,6 +33,12 @@ export async function middleware(request: NextRequest) {
   // Strip any spoofed client header before setting the verified SSR session header below.
   const requestHeaders = new Headers(request.headers);
   requestHeaders.delete('x-erp-me');
+  const incomingRequestId = requestHeaders.get('x-request-id')?.trim();
+  const requestId =
+    incomingRequestId && /^[A-Za-z0-9._-]{1,64}$/.test(incomingRequestId)
+      ? incomingRequestId
+      : crypto.randomUUID();
+  requestHeaders.set('x-request-id', requestId);
 
   if (isHealthRoute) {
     return NextResponse.next({ request: { headers: requestHeaders } });
@@ -71,6 +77,7 @@ export async function middleware(request: NextRequest) {
     const apiRes = await fetch(`${internalApiBase}/api/v1/me`, {
       headers: {
         cookie: request.headers.get('cookie') ?? '',
+        'x-request-id': requestId,
       },
       cache: 'no-store',
       signal: AbortSignal.timeout(4000),

@@ -8,10 +8,18 @@ export class ApiClientError extends Error {
     public readonly code: string,
     message: string,
     public readonly details?: unknown,
+    public readonly requestId?: string,
   ) {
     super(message);
     this.name = 'ApiClientError';
   }
+}
+
+function generateRequestId(): string {
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID();
+  }
+  return `fe-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 export async function apiFetch<T>(
@@ -22,6 +30,9 @@ export async function apiFetch<T>(
   if (!headers.has('Content-Type') && init.body) {
     headers.set('Content-Type', 'application/json');
   }
+  if (!headers.has('X-Request-Id')) {
+    headers.set('X-Request-Id', generateRequestId());
+  }
 
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
@@ -31,12 +42,25 @@ export async function apiFetch<T>(
 
   const payload: unknown = await res.json().catch(() => null);
   if (!res.ok) {
+    const headerRequestId = res.headers.get('x-request-id') ?? undefined;
     const parsed = apiErrorSchema.safeParse(payload);
     if (parsed.success) {
-      const { code, message, details } = parsed.data.error;
-      throw new ApiClientError(res.status, code, message, details);
+      const { code, message, details, requestId } = parsed.data.error;
+      throw new ApiClientError(
+        res.status,
+        code,
+        message,
+        details,
+        requestId ?? headerRequestId,
+      );
     }
-    throw new ApiClientError(res.status, 'REQUEST_FAILED', res.statusText);
+    throw new ApiClientError(
+      res.status,
+      'REQUEST_FAILED',
+      res.statusText,
+      undefined,
+      headerRequestId,
+    );
   }
 
   return payload as T;
