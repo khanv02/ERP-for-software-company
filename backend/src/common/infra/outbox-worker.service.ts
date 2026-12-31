@@ -79,7 +79,7 @@ export class OutboxWorkerService
       });
   }
 
-  async beforeApplicationShutdown(): Promise<void> {
+  private async stop(): Promise<void> {
     this.stopping = true;
     this.clearTimers();
     if (this.activeBatch) {
@@ -87,9 +87,14 @@ export class OutboxWorkerService
     }
   }
 
-  onModuleDestroy(): void {
-    this.stopping = true;
-    this.clearTimers();
+  async beforeApplicationShutdown(): Promise<void> {
+    await this.stop();
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    // NestJS 12 runs onModuleDestroy before beforeApplicationShutdown; await activeBatch here
+    // so DatabaseService.onModuleDestroy() never closes adminPool mid-dispatch.
+    await this.stop();
   }
 
   private clearTimers(): void {
@@ -106,9 +111,13 @@ export class OutboxWorkerService
   private async tick(): Promise<number> {
     const processed = await this.processOnce();
     const now = Date.now();
-    // BullMQ owns scheduled pruning when enabled; keep PG hourly fallback when Redis/BullMQ is off
+    // Only skip PG hourly pruning when BullMQ actually registered the prune-outbox scheduler
     const bullmqHandlesPruning =
-      this.bullmq?.isAvailable() && process.env.BULLMQ_SCHEDULERS_ENABLED !== 'false';
+      typeof this.bullmq?.hasPruneScheduler === 'function'
+        ? this.bullmq.hasPruneScheduler()
+        : Boolean(
+            this.bullmq?.isAvailable() && process.env.BULLMQ_SCHEDULERS_ENABLED !== 'false',
+          );
     if (!this.stopping && !bullmqHandlesPruning && now - this.lastPruneMs >= PRUNE_INTERVAL_MS) {
       this.lastPruneMs = now;
       if (typeof this.outbox.pruneDelivered === 'function') {
@@ -127,8 +136,16 @@ export class OutboxWorkerService
 
   async processOnce(limit = 10): Promise<number> {
     const events = await this.outbox.claimBatch(limit);
-    for (const event of events) {
-      if (this.stopping) break;
+    for (let i = 0; i < events.length; i += 1) {
+      if (this.stopping) {
+        if (typeof this.outbox.releaseClaimed === 'function') {
+          await this.outbox
+            .releaseClaimed(events.slice(i).map((e) => e.id))
+            .catch((err) => logWarn('outbox.release_claimed_failed', { err }));
+        }
+        break;
+      }
+      const event = events[i];
       const queuedInBullMq =
         this.bullmq && (await this.bullmq.enqueueOutboxEvent(event));
       if (queuedInBullMq) {

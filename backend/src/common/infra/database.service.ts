@@ -1,6 +1,7 @@
 import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import pg, { type Pool as PgPool, type PoolClient, type QueryResult, type QueryResultRow } from 'pg';
 import { handlePgError } from '../http/errors.js';
+import { logError } from '../observability/logger.js';
 import { recordDbQueryTiming } from '../observability/request-context.js';
 
 const { Pool, types } = pg;
@@ -73,6 +74,13 @@ export class DatabaseService implements OnModuleDestroy {
       connectionTimeoutMillis: 5_000,
       options: pgOptions,
     });
+
+    this.appPool.on('error', (err) => {
+      logError('db.pool_error', { pool: 'app', err });
+    });
+    this.adminPool.on('error', (err) => {
+      logError('db.pool_error', { pool: 'admin', err });
+    });
   }
 
   /**
@@ -85,6 +93,7 @@ export class DatabaseService implements OnModuleDestroy {
   ): Promise<T> {
     const startNs = process.hrtime.bigint();
     const client = await this.appPool.connect();
+    let releaseErr: Error | undefined;
     try {
       await client.query('BEGIN');
       await client.query("SELECT set_config('app.current_user_id', $1, true)", [userId]);
@@ -94,13 +103,13 @@ export class DatabaseService implements OnModuleDestroy {
     } catch (error) {
       try {
         await client.query('ROLLBACK');
-      } catch {
-        // Ignore rollback failure when connection is already aborted
+      } catch (rbErr) {
+        releaseErr = rbErr instanceof Error ? rbErr : new Error(String(rbErr));
       }
       handlePgError(error);
     } finally {
       recordDbQueryTiming(Number(process.hrtime.bigint() - startNs) / 1_000_000);
-      client.release();
+      client.release(releaseErr);
     }
   }
 
@@ -112,6 +121,7 @@ export class DatabaseService implements OnModuleDestroy {
   async withAdminTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
     const startNs = process.hrtime.bigint();
     const client = await this.adminPool.connect();
+    let releaseErr: Error | undefined;
     try {
       await client.query('BEGIN');
       const result = await fn(client);
@@ -120,13 +130,13 @@ export class DatabaseService implements OnModuleDestroy {
     } catch (error) {
       try {
         await client.query('ROLLBACK');
-      } catch {
-        // Ignore rollback failure
+      } catch (rbErr) {
+        releaseErr = rbErr instanceof Error ? rbErr : new Error(String(rbErr));
       }
       handlePgError(error);
     } finally {
       recordDbQueryTiming(Number(process.hrtime.bigint() - startNs) / 1_000_000);
-      client.release();
+      client.release(releaseErr);
     }
   }
 

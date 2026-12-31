@@ -24,6 +24,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 const WEAK_JWT_SECRETS = new Set([
   'dev-erp-jwt-secret-change-me-in-production',
+  'replace-with-a-secure-random-64-char-hex-secret',
   'change-me',
   'secret',
 ]);
@@ -118,7 +119,7 @@ export class JwtAuthGuard implements CanActivate {
     if (
       revokedBefore !== null &&
       tokenIssuedAtMs !== undefined &&
-      tokenIssuedAtMs < revokedBefore
+      tokenIssuedAtMs <= revokedBefore
     ) {
       throw new AppException(
         HttpStatus.UNAUTHORIZED,
@@ -165,7 +166,7 @@ export class JwtAuthGuard implements CanActivate {
     if (
       effectiveRevokedBefore >= 0 &&
       tokenIssuedAtMs !== undefined &&
-      tokenIssuedAtMs < effectiveRevokedBefore
+      tokenIssuedAtMs <= effectiveRevokedBefore
     ) {
       if (revokedBefore === null && validDbRevokedMs !== null) {
         await this.redis.revokeUserSessions(userId, validDbRevokedMs);

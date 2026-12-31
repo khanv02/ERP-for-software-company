@@ -25,6 +25,13 @@ end
 return {count, pttl}
 `;
 
+const DEL_IF_EQUALS_LUA = `
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+  return redis.call('DEL', KEYS[1])
+end
+return 0
+`;
+
 export const AUTH_PROFILE_KEY = (userId: string) => `auth:profile:${userId}`;
 export const COMPANY_SETTINGS_KEY = 'settings:company';
 export const AUTH_FAIL_KEY = (email: string) => `auth:fail:${email}`;
@@ -146,6 +153,17 @@ export class RedisService implements OnModuleDestroy {
       await client.del(key);
     } catch {
       // Ignore cache delete errors
+    }
+  }
+
+  /** Atomically delete a key only if its current string value matches `expected`. */
+  async delIfEquals(key: string, expected: string): Promise<void> {
+    const client = await this.ensureConnected();
+    if (!client) return;
+    try {
+      await client.eval(DEL_IF_EQUALS_LUA, 1, key, expected);
+    } catch {
+      // Ignore lock release errors
     }
   }
 

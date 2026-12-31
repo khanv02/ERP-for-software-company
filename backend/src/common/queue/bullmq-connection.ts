@@ -44,8 +44,10 @@ export function parseBullMqConnection(
     db = parsedDb;
   }
 
+  const rawHost = (parsed.hostname || '127.0.0.1').replace(/^\[|\]$/g, '');
+
   const options: RedisOptions = {
-    host: parsed.hostname || '127.0.0.1',
+    host: rawHost,
     port,
     maxRetriesPerRequest: null,
     enableReadyCheck: false,
@@ -53,12 +55,17 @@ export function parseBullMqConnection(
     retryStrategy: (times: number) => Math.min(times * 500, 15_000),
   };
 
-  if (parsed.username) {
-    options.username = decodeURIComponent(parsed.username);
+  try {
+    if (parsed.username) {
+      options.username = decodeURIComponent(parsed.username);
+    }
+    if (parsed.password) {
+      options.password = decodeURIComponent(parsed.password);
+    }
+  } catch {
+    return null;
   }
-  if (parsed.password) {
-    options.password = decodeURIComponent(parsed.password);
-  }
+
   if (db !== undefined) {
     options.db = db;
   }
@@ -73,11 +80,13 @@ export function parseBullMqConnection(
  * Derive a fast-fail Redis connection config for BullMQ `Queue` producers so
  * `queue.add()` / `getJobCounts()` fail immediately when Redis is down instead
  * of buffering ghost jobs in RAM (leaving `maxRetriesPerRequest: null` on `Worker`).
+ * Keeps `enableReadyCheck: true` so Redis AOF `LOADING` on boot resolves cleanly.
  */
 export function toBullMqQueueConnection(workerConn: RedisOptions): RedisOptions {
   return {
     ...workerConn,
     enableOfflineQueue: false,
+    enableReadyCheck: true,
     maxRetriesPerRequest: 1,
   };
 }

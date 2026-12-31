@@ -19,6 +19,11 @@ test('parseBullMqConnection parses redis/rediss URLs and returns null when disab
   assert.equal(parseBullMqConnection('http://localhost:6379'), null);
   assert.equal(parseBullMqConnection('not-a-url'), null);
   assert.equal(parseBullMqConnection('redis://localhost:6379/not-a-db'), null);
+  assert.equal(parseBullMqConnection('redis://user:%E0%A4%A@localhost:6379'), null);
+
+  const ipv6 = parseBullMqConnection('redis://[::1]:6379');
+  assert.ok(ipv6);
+  assert.equal(ipv6.host, '::1');
 
   const plain = parseBullMqConnection('redis://localhost:6380/2');
   assert.ok(plain);
@@ -40,6 +45,7 @@ test('parseBullMqConnection parses redis/rediss URLs and returns null when disab
 
   const queueConn = toBullMqQueueConnection(plain);
   assert.equal(queueConn.enableOfflineQueue, false);
+  assert.equal(queueConn.enableReadyCheck, true);
   assert.equal(queueConn.maxRetriesPerRequest, 1);
   assert.equal(plain.maxRetriesPerRequest, null);
 });
@@ -262,4 +268,15 @@ test('FxService.refreshRates warms Redis and L1 cache for subsequent reads', asy
   } finally {
     globalThis.fetch = prevFetch;
   }
+});
+
+test('BullMqService processJob JOB_FX_WARM throws when upstream FX fails so retries fire', async () => {
+  const fx = { refreshRates: async () => null };
+  const service = new BullMqService({}, {}, {}, {}, fx);
+  await assert.rejects(
+    () => service.processJob({ id: 'j-1', name: 'fx.warm-cache', data: {} }),
+    /FX upstream providers unavailable/,
+  );
+  // Queue not ready -> enqueueOutboxEvent returns false immediately (V15)
+  assert.equal(await service.enqueueOutboxEvent({ id: 'e-1', event_type: 'slack.alert', payload: {}, status: 'processing', attempt_count: 0, max_attempts: 5, request_id: null }), false);
 });

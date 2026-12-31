@@ -25,7 +25,7 @@ async function bootstrap() {
 
   const httpServer = app.getHttpServer() as Server;
   httpServer.requestTimeout = 20_000;
-  httpServer.headersTimeout = 21_000;
+  httpServer.headersTimeout = 10_000;
   httpServer.keepAliveTimeout = 65_000;
 
   const port = Number(process.env.PORT ?? 4000);

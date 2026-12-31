@@ -22,6 +22,7 @@ export const JOB_OVERDUE_AR_DIGEST = 'finance.overdue-ar-digest';
 export const JOB_PRUNE_OUTBOX = 'maintenance.prune-outbox';
 
 const FX_WARM_CRON = '*/8 * * * *'; // Refresh before 10m Redis TTL expires without firing at t=0
+const WORKER_CLOSE_TIMEOUT_MS = 3_000;
 const RETENTION_DEFAULTS = {
   removeOnComplete: { age: 3_600, count: 200 },
   removeOnFail: { age: 86_400, count: 500 },
@@ -37,6 +38,7 @@ export interface OverdueArDigestStats {
 export interface BullMqQueueHealth {
   enabled: boolean;
   waiting?: number;
+  prioritized?: number;
   active?: number;
   delayed?: number;
   failed?: number;
@@ -68,6 +70,9 @@ export class BullMqService
 {
   private queue: Queue | null = null;
   private worker: Worker | null = null;
+  private queueReady = false;
+  private workerReady = false;
+  private pruneSchedulerRegistered = false;
   private schedulerInit: Promise<void> | null = null;
   private closing = false;
 
@@ -89,20 +94,20 @@ export class BullMqService
     const concurrency = parsePositiveIntEnv(process.env.BULLMQ_CONCURRENCY, 5, 1);
 
     try {
-      this.queue = new Queue(ERP_JOBS_QUEUE, {
+      const queue = new Queue(ERP_JOBS_QUEUE, {
         connection: toBullMqQueueConnection(connection),
         defaultJobOptions: {
           removeOnComplete: RETENTION_DEFAULTS.removeOnComplete,
           removeOnFail: RETENTION_DEFAULTS.removeOnFail,
         },
       });
-      this.queue.on('error', (err) => {
+      queue.on('error', (err) => {
         if (!this.closing) {
           logWarn('bullmq.queue_error', { err });
         }
       });
 
-      this.worker = new Worker(
+      const worker = new Worker(
         ERP_JOBS_QUEUE,
         async (job) => this.processJob(job),
         {
@@ -111,12 +116,12 @@ export class BullMqService
           limiter: { max: 10, duration: 1_000 },
         },
       );
-      this.worker.on('error', (err) => {
+      worker.on('error', (err) => {
         if (!this.closing) {
           logWarn('bullmq.worker_error', { err });
         }
       });
-      this.worker.on('failed', (job, err) => {
+      worker.on('failed', (job, err) => {
         logWarn('bullmq.job_failed', {
           jobId: job?.id,
           jobName: job?.name,
@@ -125,13 +130,36 @@ export class BullMqService
         });
       });
 
-      logInfo('bullmq.started', { queue: ERP_JOBS_QUEUE, concurrency });
+      this.queue = queue;
+      this.worker = worker;
 
-      if (process.env.BULLMQ_SCHEDULERS_ENABLED !== 'false') {
-        this.schedulerInit = this.registerSchedulers().catch((err) => {
-          logWarn('bullmq.scheduler_register_failed', { err });
+      this.schedulerInit = queue
+        .waitUntilReady()
+        .then(async () => {
+          if (this.closing) return;
+          this.queueReady = true;
+          if (process.env.BULLMQ_SCHEDULERS_ENABLED !== 'false') {
+            await this.registerSchedulers();
+          }
+        })
+        .catch((err) => {
+          if (!this.closing) {
+            logWarn('bullmq.queue_init_failed', { err });
+          }
         });
-      }
+
+      void worker
+        .waitUntilReady()
+        .then(() => {
+          if (!this.closing) {
+            this.workerReady = true;
+          }
+        })
+        .catch(() => {
+          // Handled via worker 'error' listener
+        });
+
+      logInfo('bullmq.started', { queue: ERP_JOBS_QUEUE, concurrency });
     } catch (err) {
       logWarn('bullmq.init_failed', { err });
       this.queue = null;
@@ -150,7 +178,7 @@ export class BullMqService
       removeOnFail: RETENTION_DEFAULTS.removeOnFail,
     };
 
-    await Promise.all([
+    const results = await Promise.allSettled([
       this.queue.upsertJobScheduler(
         'fx-warm-cache',
         { pattern: FX_WARM_CRON, tz: 'UTC' },
@@ -168,15 +196,31 @@ export class BullMqService
       ),
     ]);
 
-    logInfo('bullmq.schedulers_registered', { overdueCron, fxCron: FX_WARM_CRON });
+    const names = ['fx-warm-cache', 'overdue-ar-digest', 'prune-outbox'] as const;
+    results.forEach((result, idx) => {
+      if (result.status === 'rejected') {
+        logWarn('bullmq.scheduler_register_failed', { scheduler: names[idx], err: result.reason });
+      }
+    });
+
+    this.pruneSchedulerRegistered = results[2].status === 'fulfilled';
+    logInfo('bullmq.schedulers_registered', {
+      overdueCron,
+      fxCron: FX_WARM_CRON,
+      pruneEnabled: this.pruneSchedulerRegistered,
+    });
   }
 
   isAvailable(): boolean {
-    return Boolean(this.queue && this.worker && !this.closing);
+    return Boolean(this.queue && this.worker && this.queueReady && !this.closing);
+  }
+
+  hasPruneScheduler(): boolean {
+    return this.isAvailable() && this.pruneSchedulerRegistered;
   }
 
   async enqueueOutboxEvent(event: OutboxEventRow): Promise<boolean> {
-    if (!this.queue || this.closing) return false;
+    if (!this.queue || !this.queueReady || this.closing) return false;
 
     try {
       await this.queue.add(JOB_OUTBOX_DISPATCH, event, getOutboxJobOptions(event));
@@ -187,13 +231,16 @@ export class BullMqService
     }
   }
 
-  private async processJob(job: Job): Promise<unknown> {
+  async processJob(job: Pick<Job, 'id' | 'name' | 'data'>): Promise<unknown> {
     switch (job.name) {
       case JOB_OUTBOX_DISPATCH:
         return dispatchOutboxEvent(job.data as OutboxEventRow, this.outbox, this.notifications);
       case JOB_FX_WARM: {
         const rates = await this.fx.refreshRates();
-        return { warmed: Boolean(rates), source: rates?.source ?? null };
+        if (!rates) {
+          throw new Error('FX upstream providers unavailable');
+        }
+        return { warmed: true, source: rates.source };
       }
       case JOB_OVERDUE_AR_DIGEST:
         return this.runOverdueArDigest();
@@ -275,11 +322,22 @@ export class BullMqService
     if (!this.queue || this.closing) {
       return { enabled: false };
     }
+    if (!this.queueReady) {
+      return { enabled: true };
+    }
     try {
-      const counts = await this.queue.getJobCounts('waiting', 'active', 'delayed', 'failed');
+      const counts = await this.queue.getJobCounts(
+        'waiting',
+        'prioritized',
+        'active',
+        'delayed',
+        'failed',
+      );
+      const prioritized = counts.prioritized ?? 0;
       return {
         enabled: true,
-        waiting: counts.waiting ?? 0,
+        waiting: (counts.waiting ?? 0) + prioritized,
+        prioritized,
         active: counts.active ?? 0,
         delayed: counts.delayed ?? 0,
         failed: counts.failed ?? 0,
@@ -300,29 +358,55 @@ export class BullMqService
   private async closeResources(): Promise<void> {
     if (this.closing) return;
     this.closing = true;
-    const schedulerInit = this.schedulerInit;
     const worker = this.worker;
     const queue = this.queue;
-    this.schedulerInit = null;
+    const schedulerInit = this.schedulerInit;
+    const workerWasReady = this.workerReady;
+    this.queueReady = false;
+    this.workerReady = false;
+    this.pruneSchedulerRegistered = false;
     this.worker = null;
     this.queue = null;
+    this.schedulerInit = null;
+
+    // Close worker & queue BEFORE awaiting schedulerInit to prevent circular waitUntilReady() deadlock
+    if (worker) {
+      try {
+        if (!workerWasReady) {
+          await worker.close(true);
+        } else {
+          let timeoutId: NodeJS.Timeout | undefined;
+          const closed = await Promise.race([
+            worker.close().then(() => true),
+            new Promise<false>((resolve) => {
+              timeoutId = setTimeout(() => resolve(false), WORKER_CLOSE_TIMEOUT_MS);
+              timeoutId.unref();
+            }),
+          ]);
+          if (timeoutId) clearTimeout(timeoutId);
+          if (!closed) {
+            await worker.close(true);
+          }
+        }
+      } catch (err) {
+        logError('bullmq.worker_close_failed', { err });
+      }
+    }
+
+    if (queue) {
+      try {
+        await queue.close();
+      } catch (err) {
+        logError('bullmq.queue_close_failed', { err });
+      }
+    }
 
     if (schedulerInit) {
       try {
         await schedulerInit;
       } catch {
-        // Already logged inside onModuleInit
+        // Already logged in onModuleInit
       }
-    }
-    try {
-      if (worker) await worker.close();
-    } catch (err) {
-      logError('bullmq.worker_close_failed', { err });
-    }
-    try {
-      if (queue) await queue.close();
-    } catch (err) {
-      logError('bullmq.queue_close_failed', { err });
     }
   }
 }

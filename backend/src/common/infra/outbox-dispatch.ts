@@ -11,6 +11,14 @@ export async function dispatchOutboxEvent(
   outbox: OutboxService,
   notifications: NotificationService,
 ): Promise<DeliveryResult> {
+  // Guard against stale-lease reclaims or duplicate BullMQ/inline races before sending
+  if (typeof outbox.isStillClaimed === 'function') {
+    const stillMine = await outbox.isStillClaimed(event.id, event.attempt_count);
+    if (!stillMine) {
+      return { outcome: 'delivered' };
+    }
+  }
+
   let result: DeliveryResult;
   try {
     if (event.event_type === 'email.invite') {
@@ -35,12 +43,12 @@ export async function dispatchOutboxEvent(
   }
 
   if (result.outcome === 'delivered') {
-    await outbox.markDelivered(event.id);
+    await outbox.markDelivered(event.id, undefined, event.attempt_count);
     return result;
   }
 
   if (result.outcome === 'unconfigured') {
-    await outbox.markDelivered(event.id, 'skipped_unconfigured');
+    await outbox.markDelivered(event.id, 'skipped_unconfigured', event.attempt_count);
     return result;
   }
 
@@ -48,7 +56,7 @@ export async function dispatchOutboxEvent(
   const errorMsg = result.error ?? `Delivery ${result.outcome}`;
 
   if (result.outcome === 'permanent' || nextAttempts >= event.max_attempts) {
-    await outbox.markDeadLetter(event.id, nextAttempts, errorMsg);
+    await outbox.markDeadLetter(event.id, nextAttempts, errorMsg, event.attempt_count);
     logWarn('outbox.dead_letter', {
       eventId: event.id,
       eventType: event.event_type,
@@ -59,6 +67,6 @@ export async function dispatchOutboxEvent(
     return result;
   }
 
-  await outbox.scheduleRetry(event.id, nextAttempts, errorMsg);
+  await outbox.scheduleRetry(event.id, nextAttempts, errorMsg, event.attempt_count);
   return result;
 }

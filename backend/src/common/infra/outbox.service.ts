@@ -125,7 +125,46 @@ export class OutboxService {
     return res.rowCount ?? 0;
   }
 
-  async markDelivered(id: string, note?: string): Promise<void> {
+  async isStillClaimed(id: string, expectedAttemptCount: number): Promise<boolean> {
+    const res = await this.db.adminQuery(
+      `SELECT 1 FROM public.outbox_events
+       WHERE id = $1 AND status = 'processing' AND attempt_count = $2`,
+      [id, expectedAttemptCount],
+    );
+    return (res.rowCount ?? res.rows.length) > 0;
+  }
+
+  async releaseClaimed(ids: readonly string[]): Promise<void> {
+    if (ids.length === 0) return;
+    await this.db.adminQuery(
+      `UPDATE public.outbox_events
+       SET status = 'pending',
+           locked_at = NULL,
+           updated_at = now()
+       WHERE id = ANY($1::uuid[])
+         AND status = 'processing'`,
+      [ids],
+    );
+  }
+
+  async markDelivered(
+    id: string,
+    note?: string,
+    expectedAttemptCount?: number,
+  ): Promise<void> {
+    if (expectedAttemptCount !== undefined) {
+      await this.db.adminQuery(
+        `UPDATE public.outbox_events
+         SET status = 'delivered',
+             delivered_at = now(),
+             locked_at = NULL,
+             last_error = $2,
+             updated_at = now()
+         WHERE id = $1 AND status = 'processing' AND attempt_count = $3`,
+        [id, note ?? null, expectedAttemptCount],
+      );
+      return;
+    }
     await this.db.adminQuery(
       `UPDATE public.outbox_events
        SET status = 'delivered',
@@ -133,13 +172,32 @@ export class OutboxService {
            locked_at = NULL,
            last_error = $2,
            updated_at = now()
-       WHERE id = $1`,
+       WHERE id = $1 AND status = 'processing'`,
       [id, note ?? null],
     );
   }
 
-  async scheduleRetry(id: string, nextAttemptCount: number, errorMsg: string): Promise<void> {
+  async scheduleRetry(
+    id: string,
+    nextAttemptCount: number,
+    errorMsg: string,
+    expectedAttemptCount?: number,
+  ): Promise<void> {
     const delaySec = computeNextBackoffSec(nextAttemptCount);
+    if (expectedAttemptCount !== undefined) {
+      await this.db.adminQuery(
+        `UPDATE public.outbox_events
+         SET status = 'pending',
+             attempt_count = $2,
+             next_attempt_at = now() + ($3 * interval '1 second'),
+             locked_at = NULL,
+             last_error = $4,
+             updated_at = now()
+         WHERE id = $1 AND status = 'processing' AND attempt_count = $5`,
+        [id, nextAttemptCount, delaySec, errorMsg.slice(0, 500), expectedAttemptCount],
+      );
+      return;
+    }
     await this.db.adminQuery(
       `UPDATE public.outbox_events
        SET status = 'pending',
@@ -148,12 +206,30 @@ export class OutboxService {
            locked_at = NULL,
            last_error = $4,
            updated_at = now()
-       WHERE id = $1`,
+       WHERE id = $1 AND status = 'processing'`,
       [id, nextAttemptCount, delaySec, errorMsg.slice(0, 500)],
     );
   }
 
-  async markDeadLetter(id: string, attemptCount: number, errorMsg: string): Promise<void> {
+  async markDeadLetter(
+    id: string,
+    attemptCount: number,
+    errorMsg: string,
+    expectedAttemptCount?: number,
+  ): Promise<void> {
+    if (expectedAttemptCount !== undefined) {
+      await this.db.adminQuery(
+        `UPDATE public.outbox_events
+         SET status = 'dead_letter',
+             attempt_count = $2,
+             locked_at = NULL,
+             last_error = $3,
+             updated_at = now()
+         WHERE id = $1 AND status = 'processing' AND attempt_count = $4`,
+        [id, attemptCount, errorMsg.slice(0, 500), expectedAttemptCount],
+      );
+      return;
+    }
     await this.db.adminQuery(
       `UPDATE public.outbox_events
        SET status = 'dead_letter',
@@ -161,7 +237,7 @@ export class OutboxService {
            locked_at = NULL,
            last_error = $3,
            updated_at = now()
-       WHERE id = $1`,
+       WHERE id = $1 AND status = 'processing'`,
       [id, attemptCount, errorMsg.slice(0, 500)],
     );
   }

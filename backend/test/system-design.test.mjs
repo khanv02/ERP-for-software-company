@@ -44,13 +44,28 @@ function makeRes() {
   };
 }
 
-test('computePayloadHash is invariant to object key order and ignores undefined values', () => {
+test('computePayloadHash is invariant to key order, normalizes empty body, resists __proto__, and bounds depth', () => {
   const h1 = computePayloadHash({ a: 1, b: { y: 2, x: 3 }, skip: undefined });
   const h2 = computePayloadHash({ b: { x: 3, y: 2 }, a: 1 });
   const h3 = computePayloadHash({ a: 2, b: { x: 3, y: 2 } });
 
   assert.equal(h1, h2);
   assert.notEqual(h1, h3);
+
+  // Bodyless POST retries with/without Content-Type: application/json
+  assert.equal(computePayloadHash(undefined), computePayloadHash({}));
+  assert.equal(computePayloadHash(null), computePayloadHash({}));
+
+  // __proto__ must not collide with empty object
+  assert.notEqual(computePayloadHash(JSON.parse('{"__proto__":{"a":1}}')), computePayloadHash({}));
+
+  // Deep nesting rejected with 400 PAYLOAD_TOO_DEEP instead of stack overflow
+  let deep = 1;
+  for (let i = 0; i < 40; i += 1) deep = [deep];
+  assert.throws(
+    () => computePayloadHash(deep),
+    (err) => err.getStatus?.() === HttpStatus.BAD_REQUEST && err.code === 'PAYLOAD_TOO_DEEP',
+  );
 });
 
 test('IdempotencyInterceptor replays matching payload, rejects mismatch (422), and blocks in-progress (409)', async () => {
@@ -244,7 +259,21 @@ test('JwtAuthGuard enforces revoked jti and PostgreSQL sessions_revoked_at fallb
         ),
       (err) => err.getStatus?.() === HttpStatus.UNAUTHORIZED && err.code === 'SESSION_REVOKED',
     );
-    assert.equal(backfilled.length, 1);
+
+    // Same-millisecond token (iatMs === sessions_revoked_at_ms) must also be rejected (<= check)
+    const sameMsToken = jwt.sign(
+      { sub: USER_A, jti: 'valid-jti-2', iatMs: now },
+      TEST_SECRET,
+      { algorithm: 'HS256', expiresIn: '1h' },
+    );
+    await assert.rejects(
+      () =>
+        guard.canActivate(
+          makeContext({ cookies: { erp_session: sameMsToken }, headers: {} }, makeRes()),
+        ),
+      (err) => err.getStatus?.() === HttpStatus.UNAUTHORIZED && err.code === 'SESSION_REVOKED',
+    );
+    assert.equal(backfilled.length, 2);
     assert.equal(backfilled[0].userId, USER_A);
   } finally {
     if (prevSecret === undefined) delete process.env.JWT_SECRET;
@@ -402,7 +431,7 @@ test('AuthService.logoutAll persists sessions_revoked_at, audits in-tx, and inva
   });
 
   assert.equal(sqlCalls.length, 1);
-  assert.match(sqlCalls[0].sql, /sessions_revoked_at\s*=\s*now\(\)/);
+  assert.match(sqlCalls[0].sql, /sessions_revoked_at\s*=\s*greatest\([\s\S]*clock_timestamp\(\)/);
   assert.equal(auditCalls.length, 1);
   assert.equal(auditCalls[0].inTx, true);
   assert.equal(auditCalls[0].entry.action, 'auth.logout_all');

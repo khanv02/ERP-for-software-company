@@ -56,6 +56,7 @@ interface AuthLookupRow {
   hourly_rate_usd: string | number;
   status: Profile['status'];
   sessions_revoked_at_ms?: number | string | null;
+  db_now_ms?: number | string | null;
 }
 
 function toProfile(row: AuthLookupRow): Profile {
@@ -141,7 +142,11 @@ export class AuthService {
     const revokedMs = await this.db.withAdminTransaction(async (client) => {
       const res = await client.query<{ revoked_ms: string }>(
         `UPDATE public.users
-         SET sessions_revoked_at = now(), updated_at = now()
+         SET sessions_revoked_at = greatest(
+           coalesce(sessions_revoked_at, to_timestamp(0)) + interval '1 millisecond',
+           clock_timestamp()
+         ),
+         updated_at = now()
          WHERE id = $1
          RETURNING floor(extract(epoch from sessions_revoked_at) * 1000)::bigint AS revoked_ms`,
         [authUser.id],
@@ -185,6 +190,7 @@ export class AuthService {
          u.password_hash,
          u.is_active AS user_is_active,
          floor(extract(epoch from u.sessions_revoked_at) * 1000)::bigint AS sessions_revoked_at_ms,
+         floor(extract(epoch from clock_timestamp()) * 1000)::bigint AS db_now_ms,
          p.full_name,
          p.email,
          p.role,
@@ -231,10 +237,15 @@ export class AuthService {
       row.sessions_revoked_at_ms !== null && row.sessions_revoked_at_ms !== undefined
         ? Number(row.sessions_revoked_at_ms)
         : 0;
+    const dbNowMs =
+      row.db_now_ms !== null && row.db_now_ms !== undefined
+        ? Number(row.db_now_ms)
+        : Date.now();
+    const baseMs = Number.isFinite(dbNowMs) ? dbNowMs : Date.now();
     const iatMs =
       Number.isFinite(revokedMs) && revokedMs > 0
-        ? Math.max(Date.now(), revokedMs + 1)
-        : Date.now();
+        ? Math.max(baseMs, revokedMs + 1)
+        : baseMs;
     const token = this.signSessionToken(user, iatMs);
     await this.audit.record({
       actor: { id: user.id, email: user.email, role: user.role },
@@ -317,7 +328,12 @@ export class AuthService {
       const newHash = await hashPassword(input.newPassword);
       const revRes = await client.query<{ revoked_ms: string }>(
         `UPDATE public.users
-         SET password_hash = $1, sessions_revoked_at = now(), updated_at = now()
+         SET password_hash = $1,
+             sessions_revoked_at = greatest(
+               coalesce(sessions_revoked_at, to_timestamp(0)) + interval '1 millisecond',
+               clock_timestamp()
+             ),
+             updated_at = now()
          WHERE id = $2
          RETURNING floor(extract(epoch from sessions_revoked_at) * 1000)::bigint AS revoked_ms`,
         [newHash, authUser.id],
@@ -354,7 +370,7 @@ export class AuthService {
       await this.redis.bumpReportsVersion();
     }
     await this.redis.revokeUserSessions(authUser.id, revokedMs);
-    const token = this.signSessionToken(updatedUser, Math.max(Date.now(), revokedMs + 1));
+    const token = this.signSessionToken(updatedUser, revokedMs + 1);
 
     return { user: updatedUser, token };
   }

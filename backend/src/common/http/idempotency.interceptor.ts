@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import {
   type CallHandler,
   type ExecutionContext,
@@ -17,30 +17,50 @@ import { IDEM_KEY, RedisService } from '../infra/redis.service.js';
 const IN_PROGRESS_TTL_SEC = 30;
 const REPLAY_TTL_SEC = 86_400; // 24h
 const MAX_KEY_LENGTH = 128;
+const MAX_PAYLOAD_DEPTH = 32;
 
 type IdemRecord =
-  | { state: 'processing'; payloadHash?: string }
+  | { state: 'processing'; lockId?: string; payloadHash?: string }
   | { state: 'done'; statusCode: number; body: unknown; payloadHash?: string };
 
-function stableCanonicalize(value: unknown): unknown {
+function isPlainEmptyObject(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false;
+  }
+  return Object.keys(value as Record<string, unknown>).length === 0;
+}
+
+function stableCanonicalize(value: unknown, depth = 0): unknown {
+  if (depth > MAX_PAYLOAD_DEPTH) {
+    throw new AppException(
+      HttpStatus.BAD_REQUEST,
+      'PAYLOAD_TOO_DEEP',
+      `Request JSON nesting exceeds maximum depth of ${MAX_PAYLOAD_DEPTH}`,
+    );
+  }
   if (value === null || typeof value !== 'object') {
     return value;
   }
   if (Array.isArray(value)) {
-    return value.map(stableCanonicalize);
+    return value.map((item) => stableCanonicalize(item, depth + 1));
   }
   const entries = Object.entries(value as Record<string, unknown>)
     .filter(([, v]) => v !== undefined)
-    .sort(([a], [b]) => a.localeCompare(b));
-  const normalized: Record<string, unknown> = {};
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const normalized = Object.create(null) as Record<string, unknown>;
   for (const [k, v] of entries) {
-    normalized[k] = stableCanonicalize(v);
+    normalized[k] = stableCanonicalize(v, depth + 1);
   }
   return normalized;
 }
 
 export function computePayloadHash(body: unknown): string {
-  const serialized = JSON.stringify(stableCanonicalize(body ?? null)) ?? 'null';
+  // Normalize undefined, null, and empty {} identically so bodyless POST retries match
+  const normalized =
+    body === undefined || body === null || isPlainEmptyObject(body)
+      ? null
+      : stableCanonicalize(body, 0);
+  const serialized = JSON.stringify(normalized) ?? 'null';
   return createHash('sha256').update(serialized).digest('hex');
 }
 
@@ -78,15 +98,17 @@ export class IdempotencyInterceptor implements NestInterceptor {
     }
 
     const userId = req.user?.id ?? 'anon';
-    const path = (req.originalUrl ?? req.url ?? '').split('?')[0];
+    const rawPath = (req.originalUrl ?? req.url ?? '').split('?')[0];
+    const path = rawPath.replace(/\/+$/, '') || '/';
     const cacheKey = IDEM_KEY(userId, req.method, path, trimmedKey);
     const payloadHash = computePayloadHash(req.body);
+    const processingRaw = JSON.stringify({
+      state: 'processing',
+      lockId: randomUUID(),
+      payloadHash,
+    } satisfies IdemRecord);
 
-    const lock = await this.redis.setNx(
-      cacheKey,
-      JSON.stringify({ state: 'processing', payloadHash } satisfies IdemRecord),
-      IN_PROGRESS_TTL_SEC,
-    );
+    const lock = await this.redis.setNx(cacheKey, processingRaw, IN_PROGRESS_TTL_SEC);
 
     if (lock === 'unavailable') {
       return next.handle();
@@ -122,11 +144,13 @@ export class IdempotencyInterceptor implements NestInterceptor {
         );
         return body;
       }),
-      catchError((err: unknown) =>
-        from(this.redis.del(cacheKey)).pipe(
-          mergeMap(() => throwError(() => err)),
-        ),
-      ),
+      catchError((err: unknown) => {
+        const release =
+          typeof this.redis.delIfEquals === 'function'
+            ? this.redis.delIfEquals(cacheKey, processingRaw)
+            : this.redis.del(cacheKey);
+        return from(release).pipe(mergeMap(() => throwError(() => err)));
+      }),
     );
   }
 }

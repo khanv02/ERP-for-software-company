@@ -363,19 +363,20 @@ export class AdminService {
       const nextRole = input.role ?? existing.role;
       const nextStatus = input.status ?? existing.status;
 
-      // Guarantee at least one active administrator remains (Audit #3)
+      // Guarantee at least one active administrator remains (lock all active admins to block write-skew)
       if (
         existing.role === 'admin' &&
         existing.status === 'active' &&
         (nextRole !== 'admin' || nextStatus !== 'active')
       ) {
-        const countRes = await client.query<{ cnt: number }>(
-          `SELECT count(*)::int AS cnt
+        const adminsRes = await client.query<{ id: string }>(
+          `SELECT id
            FROM public.profiles
-           WHERE role = 'admin' AND status = 'active' AND id <> $1`,
-          [id],
+           WHERE role = 'admin' AND status = 'active'
+           ORDER BY id
+           FOR UPDATE`,
         );
-        if ((countRes.rows[0]?.cnt ?? 0) === 0) {
+        if (adminsRes.rows.length < 2) {
           throw new AppException(
             HttpStatus.CONFLICT,
             'LAST_ADMIN_PROTECTED',
@@ -395,13 +396,20 @@ export class AdminService {
       );
 
       const revoke =
-        input.status === 'inactive' || (input.role !== undefined && input.role !== existing.role);
+        input.status === 'inactive' ||
+        (existing.status === 'active' && input.status === 'invited') ||
+        (input.role !== undefined && input.role !== existing.role);
 
       let dbRevokedMs: number | null = null;
       if (input.status !== undefined && revoke) {
         const revRes = await client.query<{ revoked_ms: string }>(
           `UPDATE public.users
-           SET is_active = $1, sessions_revoked_at = now(), updated_at = now()
+           SET is_active = $1,
+               sessions_revoked_at = greatest(
+                 coalesce(sessions_revoked_at, to_timestamp(0)) + interval '1 millisecond',
+                 clock_timestamp()
+               ),
+               updated_at = now()
            WHERE id = $2
            RETURNING floor(extract(epoch from sessions_revoked_at) * 1000)::bigint AS revoked_ms`,
           [input.status !== 'inactive', id],
@@ -415,7 +423,11 @@ export class AdminService {
       } else if (revoke) {
         const revRes = await client.query<{ revoked_ms: string }>(
           `UPDATE public.users
-           SET sessions_revoked_at = now(), updated_at = now()
+           SET sessions_revoked_at = greatest(
+             coalesce(sessions_revoked_at, to_timestamp(0)) + interval '1 millisecond',
+             clock_timestamp()
+           ),
+           updated_at = now()
            WHERE id = $1
            RETURNING floor(extract(epoch from sessions_revoked_at) * 1000)::bigint AS revoked_ms`,
           [id],

@@ -6,9 +6,11 @@ export type LogMeta = Record<string, unknown>;
 
 function serializeError(err: unknown): Record<string, unknown> {
   if (err instanceof Error) {
+    const code = (err as { code?: unknown }).code;
     return {
       name: err.name,
       message: err.message,
+      ...(typeof code === 'string' || typeof code === 'number' ? { code } : {}),
       ...(process.env.NODE_ENV !== 'production' && err.stack ? { stack: err.stack } : {}),
     };
   }
