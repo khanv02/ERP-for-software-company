@@ -143,7 +143,7 @@ export class ProjectsService {
       return res.rows[0];
     });
 
-    await this.redis.bumpReportsVersion();
+    await this.redis.bumpReportsVersion('projects', 'search');
 
     const pmNames = await fetchProfileNames(this.db, [row.pm_id]);
     return toProject(row, 0, pmNames.get(row.pm_id) ?? '');
@@ -198,7 +198,7 @@ export class ProjectsService {
       return updated;
     });
 
-    await this.redis.bumpReportsVersion();
+    await this.redis.bumpReportsVersion('projects', 'search');
 
     const [hoursMap, pmNames] = await Promise.all([
       fetchProjectLoggedHours(this.db, [id]),

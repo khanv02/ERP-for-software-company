@@ -25,7 +25,7 @@ import {
 import { NotificationService } from '../../common/infra/notification.service.js';
 import { RedisService } from '../../common/infra/redis.service.js';
 
-interface InvoiceRow {
+export interface InvoiceRow {
   id: string;
   invoice_no: string;
   direction: Invoice['direction'];
@@ -62,13 +62,13 @@ interface JournalEntryRow {
   created_at: string;
 }
 
-const INVOICE_COLUMNS =
+export const INVOICE_COLUMNS =
   'id, invoice_no, direction, project_id, offset_account_id, counterparty, issue_date, due_date, total_usd, status, journal_entry_id, paid_at, payment_journal_entry_id, reversal_journal_entry_id, reversal_reason, created_at';
 
 const JOURNAL_COLUMNS =
   'id, reference_no, entry_date, description, source_type, source_id, status, created_at';
 
-function toInvoice(row: InvoiceRow): Invoice {
+export function toInvoice(row: InvoiceRow): Invoice {
   return {
     id: row.id,
     invoiceNo: row.invoice_no,
@@ -234,7 +234,7 @@ export class TransactionsService {
       return toInvoice(res.rows[0]);
     });
 
-    await this.redis.bumpReportsVersion();
+    await this.redis.bumpReportsVersion('finance', 'projects', 'search');
     return created;
   }
 
@@ -343,7 +343,7 @@ export class TransactionsService {
       return toInvoice(res.rows[0]);
     });
 
-    await this.redis.bumpReportsVersion();
+    await this.redis.bumpReportsVersion('finance', 'projects', 'search');
     return updated;
   }
 
@@ -363,7 +363,7 @@ export class TransactionsService {
       return { before: beforeInv, after: toInvoice(res.rows[0]) };
     });
 
-    await this.redis.bumpReportsVersion();
+    await this.redis.bumpReportsVersion('finance', 'projects', 'search');
 
     if (before?.status !== after.status) {
       await this.audit.record({
@@ -398,7 +398,7 @@ export class TransactionsService {
       return { before: beforeInv, after: toInvoice(res.rows[0]) };
     });
 
-    await this.redis.bumpReportsVersion();
+    await this.redis.bumpReportsVersion('finance', 'projects', 'search');
 
     if (before?.status !== after.status) {
       await this.audit.record({
@@ -437,7 +437,7 @@ export class TransactionsService {
       return { before: beforeInv, after: toInvoice(res.rows[0]) };
     });
 
-    await this.redis.bumpReportsVersion();
+    await this.redis.bumpReportsVersion('finance', 'projects', 'search');
 
     if (before?.status !== after.status) {
       await this.audit.record({
@@ -500,7 +500,7 @@ export class TransactionsService {
       return toJournalEntry(entryRes.rows[0], linesByEntry.get(entryId) ?? []);
     });
 
-    await this.redis.bumpReportsVersion();
+    await this.redis.bumpReportsVersion('finance', 'projects', 'search');
 
     await this.audit.record({
       actor: user,

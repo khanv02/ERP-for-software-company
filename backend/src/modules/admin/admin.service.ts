@@ -23,7 +23,7 @@ import { DatabaseService } from '../../common/infra/database.service.js';
 import { AppException, assertNonEmptyPatch } from '../../common/http/errors.js';
 import { NotificationService } from '../../common/infra/notification.service.js';
 import { hashPassword } from '../../common/security/password.js';
-import { COMPANY_SETTINGS_KEY, RedisService } from '../../common/infra/redis.service.js';
+import { AUTH_PROFILE_KEY, COMPANY_SETTINGS_KEY, RedisService } from '../../common/infra/redis.service.js';
 
 interface ProfileRow {
   id: string;
@@ -190,36 +190,26 @@ export class AdminService {
   ) {}
 
   async getMe(user: AuthUser): Promise<Profile> {
-    const profile = await this.db.withUserTransaction(user.id, async (client) => {
-      const res = await client.query<ProfileRow>(
-        `SELECT ${PROFILE_COLUMNS} FROM public.profiles WHERE id = $1`,
+    // Reuse permissions already cached by JwtAuthGuard; join public.roles in the same query (1 pool).
+    const res = await this.db.withUserTransaction(user.id, (client) =>
+      client.query<ProfileRow & { role_name: string | null }>(
+        `SELECT p.id, p.full_name, p.email, p.role, p.department_id, p.contract_type,
+                p.annual_leave_balance, p.hourly_rate_usd, p.position, p.status, p.created_at,
+                r.name AS role_name
+         FROM public.profiles p
+         LEFT JOIN public.roles r ON r.slug = p.role
+         WHERE p.id = $1`,
         [user.id],
-      );
-      const row = res.rows[0];
-      if (!row) {
-        throw new AppException(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'User profile not found');
-      }
-      return toProfile(row);
-    });
-
-    const metaRes = await this.db.adminQuery<{
-      role_name: string | null;
-      permissions: PermissionCode[];
-    }>(
-      `SELECT
-         r.name AS role_name,
-         coalesce(array_agg(rp.permission_code ORDER BY rp.permission_code) FILTER (WHERE rp.permission_code IS NOT NULL), '{}') AS permissions
-       FROM public.roles r
-       LEFT JOIN public.role_permissions rp ON rp.role_slug = r.slug
-       WHERE r.slug = $1
-       GROUP BY r.name`,
-      [profile.role],
+      ),
     );
-    const meta = metaRes.rows[0];
+    const row = res.rows[0];
+    if (!row) {
+      throw new AppException(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'User profile not found');
+    }
     return {
-      ...profile,
-      ...(meta?.role_name ? { roleName: meta.role_name } : {}),
-      permissions: Array.isArray(meta?.permissions) ? meta.permissions : [],
+      ...toProfile(row),
+      ...(row.role_name ? { roleName: row.role_name } : {}),
+      permissions: Array.isArray(user.permissions) ? [...user.permissions] : [],
     };
   }
 
@@ -264,7 +254,7 @@ export class AdminService {
       input.temporaryPassword ?? input.password ?? randomBytes(24).toString('base64url');
     const initialStatus: Profile['status'] =
       input.temporaryPassword || !input.password ? 'invited' : 'active';
-    const passwordHash = hashPassword(initialPassword);
+    const passwordHash = await hashPassword(initialPassword);
     const hourlyRateUsd = input.hourlyRateUsd ?? 0;
     const annualLeaveBalance = input.annualLeaveBalance ?? 12;
 
@@ -592,9 +582,9 @@ export class AdminService {
       };
     });
 
-    // Immediately invalidate cached permission sets for every user assigned this role
+    // Immediately invalidate cached permission sets for every user assigned this role in 1 DEL RTT
     await Promise.all([
-      ...affectedUserIds.map((uid) => this.redis.invalidateAuthProfile(uid)),
+      this.redis.delMany(affectedUserIds.map((uid) => AUTH_PROFILE_KEY(uid))),
       this.redis.bumpReportsVersion(),
     ]);
 

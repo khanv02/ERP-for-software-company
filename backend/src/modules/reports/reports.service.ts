@@ -72,106 +72,102 @@ export class ReportsService {
     const canProj = hasPermission(user, 'reports:projects');
     const allProj = hasAllProjectsScope(user);
 
-    const ver = await this.redis.getReportsVersion();
+    const ver = await this.redis.getReportsVersion('finance', 'hr', 'projects');
     const cacheKey = `dashboard:v${ver}:${getScopeKey(user, canProj)}`;
     const cached = await this.redis.getJson<DashboardSummary>(cacheKey);
     if (cached) return cached;
 
-    const summary = await this.db.withUserTransaction(user.id, async (client) => {
-      const result: DashboardSummary = {};
+    const needsAdminSummary = canFin || canHr || (canProj && allProj);
+    const needsScopedPm = canProj && !allProj;
 
-      if (canFin || canHr || (canProj && allProj)) {
-        // Aggregate KPI view has zero PII; read via adminQuery so custom roles with
-        // reports:finance / reports:hr do not silently get $0 when lacking table read grants.
-        const res = await this.db.adminQuery<DashboardViewRow>(
-          'SELECT * FROM public.v_dashboard_summary',
-        );
-        const row = res.rows[0];
+    // Avoid holding an idle appPool transaction while running adminQuery.
+    const [summaryRes, pmRow] = await Promise.all([
+      needsAdminSummary
+        ? this.db.adminQuery<DashboardViewRow>('SELECT * FROM public.v_dashboard_summary')
+        : Promise.resolve(null),
+      needsScopedPm
+        ? this.db.withUserTransaction(user.id, async (client) => {
+            const pmRes = await client.query<ScopedPmDashboardRow>(
+              `WITH current_month AS (
+                 SELECT
+                   date_trunc('month', now() AT TIME ZONE 'UTC')::date AS month_start,
+                   (date_trunc('month', now() AT TIME ZONE 'UTC') + interval '1 month')::date AS next_month_start
+               ),
+               pm_projects AS (
+                 SELECT id, budget_hours, status
+                 FROM public.projects
+                 WHERE pm_id = $1
+               ),
+               project_logged AS (
+                 SELECT
+                   p.id,
+                   p.budget_hours,
+                   coalesce(sum(t.hours) FILTER (WHERE t.status IN ('approved', 'locked')), 0) AS logged_hours
+                 FROM pm_projects p
+                 LEFT JOIN public.timesheets t ON t.project_id = p.id
+                 WHERE p.status = 'active'
+                 GROUP BY p.id, p.budget_hours
+               )
+               SELECT
+                 (SELECT count(*)::int FROM pm_projects WHERE status = 'active') AS active_projects,
+                 (SELECT count(*)::int
+                  FROM public.timesheets t
+                  JOIN pm_projects p ON p.id = t.project_id
+                  WHERE t.status = 'submitted') AS pending_timesheets,
+                 coalesce((
+                   SELECT round(sum(t.hours), 2)
+                   FROM public.timesheets t
+                   JOIN pm_projects p ON p.id = t.project_id
+                   CROSS JOIN current_month cm
+                   WHERE t.status IN ('approved', 'locked')
+                     AND t.week_start >= (cm.month_start - 2)
+                     AND t.week_start < (cm.next_month_start - 2)
+                 ), 0)::numeric(10, 2) AS month_hours,
+                 (SELECT count(*)::int
+                  FROM project_logged
+                  WHERE budget_hours > 0 AND logged_hours > budget_hours) AS over_budget_projects`,
+              [user.id],
+            );
+            return pmRes.rows[0] ?? null;
+          })
+        : Promise.resolve(null),
+    ]);
 
-        if (row && canFin) {
-          result.finance = {
-            cashUsd: Number(row.cash_usd),
-            receivableUsd: Number(row.receivable_usd),
-            payableUsd: Number(row.payable_usd),
-            monthExpensesUsd: Number(row.month_expenses_usd),
-          };
-        }
-
-        if (row && canHr) {
-          result.hr = {
-            headcount: Number(row.headcount),
-            pendingLeaves: Number(row.pending_leaves),
-            onLeaveToday: Number(row.on_leave_today),
-            currentPeriodKey: row.current_period_key,
-            currentPeriodLocked: Boolean(row.current_period_locked),
-          };
-        }
-
-        if (row && canProj && allProj) {
-          result.pm = {
-            activeProjects: Number(row.active_projects),
-            pendingTimesheets: Number(row.pending_timesheets),
-            monthHours: Number(row.month_hours),
-            overBudgetProjects: Number(row.over_budget_projects),
-          };
-        }
-      }
-
-      // Scope PM KPIs strictly to projects owned by this caller when lacking full project scope
-      if (canProj && !allProj) {
-        const pmRes = await client.query<ScopedPmDashboardRow>(
-          `WITH current_month AS (
-             SELECT
-               date_trunc('month', now() AT TIME ZONE 'UTC')::date AS month_start,
-               (date_trunc('month', now() AT TIME ZONE 'UTC') + interval '1 month')::date AS next_month_start
-           ),
-           pm_projects AS (
-             SELECT id, budget_hours, status
-             FROM public.projects
-             WHERE pm_id = $1
-           ),
-           project_logged AS (
-             SELECT
-               p.id,
-               p.budget_hours,
-               coalesce(sum(t.hours) FILTER (WHERE t.status IN ('approved', 'locked')), 0) AS logged_hours
-             FROM pm_projects p
-             LEFT JOIN public.timesheets t ON t.project_id = p.id
-             WHERE p.status = 'active'
-             GROUP BY p.id, p.budget_hours
-           )
-           SELECT
-             (SELECT count(*)::int FROM pm_projects WHERE status = 'active') AS active_projects,
-             (SELECT count(*)::int
-              FROM public.timesheets t
-              JOIN pm_projects p ON p.id = t.project_id
-              WHERE t.status = 'submitted') AS pending_timesheets,
-             coalesce((
-               SELECT round(sum(t.hours), 2)
-               FROM public.timesheets t
-               JOIN pm_projects p ON p.id = t.project_id
-               CROSS JOIN current_month cm
-               WHERE t.status IN ('approved', 'locked')
-                 AND (t.week_start + 2) >= cm.month_start
-                 AND (t.week_start + 2) < cm.next_month_start
-             ), 0)::numeric(10, 2) AS month_hours,
-             (SELECT count(*)::int
-              FROM project_logged
-              WHERE budget_hours > 0 AND logged_hours > budget_hours) AS over_budget_projects`,
-          [user.id],
-        );
-
-        const pmRow = pmRes.rows[0];
-        result.pm = {
-          activeProjects: Number(pmRow?.active_projects ?? 0),
-          pendingTimesheets: Number(pmRow?.pending_timesheets ?? 0),
-          monthHours: Number(pmRow?.month_hours ?? 0),
-          overBudgetProjects: Number(pmRow?.over_budget_projects ?? 0),
-        };
-      }
-
-      return result;
-    });
+    const summary: DashboardSummary = {};
+    const row = summaryRes?.rows[0];
+    if (row && canFin) {
+      summary.finance = {
+        cashUsd: Number(row.cash_usd),
+        receivableUsd: Number(row.receivable_usd),
+        payableUsd: Number(row.payable_usd),
+        monthExpensesUsd: Number(row.month_expenses_usd),
+      };
+    }
+    if (row && canHr) {
+      summary.hr = {
+        headcount: Number(row.headcount),
+        pendingLeaves: Number(row.pending_leaves),
+        onLeaveToday: Number(row.on_leave_today),
+        currentPeriodKey: row.current_period_key,
+        currentPeriodLocked: Boolean(row.current_period_locked),
+      };
+    }
+    if (row && canProj && allProj) {
+      summary.pm = {
+        activeProjects: Number(row.active_projects),
+        pendingTimesheets: Number(row.pending_timesheets),
+        monthHours: Number(row.month_hours),
+        overBudgetProjects: Number(row.over_budget_projects),
+      };
+    }
+    if (needsScopedPm) {
+      summary.pm = {
+        activeProjects: Number(pmRow?.active_projects ?? 0),
+        pendingTimesheets: Number(pmRow?.pending_timesheets ?? 0),
+        monthHours: Number(pmRow?.month_hours ?? 0),
+        overBudgetProjects: Number(pmRow?.over_budget_projects ?? 0),
+      };
+    }
 
     await this.redis.setJson(cacheKey, summary, REPORTS_CACHE_TTL_SEC);
     return summary;
@@ -182,7 +178,15 @@ export class ReportsService {
       throw new AppException(HttpStatus.FORBIDDEN, 'FORBIDDEN', 'Insufficient permissions for report kind');
     }
 
-    const ver = await this.redis.getReportsVersion();
+    const verDomain =
+      kind === 'pnl'
+        ? (['finance'] as const)
+        : kind === 'department_cost'
+          ? (['hr'] as const)
+          : kind === 'project_hours'
+            ? (['projects'] as const)
+            : (['finance', 'hr', 'projects'] as const);
+    const ver = await this.redis.getReportsVersion(...verDomain);
     const cacheKey = `reports:v${ver}:${getScopeKey(user, true)}:${kind ?? 'all'}`;
     const cached = await this.redis.getJson<ReportRow[]>(cacheKey);
     if (cached) return cached;
@@ -192,49 +196,31 @@ export class ReportsService {
       ? [kind]
       : allKinds.filter((k) => canAccessReportKind(user, k));
 
-    const results: ReportRow[] = [];
-
-    if (kinds.includes('pnl')) {
-      // Aggregate P&L view has zero PII; gated by reports:finance above.
-      const { rows } = await this.db.adminQuery<{
-        period: string;
-        account_type: 'revenue' | 'expense';
-        label: string;
-        amount_usd: string | number;
-      }>(
-        `SELECT period, account_type, label, amount_usd
-         FROM public.v_reports_pnl
-         ORDER BY period DESC, account_code ASC`,
-      );
-
-      for (const r of rows) {
-        results.push({
-          kind: 'pnl',
-          label: r.label,
-          period: r.period,
-          amountUsd: Number(r.amount_usd),
-          unit: 'usd',
-          accountType: r.account_type,
-        });
-      }
-    }
-
-    if (kinds.includes('department_cost')) {
-      // Callers without hr:profiles:read cannot directly SELECT public.profiles under RLS;
-      // aggregate view returns zero PII and is safe via adminQuery.
-      const rows = !hasPermission(user, 'hr:profiles:read')
-        ? (
-            await this.db.adminQuery<{
+    const [pnlRows, deptRows, projRows] = await Promise.all([
+      kinds.includes('pnl')
+        ? this.db
+            .adminQuery<{
               period: string;
+              account_type: 'revenue' | 'expense';
               label: string;
               amount_usd: string | number;
             }>(
-              `SELECT period, label, amount_usd
-               FROM public.v_reports_department_cost
-               ORDER BY period DESC, label ASC`,
+              `SELECT period, account_type, label, amount_usd
+               FROM public.v_reports_pnl
+               ORDER BY period DESC, account_code ASC`,
             )
-          ).rows
-        : await this.db.withUserTransaction(user.id, async (client) => {
+            .then((r) => r.rows)
+        : Promise.resolve([]),
+      kinds.includes('department_cost')
+        ? !hasPermission(user, 'hr:profiles:read')
+          ? this.db
+              .adminQuery<{ period: string; label: string; amount_usd: string | number }>(
+                `SELECT period, label, amount_usd
+                 FROM public.v_reports_department_cost
+                 ORDER BY period DESC, label ASC`,
+              )
+              .then((r) => r.rows)
+          : this.db.withUserTransaction(user.id, async (client) => {
               const res = await client.query<{
                 period: string;
                 label: string;
@@ -245,62 +231,69 @@ export class ReportsService {
                  ORDER BY period DESC, label ASC`,
               );
               return res.rows;
-            });
+            })
+        : Promise.resolve([]),
+      kinds.includes('project_hours')
+        ? this.db.withUserTransaction(user.id, async (client) => {
+            if (!hasAllProjectsScope(user)) {
+              const res = await client.query<{
+                period: string;
+                project_code: string;
+                label: string;
+                total_hours: string | number;
+              }>(
+                `SELECT v.period, v.project_code, v.label, v.total_hours
+                 FROM public.v_reports_project_hours v
+                 JOIN public.projects p ON p.id = v.project_id
+                 WHERE p.pm_id = $1
+                 ORDER BY v.period DESC, v.project_code ASC`,
+                [user.id],
+              );
+              return res.rows;
+            }
+            const res = await client.query<{
+              period: string;
+              project_code: string;
+              label: string;
+              total_hours: string | number;
+            }>(
+              `SELECT period, project_code, label, total_hours
+               FROM public.v_reports_project_hours
+               ORDER BY period DESC, project_code ASC`,
+            );
+            return res.rows;
+          })
+        : Promise.resolve([]),
+    ]);
 
-      for (const r of rows) {
-        results.push({
-          kind: 'department_cost',
-          label: r.label,
-          period: r.period,
-          amountUsd: Number(r.amount_usd),
-          unit: 'usd',
-        });
-      }
-    }
-
-    if (kinds.includes('project_hours')) {
-      // Aggregate directly in PostgreSQL via v_reports_project_hours (Audit #8)
-      // and explicitly scope PMs to projects they manage (Audit #4).
-      const rows = await this.db.withUserTransaction(user.id, async (client) => {
-        if (!hasAllProjectsScope(user)) {
-          const res = await client.query<{
-            period: string;
-            project_code: string;
-            label: string;
-            total_hours: string | number;
-          }>(
-            `SELECT v.period, v.project_code, v.label, v.total_hours
-             FROM public.v_reports_project_hours v
-             JOIN public.projects p ON p.id = v.project_id
-             WHERE p.pm_id = $1
-             ORDER BY v.period DESC, v.project_code ASC`,
-            [user.id],
-          );
-          return res.rows;
-        }
-
-        const res = await client.query<{
-          period: string;
-          project_code: string;
-          label: string;
-          total_hours: string | number;
-        }>(
-          `SELECT period, project_code, label, total_hours
-           FROM public.v_reports_project_hours
-           ORDER BY period DESC, project_code ASC`,
-        );
-        return res.rows;
+    const results: ReportRow[] = [];
+    for (const r of pnlRows) {
+      results.push({
+        kind: 'pnl',
+        label: r.label,
+        period: r.period,
+        amountUsd: Number(r.amount_usd),
+        unit: 'usd',
+        accountType: r.account_type,
       });
-
-      for (const r of rows) {
-        results.push({
-          kind: 'project_hours',
-          label: `${r.project_code} — ${r.label}`,
-          period: r.period,
-          amountUsd: Number(Number(r.total_hours).toFixed(2)),
-          unit: 'hours',
-        });
-      }
+    }
+    for (const r of deptRows) {
+      results.push({
+        kind: 'department_cost',
+        label: r.label,
+        period: r.period,
+        amountUsd: Number(r.amount_usd),
+        unit: 'usd',
+      });
+    }
+    for (const r of projRows) {
+      results.push({
+        kind: 'project_hours',
+        label: `${r.project_code} — ${r.label}`,
+        period: r.period,
+        amountUsd: Number(Number(r.total_hours).toFixed(2)),
+        unit: 'hours',
+      });
     }
 
     await this.redis.setJson(cacheKey, results, REPORTS_CACHE_TTL_SEC);
@@ -312,7 +305,7 @@ export class ReportsService {
    * under `erp_app` RLS, cached by `reports:version`.
    */
   async getAgingReport(user: AuthUser): Promise<AgingReport> {
-    const ver = await this.redis.getReportsVersion();
+    const ver = await this.redis.getReportsVersion('finance');
     const cacheKey = `reports:aging:v${ver}:${user.role}`;
     const cached = await this.redis.getJson<AgingReport>(cacheKey);
     if (cached) return cached;
@@ -396,7 +389,7 @@ export class ReportsService {
   async getUtilizationReport(user: AuthUser): Promise<UtilizationReport> {
     const canFullProfiles = hasPermission(user, 'hr:profiles:read');
     const pmScopedOnly = !hasAllProjectsScope(user) && !canFullProfiles;
-    const ver = await this.redis.getReportsVersion();
+    const ver = await this.redis.getReportsVersion('hr', 'projects');
     const cacheKey = `reports:utilization:v${ver}:${pmScopedOnly ? `${user.role}:${user.id}` : user.role}`;
     const cached = await this.redis.getJson<UtilizationReport>(cacheKey);
     if (cached) return cached;
@@ -468,7 +461,7 @@ export class ReportsService {
                ),
                in_period AS (
                  SELECT * FROM valid_ts
-                 WHERE (week_start + 2) >= $1::date AND (week_start + 2) <= $2::date
+                 WHERE week_start >= ($1::date - 2) AND week_start <= ($2::date - 2)
                ),
                scoped AS (
                  SELECT * FROM in_period
@@ -621,7 +614,7 @@ export class ReportsService {
    */
   async getProjectProfitability(user: AuthUser): Promise<ProjectProfitabilityReport> {
     const allProj = hasAllProjectsScope(user) || hasPermission(user, 'reports:finance');
-    const ver = await this.redis.getReportsVersion();
+    const ver = await this.redis.getReportsVersion('finance', 'projects');
     const scopeKey = allProj ? user.role : `${user.role}:${user.id}`;
     const cacheKey = `reports:profitability:v${ver}:${scopeKey}`;
     const cached = await this.redis.getJson<ProjectProfitabilityReport>(cacheKey);
@@ -738,7 +731,7 @@ export class ReportsService {
    * scoped strictly to the caller's role & user ID under `erp_app` RLS.
    */
   async getNotificationSummary(user: AuthUser): Promise<NotificationSummary> {
-    const ver = await this.redis.getReportsVersion();
+    const ver = await this.redis.getReportsVersion('finance', 'hr', 'projects');
     const cacheKey = `notifications:summary:v${ver}:${user.role}:${user.id}`;
     const cached = await this.redis.getJson<NotificationSummary>(cacheKey);
     if (cached) return cached;

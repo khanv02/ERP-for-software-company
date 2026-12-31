@@ -75,12 +75,12 @@ test('buildPage computes nextCursor only when limit+1 rows are present', () => {
   assert.equal(last.meta.nextCursor, null);
 });
 
-test('password hash and verify use scrypt$<saltHex>$<hashHex> format', () => {
-  const hashed = hashPassword('Password123!');
+test('password hash and verify use scrypt$<saltHex>$<hashHex> format', async () => {
+  const hashed = await hashPassword('Password123!');
   assert.match(hashed, /^scrypt\$[0-9a-f]{32}\$[0-9a-f]{128}$/);
-  assert.equal(verifyPassword('Password123!', hashed), true);
-  assert.equal(verifyPassword('WrongPassword!', hashed), false);
-  assert.equal(verifyPassword('Password123!', 'malformed'), false);
+  assert.equal(await verifyPassword('Password123!', hashed), true);
+  assert.equal(await verifyPassword('WrongPassword!', hashed), false);
+  assert.equal(await verifyPassword('Password123!', 'malformed'), false);
 });
 
 test('handlePgError maps all 13 P0001 hints, SQLSTATE codes, and redacts raw 500 DB messages', () => {

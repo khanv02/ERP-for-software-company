@@ -198,7 +198,7 @@ export class ProjectTasksService {
       return res.rows[0];
     });
 
-    await this.redis.bumpReportsVersion();
+    await this.redis.bumpReportsVersion('search');
 
     const created = await this.hydrateTask(row);
     await this.audit.record({
@@ -331,7 +331,7 @@ export class ProjectTasksService {
       return { beforeRow: existing, afterRow: updated };
     });
 
-    await this.redis.bumpReportsVersion();
+    await this.redis.bumpReportsVersion('search');
 
     const [before, after] = await Promise.all([
       this.hydrateTask(beforeRow),
@@ -381,7 +381,7 @@ export class ProjectTasksService {
       return row;
     });
 
-    await this.redis.bumpReportsVersion();
+    await this.redis.bumpReportsVersion('search');
 
     const before = await this.hydrateTask(deletedRow);
     await this.audit.record({

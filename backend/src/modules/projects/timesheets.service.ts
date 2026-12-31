@@ -6,7 +6,6 @@ import type {
   CursorQuery,
   GenerateProjectInvoiceInput,
   GenerateProjectInvoiceResult,
-  Invoice,
   Paginated,
   Project,
   RejectInput,
@@ -28,6 +27,7 @@ import {
 } from '../../common/http/errors.js';
 import { RedisService } from '../../common/infra/redis.service.js';
 import { fetchProfileNames, fetchProjectCodes } from './projects.shared.js';
+import { INVOICE_COLUMNS, toInvoice, type InvoiceRow } from '../transactions/transactions.service.js';
 
 interface TimesheetRow {
   id: string;
@@ -49,53 +49,10 @@ interface TimesheetWithPmRow extends TimesheetRow {
   pm_id: string | null;
 }
 
-interface InvoiceRow {
-  id: string;
-  invoice_no: string;
-  direction: Invoice['direction'];
-  project_id: string | null;
-  offset_account_id: string;
-  counterparty: string;
-  issue_date: string;
-  due_date: string;
-  total_usd: string | number;
-  status: Invoice['status'];
-  journal_entry_id: string | null;
-  paid_at: string | null;
-  payment_journal_entry_id: string | null;
-  reversal_journal_entry_id: string | null;
-  reversal_reason: string | null;
-  created_at: string;
-}
-
 const TIMESHEET_COLUMNS =
   'id, employee_id, project_id, week_start, hours, note, rejection_reason, is_billable, billed_invoice_id, status, approved_by, payroll_period_id, created_at';
 
-const INVOICE_COLUMNS =
-  'id, invoice_no, direction, project_id, offset_account_id, counterparty, issue_date, due_date, total_usd, status, journal_entry_id, paid_at, payment_journal_entry_id, reversal_journal_entry_id, reversal_reason, created_at';
-
 const MAX_WEEKLY_HOURS = 80;
-
-function toInvoice(row: InvoiceRow): Invoice {
-  return {
-    id: row.id,
-    invoiceNo: row.invoice_no,
-    direction: row.direction,
-    projectId: row.project_id,
-    offsetAccountId: row.offset_account_id,
-    counterparty: row.counterparty,
-    issueDate: row.issue_date,
-    dueDate: row.due_date,
-    totalUsd: Number(row.total_usd),
-    status: row.status,
-    journalEntryId: row.journal_entry_id,
-    paidAt: row.paid_at ?? null,
-    paymentJournalEntryId: row.payment_journal_entry_id ?? null,
-    reversalJournalEntryId: row.reversal_journal_entry_id ?? null,
-    reversalReason: row.reversal_reason ?? null,
-    createdAt: row.created_at,
-  };
-}
 
 function toTimesheet(
   row: TimesheetRow,
@@ -263,7 +220,7 @@ export class TimesheetsService {
       };
     });
 
-    await this.redis.bumpReportsVersion();
+    await this.redis.bumpReportsVersion('projects', 'finance', 'search');
 
     await this.audit.record({
       actor: user,
@@ -381,7 +338,7 @@ export class TimesheetsService {
       return res.rows[0];
     });
 
-    await this.redis.bumpReportsVersion();
+    await this.redis.bumpReportsVersion('search');
     return this.hydrateTimesheet(row);
   }
 
@@ -397,6 +354,19 @@ export class TimesheetsService {
     if (input.note !== undefined) patch.note = input.note;
     if (input.isBillable !== undefined) patch.is_billable = input.isBillable;
     assertNonEmptyPatch(patch);
+
+    // Validate project status on adminPool BEFORE opening appPool FOR UPDATE transaction (prevents dual-pool deadlock).
+    if (input.projectId !== undefined) {
+      await this.assertProjectActive(input.projectId);
+    } else {
+      const preCheck = await this.db.adminQuery<{ project_id: string }>(
+        'SELECT project_id FROM public.timesheets WHERE id = $1 AND employee_id = $2',
+        [id, user.id],
+      );
+      if (preCheck.rows[0]) {
+        await this.assertProjectActive(preCheck.rows[0].project_id);
+      }
+    }
 
     const row = await this.db.withUserTransaction(user.id, async (client) => {
       const existingRes = await client.query<TimesheetRow>(
@@ -424,12 +394,9 @@ export class TimesheetsService {
         );
       }
 
-      const nextProjectId = input.projectId ?? existing.project_id;
       const nextWeekStart = input.weekStart ?? existing.week_start;
       const nextHours = input.hours ?? Number(existing.hours);
 
-      // Require active project and weekly <= 80h cap (Audit #14)
-      await this.assertProjectActive(nextProjectId);
       await this.assertWeeklyHoursWithinCap(client, user.id, nextWeekStart, nextHours, id);
 
       const keys = Object.keys(patch);
@@ -461,7 +428,7 @@ export class TimesheetsService {
       return res.rows[0];
     });
 
-    await this.redis.bumpReportsVersion();
+    await this.redis.bumpReportsVersion('search');
     return this.hydrateTimesheet(row);
   }
 
@@ -530,7 +497,11 @@ export class TimesheetsService {
       return row;
     });
 
-    await this.redis.bumpReportsVersion();
+    if (beforeRow.status === 'rejected') {
+      await this.redis.bumpReportsVersion('projects', 'search');
+    } else {
+      await this.redis.bumpReportsVersion('search');
+    }
 
     const before = await this.hydrateTimesheet(beforeRow);
     await this.audit.record({
@@ -545,6 +516,15 @@ export class TimesheetsService {
   }
 
   async submitTimesheet(user: AuthUser, id: string): Promise<Timesheet> {
+    // Check active project on adminPool BEFORE opening appPool FOR UPDATE transaction.
+    const preCheck = await this.db.adminQuery<{ project_id: string }>(
+      'SELECT project_id FROM public.timesheets WHERE id = $1 AND employee_id = $2',
+      [id, user.id],
+    );
+    if (preCheck.rows[0]) {
+      await this.assertProjectActive(preCheck.rows[0].project_id);
+    }
+
     const row = await this.db.withUserTransaction(user.id, async (client) => {
       const existingRes = await client.query<TimesheetRow>(
         `SELECT ${TIMESHEET_COLUMNS}
@@ -564,8 +544,6 @@ export class TimesheetsService {
         );
       }
 
-      // Require active project and weekly <= 80h cap on submission (Audit #14)
-      await this.assertProjectActive(existing.project_id);
       await this.assertWeeklyHoursWithinCap(
         client,
         user.id,
@@ -680,12 +658,22 @@ export class TimesheetsService {
       return { beforeRow: existing, afterRow: res.rows[0] };
     });
 
-    await this.redis.bumpReportsVersion();
+    await this.redis.bumpReportsVersion('projects', 'hr', 'search');
 
-    const [before, after] = await Promise.all([
-      this.hydrateTimesheet(beforeRow),
-      this.hydrateTimesheet(afterRow),
+    const [names, codes] = await Promise.all([
+      fetchProfileNames(this.db, [beforeRow.employee_id]),
+      fetchProjectCodes(this.db, [beforeRow.project_id]),
     ]);
+    const before = toTimesheet(
+      beforeRow,
+      names.get(beforeRow.employee_id) ?? '',
+      codes.get(beforeRow.project_id) ?? '',
+    );
+    const after = toTimesheet(
+      afterRow,
+      names.get(afterRow.employee_id) ?? '',
+      codes.get(afterRow.project_id) ?? '',
+    );
 
     await this.audit.record({
       actor: user,
