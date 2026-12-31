@@ -90,7 +90,9 @@ export class HealthController {
       !isProd && isReady
         ? await Promise.all([
             this.outbox ? this.outbox.getQueueStats() : Promise.resolve(undefined),
-            this.bullmq ? this.bullmq.getQueueHealth() : Promise.resolve(undefined),
+            this.bullmq && redis === 'up'
+              ? this.bullmq.getQueueHealth()
+              : Promise.resolve(undefined),
           ])
         : [undefined, undefined];
 

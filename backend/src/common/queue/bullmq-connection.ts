@@ -68,3 +68,16 @@ export function parseBullMqConnection(
 
   return options;
 }
+
+/**
+ * Derive a fast-fail Redis connection config for BullMQ `Queue` producers so
+ * `queue.add()` / `getJobCounts()` fail immediately when Redis is down instead
+ * of buffering ghost jobs in RAM (leaving `maxRetriesPerRequest: null` on `Worker`).
+ */
+export function toBullMqQueueConnection(workerConn: RedisOptions): RedisOptions {
+  return {
+    ...workerConn,
+    enableOfflineQueue: false,
+    maxRetriesPerRequest: 1,
+  };
+}

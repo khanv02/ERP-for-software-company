@@ -13,7 +13,7 @@ import { dispatchOutboxEvent } from '../infra/outbox-dispatch.js';
 import { type OutboxEventRow, OutboxService } from '../infra/outbox.service.js';
 import { RedisService } from '../infra/redis.service.js';
 import { logError, logInfo, logWarn } from '../observability/logger.js';
-import { parseBullMqConnection } from './bullmq-connection.js';
+import { parseBullMqConnection, toBullMqQueueConnection } from './bullmq-connection.js';
 
 export const ERP_JOBS_QUEUE = 'erp-jobs';
 export const JOB_OUTBOX_DISPATCH = 'outbox.dispatch';
@@ -21,8 +21,7 @@ export const JOB_FX_WARM = 'fx.warm-cache';
 export const JOB_OVERDUE_AR_DIGEST = 'finance.overdue-ar-digest';
 export const JOB_PRUNE_OUTBOX = 'maintenance.prune-outbox';
 
-const ENQUEUE_TIMEOUT_MS = 2_000;
-const FX_WARM_EVERY_MS = 8 * 60 * 1000; // Refresh before 10m Redis TTL expires
+const FX_WARM_CRON = '*/8 * * * *'; // Refresh before 10m Redis TTL expires without firing at t=0
 const RETENTION_DEFAULTS = {
   removeOnComplete: { age: 3_600, count: 200 },
   removeOnFail: { age: 86_400, count: 500 },
@@ -69,6 +68,7 @@ export class BullMqService
 {
   private queue: Queue | null = null;
   private worker: Worker | null = null;
+  private schedulerInit: Promise<void> | null = null;
   private closing = false;
 
   constructor(
@@ -90,7 +90,7 @@ export class BullMqService
 
     try {
       this.queue = new Queue(ERP_JOBS_QUEUE, {
-        connection,
+        connection: toBullMqQueueConnection(connection),
         defaultJobOptions: {
           removeOnComplete: RETENTION_DEFAULTS.removeOnComplete,
           removeOnFail: RETENTION_DEFAULTS.removeOnFail,
@@ -128,7 +128,7 @@ export class BullMqService
       logInfo('bullmq.started', { queue: ERP_JOBS_QUEUE, concurrency });
 
       if (process.env.BULLMQ_SCHEDULERS_ENABLED !== 'false') {
-        void this.registerSchedulers().catch((err) => {
+        this.schedulerInit = this.registerSchedulers().catch((err) => {
           logWarn('bullmq.scheduler_register_failed', { err });
         });
       }
@@ -153,22 +153,22 @@ export class BullMqService
     await Promise.all([
       this.queue.upsertJobScheduler(
         'fx-warm-cache',
-        { every: FX_WARM_EVERY_MS },
+        { pattern: FX_WARM_CRON, tz: 'UTC' },
         { name: JOB_FX_WARM, opts: { ...scheduledOpts, priority: 10 } },
       ),
       this.queue.upsertJobScheduler(
         'overdue-ar-digest',
-        { pattern: overdueCron },
+        { pattern: overdueCron, tz: 'UTC' },
         { name: JOB_OVERDUE_AR_DIGEST, opts: { ...scheduledOpts, priority: 5 } },
       ),
       this.queue.upsertJobScheduler(
         'prune-outbox',
-        { pattern: '0 3 * * *' },
+        { pattern: '0 3 * * *', tz: 'UTC' },
         { name: JOB_PRUNE_OUTBOX, opts: { ...scheduledOpts, priority: 15 } },
       ),
     ]);
 
-    logInfo('bullmq.schedulers_registered', { overdueCron, fxEveryMs: FX_WARM_EVERY_MS });
+    logInfo('bullmq.schedulers_registered', { overdueCron, fxCron: FX_WARM_CRON });
   }
 
   isAvailable(): boolean {
@@ -178,21 +178,12 @@ export class BullMqService
   async enqueueOutboxEvent(event: OutboxEventRow): Promise<boolean> {
     if (!this.queue || this.closing) return false;
 
-    let timer: NodeJS.Timeout | undefined;
     try {
-      await Promise.race([
-        this.queue.add(JOB_OUTBOX_DISPATCH, event, getOutboxJobOptions(event)),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error('BullMQ enqueue timeout')), ENQUEUE_TIMEOUT_MS);
-          timer.unref();
-        }),
-      ]);
+      await this.queue.add(JOB_OUTBOX_DISPATCH, event, getOutboxJobOptions(event));
       return true;
     } catch (err) {
       logWarn('bullmq.enqueue_fallback', { eventId: event.id, err });
       return false;
-    } finally {
-      if (timer) clearTimeout(timer);
     }
   }
 
@@ -226,15 +217,27 @@ export class BullMqService
       cnt: number;
       total_usd: string | number;
       max_days_overdue: number;
+      top_counterparties: string[];
     }>(
-      `SELECT
-         count(*)::int AS cnt,
-         coalesce(sum(total_usd), 0)::numeric(18, 2) AS total_usd,
-         coalesce(max((CURRENT_DATE - due_date)::int), 0)::int AS max_days_overdue
-       FROM public.invoices
-       WHERE direction = 'ar'
-         AND status = 'approved'
-         AND due_date < CURRENT_DATE`,
+      `WITH overdue AS (
+         SELECT counterparty, total_usd, (CURRENT_DATE - due_date)::int AS days_overdue
+         FROM public.invoices
+         WHERE direction = 'ar'
+           AND status = 'approved'
+           AND due_date < CURRENT_DATE
+       ),
+       top_cp AS (
+         SELECT counterparty
+         FROM overdue
+         GROUP BY counterparty
+         ORDER BY sum(total_usd) DESC, counterparty ASC
+         LIMIT 3
+       )
+       SELECT
+         (SELECT count(*)::int FROM overdue) AS cnt,
+         (SELECT coalesce(sum(total_usd), 0)::numeric(18, 2) FROM overdue) AS total_usd,
+         (SELECT coalesce(max(days_overdue), 0)::int FROM overdue) AS max_days_overdue,
+         coalesce((SELECT array_agg(counterparty) FROM top_cp), '{}') AS top_counterparties`,
     );
 
     const row = summaryRes.rows[0];
@@ -243,30 +246,27 @@ export class BullMqService
       return { count: 0, enqueued: false };
     }
 
-    const dedup = await this.redis.setNx(`idem:digest:ar:${todayIso}`, '1', 86_400);
+    const dedupKey = `idem:digest:ar:${todayIso}`;
+    const dedup = await this.redis.setNx(dedupKey, '1', 86_400);
     if (dedup === 'exists') {
       return { count, enqueued: false };
     }
-
-    const topRes = await this.db.adminQuery<{ counterparty: string }>(
-      `SELECT counterparty
-       FROM public.invoices
-       WHERE direction = 'ar'
-         AND status = 'approved'
-         AND due_date < CURRENT_DATE
-       GROUP BY counterparty
-       ORDER BY sum(total_usd) DESC
-       LIMIT 3`,
-    );
 
     const text = buildOverdueArDigestText({
       count,
       totalUsd: Number(row?.total_usd ?? 0),
       maxDaysOverdue: Number(row?.max_days_overdue ?? 0),
-      topCounterparties: topRes.rows.map((r) => r.counterparty),
+      topCounterparties: Array.isArray(row?.top_counterparties) ? row.top_counterparties : [],
     });
 
-    await this.outbox.enqueue('slack.alert', { text });
+    try {
+      await this.outbox.enqueue('slack.alert', { text });
+    } catch (err) {
+      if (dedup === 'acquired') {
+        await this.redis.del(dedupKey);
+      }
+      throw err;
+    }
     this.outbox.nudge();
     return { count, enqueued: true };
   }
@@ -300,11 +300,20 @@ export class BullMqService
   private async closeResources(): Promise<void> {
     if (this.closing) return;
     this.closing = true;
+    const schedulerInit = this.schedulerInit;
     const worker = this.worker;
     const queue = this.queue;
+    this.schedulerInit = null;
     this.worker = null;
     this.queue = null;
 
+    if (schedulerInit) {
+      try {
+        await schedulerInit;
+      } catch {
+        // Already logged inside onModuleInit
+      }
+    }
     try {
       if (worker) await worker.close();
     } catch (err) {
