@@ -66,7 +66,14 @@ export class UsersController {
     @CurrentUser() user: AuthUser,
     @Body(new ZodValidationPipe(inviteUserSchema)) body: InviteUserInput,
   ) {
-    return { data: await this.adminService.inviteUser(user, body) };
+    const { user: created, temporaryPassword } = await this.adminService.inviteUserWithMeta(
+      user,
+      body,
+    );
+    return {
+      data: created,
+      ...(temporaryPassword ? { meta: { temporaryPassword } } : {}),
+    };
   }
 
   @Patch(':id')

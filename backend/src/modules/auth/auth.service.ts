@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type { CookieOptions } from 'express';
 import jwt, { type JwtPayload, type SignOptions } from 'jsonwebtoken';
@@ -87,10 +88,11 @@ export class AuthService {
   signSessionToken(
     profile: Pick<Profile, 'id' | 'email' | 'role'>,
     iatMs = Date.now(),
+    jti = randomUUID(),
   ): string {
     const expiresIn = (process.env.JWT_EXPIRES_IN || '7d') as SignOptions['expiresIn'];
     return jwt.sign(
-      { sub: profile.id, email: profile.email, role: profile.role, iatMs },
+      { sub: profile.id, email: profile.email, role: profile.role, iatMs, jti },
       getJwtSecret(),
       { algorithm: 'HS256', expiresIn },
     );
@@ -100,19 +102,66 @@ export class AuthService {
     return SESSION_COOKIE_NAME;
   }
 
-  /** Best-effort revocation of an incoming session token on logout. */
+  /**
+   * Revoke an incoming session token on logout.
+   * Revokes only the token's `jti` when present (single-device logout);
+   * falls back to user-wide revocation for legacy tokens without `jti`.
+   */
   async revokeToken(token: string | null): Promise<void> {
     if (!token) return;
     try {
       const verified = jwt.verify(token, getJwtSecret(), {
         algorithms: ['HS256'],
-      }) as JwtPayload | string;
-      if (typeof verified !== 'string' && typeof verified.sub === 'string' && verified.sub.length > 0) {
+      }) as (JwtPayload & { jti?: string }) | string;
+      if (typeof verified === 'string') return;
+      const jti = typeof verified.jti === 'string' && verified.jti.trim().length > 0
+        ? verified.jti.trim()
+        : null;
+      if (jti && typeof this.redis.revokeTokenJti === 'function') {
+        const remainingSec =
+          typeof verified.exp === 'number'
+            ? Math.max(1, Math.ceil(verified.exp - Date.now() / 1000))
+            : Math.ceil(SESSION_MAX_AGE_MS / 1000);
+        await this.redis.revokeTokenJti(jti, remainingSec);
+        return;
+      }
+      if (typeof verified.sub === 'string' && verified.sub.length > 0) {
         await this.redis.revokeUserSessions(verified.sub);
       }
     } catch {
       // Ignore already-invalid or expired tokens during logout
     }
+  }
+
+  /**
+   * Revoke every active session across all devices (PostgreSQL-persisted + Redis).
+   */
+  async logoutAll(authUser: AuthUser): Promise<void> {
+    const revokedMs = await this.db.withAdminTransaction(async (client) => {
+      const res = await client.query<{ revoked_ms: string }>(
+        `UPDATE public.users
+         SET sessions_revoked_at = now(), updated_at = now()
+         WHERE id = $1
+         RETURNING floor(extract(epoch from sessions_revoked_at) * 1000)::bigint AS revoked_ms`,
+        [authUser.id],
+      );
+      const ms = Number(res.rows[0]?.revoked_ms ?? Date.now());
+      await this.audit.record(
+        {
+          actor: { id: authUser.id, email: authUser.email, role: authUser.role },
+          action: 'auth.logout_all',
+          entityType: 'auth',
+          entityId: authUser.id,
+        },
+        client,
+      );
+      return ms;
+    });
+
+    await Promise.all([
+      this.redis.revokeUserSessions(authUser.id, revokedMs),
+      this.redis.invalidateAuthProfile(authUser.id),
+    ]);
   }
 
   async login(
@@ -195,7 +244,7 @@ export class AuthService {
     authUser: AuthUser,
     input: ChangePasswordInput,
   ): Promise<{ user: Profile; token: string }> {
-    const { user: updatedUser, activated } = await this.db.withAdminTransaction(async (client) => {
+    const { user: updatedUser, activated, revokedMs } = await this.db.withAdminTransaction(async (client) => {
       const res = await client.query<AuthLookupRow>(
         `SELECT
            u.id,
@@ -256,10 +305,14 @@ export class AuthService {
       }
 
       const newHash = await hashPassword(input.newPassword);
-      await client.query(
-        'UPDATE public.users SET password_hash = $1, updated_at = now() WHERE id = $2',
+      const revRes = await client.query<{ revoked_ms: string }>(
+        `UPDATE public.users
+         SET password_hash = $1, sessions_revoked_at = now(), updated_at = now()
+         WHERE id = $2
+         RETURNING floor(extract(epoch from sessions_revoked_at) * 1000)::bigint AS revoked_ms`,
         [newHash, authUser.id],
       );
+      const dbRevokedMs = Number(revRes.rows[0]?.revoked_ms ?? Date.now());
 
       const wasInvited = row.status === 'invited';
       if (wasInvited) {
@@ -270,7 +323,19 @@ export class AuthService {
         row.status = 'active';
       }
 
-      return { user: toProfile(row), activated: wasInvited };
+      const profile = toProfile(row);
+      await this.audit.record(
+        {
+          actor: { id: profile.id, email: profile.email, role: profile.role },
+          action: 'auth.change_password',
+          entityType: 'auth',
+          entityId: profile.id,
+          afterData: { status: profile.status },
+        },
+        client,
+      );
+
+      return { user: profile, activated: wasInvited, revokedMs: dbRevokedMs };
     });
 
     // Invalidate cached profile (e.g. invited -> active), bump reports if headcount changed, and revoke older tokens
@@ -278,17 +343,8 @@ export class AuthService {
     if (activated) {
       await this.redis.bumpReportsVersion();
     }
-    const now = Date.now();
-    await this.redis.revokeUserSessions(authUser.id, now);
-    const token = this.signSessionToken(updatedUser, now);
-
-    await this.audit.record({
-      actor: { id: updatedUser.id, email: updatedUser.email, role: updatedUser.role },
-      action: 'auth.change_password',
-      entityType: 'auth',
-      entityId: updatedUser.id,
-      afterData: { status: updatedUser.status },
-    });
+    await this.redis.revokeUserSessions(authUser.id, revokedMs);
+    const token = this.signSessionToken(updatedUser, Math.max(Date.now(), revokedMs + 1));
 
     return { user: updatedUser, token };
   }

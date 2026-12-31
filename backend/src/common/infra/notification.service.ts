@@ -1,10 +1,18 @@
 import { Injectable } from '@nestjs/common';
+import { logError } from '../observability/logger.js';
 
 export interface InviteEmailInput {
   to: string;
   fullName: string;
   role: string;
   temporaryPassword?: string;
+}
+
+export type DeliveryOutcome = 'delivered' | 'unconfigured' | 'retryable' | 'permanent';
+
+export interface DeliveryResult {
+  outcome: DeliveryOutcome;
+  error?: string;
 }
 
 function escapeHtml(raw: string): string {
@@ -16,22 +24,30 @@ function escapeHtml(raw: string): string {
     .replaceAll("'", '&#39;');
 }
 
+function classifyHttpStatus(status: number): DeliveryOutcome {
+  if (status >= 200 && status < 300) return 'delivered';
+  if (status === 408 || status === 429 || status >= 500) return 'retryable';
+  return 'permanent';
+}
+
 /**
  * Outbound notifications via Resend (email) and Slack Incoming Webhook.
- * Uses native fetch with a short timeout and never throws into committed mutations.
+ * Uses native fetch with a short timeout and returns structured delivery outcomes
+ * for the PostgreSQL transactional outbox worker.
  */
 @Injectable()
 export class NotificationService {
-  // shortcut: fire-and-forget HTTP delivery; move to BullMQ on Redis when delivery retries/auditing are needed
-  async sendInviteEmail(input: InviteEmailInput): Promise<boolean> {
+  async deliverInviteEmail(input: InviteEmailInput): Promise<DeliveryResult> {
     const apiKey = process.env.RESEND_API_KEY?.trim();
-    if (!apiKey) return false;
+    if (!apiKey) {
+      return { outcome: 'unconfigured', error: 'RESEND_API_KEY not configured' };
+    }
 
     const from = process.env.RESEND_FROM_EMAIL?.trim() || 'ERP <onboarding@resend.dev>';
     const loginUrl = `${(process.env.FRONTEND_URL || 'http://localhost:3000').replace(/\/+$/, '')}/login`;
     const pwdBlock = input.temporaryPassword
       ? `<p>Temporary password: <code>${escapeHtml(input.temporaryPassword)}</code> (you will be asked to set a new password on first sign-in).</p>`
-      : '<p>Sign in with the credentials provided by your administrator.</p>';
+      : '<p>Sign in with the credentials provided by your administrator. You will be asked to set a new password on first sign-in.</p>';
 
     try {
       const res = await fetch('https://api.resend.com/emails', {
@@ -49,19 +65,30 @@ export class NotificationService {
         signal: AbortSignal.timeout(5000),
       });
       if (!res.ok) {
-        console.error(`Resend invite email failed (${res.status})`);
-        return false;
+        const outcome = classifyHttpStatus(res.status);
+        logError('notification.resend_failed', { status: res.status, outcome });
+        return { outcome, error: `Resend HTTP ${res.status}` };
       }
-      return true;
+      return { outcome: 'delivered' };
     } catch (err) {
-      console.error('Resend invite email error:', err);
-      return false;
+      logError('notification.resend_error', { err });
+      return {
+        outcome: 'retryable',
+        error: err instanceof Error ? err.message : String(err),
+      };
     }
   }
 
-  async sendSlackAlert(text: string): Promise<boolean> {
+  async sendInviteEmail(input: InviteEmailInput): Promise<boolean> {
+    const result = await this.deliverInviteEmail(input);
+    return result.outcome === 'delivered';
+  }
+
+  async deliverSlackAlert(text: string): Promise<DeliveryResult> {
     const webhookUrl = process.env.SLACK_WEBHOOK_URL?.trim();
-    if (!webhookUrl) return false;
+    if (!webhookUrl) {
+      return { outcome: 'unconfigured', error: 'SLACK_WEBHOOK_URL not configured' };
+    }
 
     try {
       const res = await fetch(webhookUrl, {
@@ -71,13 +98,22 @@ export class NotificationService {
         signal: AbortSignal.timeout(5000),
       });
       if (!res.ok) {
-        console.error(`Slack webhook failed (${res.status})`);
-        return false;
+        const outcome = classifyHttpStatus(res.status);
+        logError('notification.slack_failed', { status: res.status, outcome });
+        return { outcome, error: `Slack HTTP ${res.status}` };
       }
-      return true;
+      return { outcome: 'delivered' };
     } catch (err) {
-      console.error('Slack webhook error:', err);
-      return false;
+      logError('notification.slack_error', { err });
+      return {
+        outcome: 'retryable',
+        error: err instanceof Error ? err.message : String(err),
+      };
     }
+  }
+
+  async sendSlackAlert(text: string): Promise<boolean> {
+    const result = await this.deliverSlackAlert(text);
+    return result.outcome === 'delivered';
   }
 }

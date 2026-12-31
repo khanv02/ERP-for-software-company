@@ -22,7 +22,7 @@ import {
   assertNonEmptyPatch,
   throwStatusTransitionError,
 } from '../../common/http/errors.js';
-import { NotificationService } from '../../common/infra/notification.service.js';
+import { OutboxService } from '../../common/infra/outbox.service.js';
 import { RedisService } from '../../common/infra/redis.service.js';
 
 export interface InvoiceRow {
@@ -113,7 +113,7 @@ export class TransactionsService {
     @Inject(DatabaseService) private readonly db: DatabaseService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(RedisService) private readonly redis: RedisService,
-    @Inject(NotificationService) private readonly notifications: NotificationService,
+    @Inject(OutboxService) private readonly outbox: OutboxService,
   ) {}
 
   /**
@@ -360,31 +360,38 @@ export class TransactionsService {
         'SELECT * FROM public.rpc_approve_invoice($1, $2)',
         [id, user.id],
       );
-      return { before: beforeInv, after: toInvoice(res.rows[0]) };
+      const afterInv = toInvoice(res.rows[0]);
+      if (beforeInv?.status !== afterInv.status) {
+        await this.audit.record(
+          {
+            actor: user,
+            action: 'invoice.approve',
+            entityType: 'invoice',
+            entityId: id,
+            beforeData: beforeInv as unknown as Record<string, unknown> | null,
+            afterData: afterInv as unknown as Record<string, unknown>,
+          },
+          client,
+        );
+        await this.outbox.enqueue(
+          'slack.alert',
+          {
+            text: `[ERP] Invoice \`${afterInv.invoiceNo}\` (${afterInv.direction.toUpperCase()} $${afterInv.totalUsd.toFixed(2)}) approved by ${user.email}.`,
+          },
+          client,
+        );
+      }
+      return { before: beforeInv, after: afterInv };
     });
 
     await this.redis.bumpReportsVersion('finance', 'projects', 'search');
-
-    if (before?.status !== after.status) {
-      await this.audit.record({
-        actor: user,
-        action: 'invoice.approve',
-        entityType: 'invoice',
-        entityId: id,
-        beforeData: before as unknown as Record<string, unknown> | null,
-        afterData: after as unknown as Record<string, unknown>,
-      });
-      void this.notifications.sendSlackAlert(
-        `[ERP] Invoice \`${after.invoiceNo}\` (${after.direction.toUpperCase()} $${after.totalUsd.toFixed(2)}) approved by ${user.email}.`,
-      );
-    }
 
     return after;
   }
 
   async payInvoice(user: AuthUser, id: string): Promise<Invoice> {
     // rpc_pay_invoice is admin-only per DB least-privilege grants (#15)
-    const { before, after } = await this.db.withAdminTransaction(async (client) => {
+    const { after } = await this.db.withAdminTransaction(async (client) => {
       const prevRes = await client.query<InvoiceRow>(
         `SELECT ${INVOICE_COLUMNS} FROM public.invoices WHERE id = $1`,
         [id],
@@ -395,24 +402,31 @@ export class TransactionsService {
         'SELECT * FROM public.rpc_pay_invoice($1, $2)',
         [id, user.id],
       );
-      return { before: beforeInv, after: toInvoice(res.rows[0]) };
+      const afterInv = toInvoice(res.rows[0]);
+      if (beforeInv?.status !== afterInv.status) {
+        await this.audit.record(
+          {
+            actor: user,
+            action: 'invoice.pay',
+            entityType: 'invoice',
+            entityId: id,
+            beforeData: beforeInv as unknown as Record<string, unknown> | null,
+            afterData: afterInv as unknown as Record<string, unknown>,
+          },
+          client,
+        );
+        await this.outbox.enqueue(
+          'slack.alert',
+          {
+            text: `[ERP] Invoice \`${afterInv.invoiceNo}\` ($${afterInv.totalUsd.toFixed(2)}) marked paid by ${user.email}.`,
+          },
+          client,
+        );
+      }
+      return { before: beforeInv, after: afterInv };
     });
 
     await this.redis.bumpReportsVersion('finance', 'projects', 'search');
-
-    if (before?.status !== after.status) {
-      await this.audit.record({
-        actor: user,
-        action: 'invoice.pay',
-        entityType: 'invoice',
-        entityId: id,
-        beforeData: before as unknown as Record<string, unknown> | null,
-        afterData: after as unknown as Record<string, unknown>,
-      });
-      void this.notifications.sendSlackAlert(
-        `[ERP] Invoice \`${after.invoiceNo}\` ($${after.totalUsd.toFixed(2)}) marked paid by ${user.email}.`,
-      );
-    }
 
     return after;
   }
@@ -423,7 +437,7 @@ export class TransactionsService {
     body: CreditNoteInput,
   ): Promise<Invoice> {
     // rpc_reverse_invoice is admin-only per DB least-privilege grants (#15)
-    const { before, after } = await this.db.withAdminTransaction(async (client) => {
+    const { after } = await this.db.withAdminTransaction(async (client) => {
       const prevRes = await client.query<InvoiceRow>(
         `SELECT ${INVOICE_COLUMNS} FROM public.invoices WHERE id = $1`,
         [id],
@@ -434,22 +448,25 @@ export class TransactionsService {
         'SELECT * FROM public.rpc_reverse_invoice($1, $2, $3)',
         [id, user.id, body.reason],
       );
-      return { before: beforeInv, after: toInvoice(res.rows[0]) };
+      const afterInv = toInvoice(res.rows[0]);
+      if (beforeInv?.status !== afterInv.status) {
+        await this.audit.record(
+          {
+            actor: user,
+            action: 'invoice.credit_note',
+            entityType: 'invoice',
+            entityId: id,
+            beforeData: beforeInv as unknown as Record<string, unknown> | null,
+            afterData: afterInv as unknown as Record<string, unknown>,
+            metadata: { reason: body.reason },
+          },
+          client,
+        );
+      }
+      return { before: beforeInv, after: afterInv };
     });
 
     await this.redis.bumpReportsVersion('finance', 'projects', 'search');
-
-    if (before?.status !== after.status) {
-      await this.audit.record({
-        actor: user,
-        action: 'invoice.credit_note',
-        entityType: 'invoice',
-        entityId: id,
-        beforeData: before as unknown as Record<string, unknown> | null,
-        afterData: after as unknown as Record<string, unknown>,
-        metadata: { reason: body.reason },
-      });
-    }
 
     return after;
   }
@@ -497,18 +514,21 @@ export class TransactionsService {
         [entryId],
       );
       const linesByEntry = await this.fetchJournalLinesByEntries(client, [entryId]);
-      return toJournalEntry(entryRes.rows[0], linesByEntry.get(entryId) ?? []);
+      const entry = toJournalEntry(entryRes.rows[0], linesByEntry.get(entryId) ?? []);
+      await this.audit.record(
+        {
+          actor: user,
+          action: 'journal_entry.create',
+          entityType: 'journal_entry',
+          entityId: entry.id,
+          afterData: entry as unknown as Record<string, unknown>,
+        },
+        client,
+      );
+      return entry;
     });
 
     await this.redis.bumpReportsVersion('finance', 'projects', 'search');
-
-    await this.audit.record({
-      actor: user,
-      action: 'journal_entry.create',
-      entityType: 'journal_entry',
-      entityId: created.id,
-      afterData: created as unknown as Record<string, unknown>,
-    });
 
     return created;
   }

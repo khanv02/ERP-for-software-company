@@ -1,5 +1,6 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
 import type { PoolClient } from 'pg';
+import { logError } from '../observability/logger.js';
 
 export class AppException extends HttpException {
   constructor(
@@ -154,12 +155,24 @@ export function handlePgError(error: unknown): never {
           'DEADLOCK_DETECTED',
           'Concurrent update conflict; please retry',
         );
+      case '55P03':
+        throw new AppException(
+          HttpStatus.CONFLICT,
+          'LOCK_TIMEOUT',
+          'Resource is locked by another operation; please retry',
+        );
+      case '57014':
+        throw new AppException(
+          HttpStatus.GATEWAY_TIMEOUT,
+          'QUERY_TIMEOUT',
+          'Database query timed out; please narrow your request and retry',
+        );
       default:
         break;
     }
   }
 
-  console.error('Unhandled PostgreSQL error:', error);
+  logError('db.unhandled_error', { err: error });
   throw new AppException(
     HttpStatus.INTERNAL_SERVER_ERROR,
     'DATABASE_ERROR',

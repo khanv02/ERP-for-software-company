@@ -13,8 +13,10 @@ import { DatabaseService } from '../infra/database.service.js';
 import { ALLOW_INVITED_KEY, IS_PUBLIC_KEY } from './decorators.js';
 import { AppException } from '../http/errors.js';
 import { AUTH_PROFILE_KEY, RedisService } from '../infra/redis.service.js';
+import { setRequestActor } from '../observability/request-context.js';
+import { extractSessionToken, SESSION_COOKIE_NAME } from './token.js';
 
-export const SESSION_COOKIE_NAME = 'erp_session';
+export { SESSION_COOKIE_NAME };
 
 const AUTH_PROFILE_TTL_SEC = 180;
 
@@ -44,6 +46,7 @@ interface AuthProfileRow {
   status: Profile['status'];
   user_is_active: boolean;
   permissions?: PermissionCode[];
+  sessions_revoked_at_ms?: number | string | null;
 }
 
 @Injectable()
@@ -62,17 +65,18 @@ export class JwtAuthGuard implements CanActivate {
     if (isPublic) return true;
 
     const req = context.switchToHttp().getRequest<AuthenticatedRequest>();
-    const token = this.extractToken(req);
+    const token = extractSessionToken(req);
     if (!token) {
       throw new AppException(HttpStatus.UNAUTHORIZED, 'UNAUTHORIZED', 'Authentication required');
     }
 
     let userId: string;
     let tokenIssuedAtMs: number | undefined;
+    let jti: string | undefined;
     try {
       const verified = jwt.verify(token, getJwtSecret(), {
         algorithms: ['HS256'],
-      }) as (JwtPayload & { iatMs?: number }) | string;
+      }) as (JwtPayload & { iatMs?: number; jti?: string }) | string;
 
       if (
         typeof verified === 'string' ||
@@ -82,6 +86,10 @@ export class JwtAuthGuard implements CanActivate {
         throw new Error('Invalid subject');
       }
       userId = verified.sub;
+      jti =
+        typeof verified.jti === 'string' && verified.jti.trim().length > 0
+          ? verified.jti.trim()
+          : undefined;
       tokenIssuedAtMs =
         typeof verified.iatMs === 'number'
           ? verified.iatMs
@@ -93,10 +101,20 @@ export class JwtAuthGuard implements CanActivate {
     }
 
     const profileKey = AUTH_PROFILE_KEY(userId);
-    const [revokedBefore, cachedProfile] = await Promise.all([
+    const [revokedBefore, jtiRevoked, cachedProfile] = await Promise.all([
       this.redis.getUserRevokedBefore(userId),
+      jti && typeof this.redis.isTokenJtiRevoked === 'function'
+        ? this.redis.isTokenJtiRevoked(jti)
+        : Promise.resolve(false),
       this.redis.getJson<AuthProfileRow>(profileKey),
     ]);
+    if (jtiRevoked) {
+      throw new AppException(
+        HttpStatus.UNAUTHORIZED,
+        'SESSION_REVOKED',
+        'Session has been revoked; please sign in again',
+      );
+    }
     if (
       revokedBefore !== null &&
       tokenIssuedAtMs !== undefined &&
@@ -119,12 +137,13 @@ export class JwtAuthGuard implements CanActivate {
            p.role,
            p.status,
            u.is_active AS user_is_active,
+           floor(extract(epoch from u.sessions_revoked_at) * 1000)::bigint AS sessions_revoked_at_ms,
            coalesce(array_agg(rp.permission_code ORDER BY rp.permission_code) FILTER (WHERE rp.permission_code IS NOT NULL), '{}') AS permissions
          FROM public.profiles p
          JOIN public.users u ON u.id = p.id
          LEFT JOIN public.role_permissions rp ON rp.role_slug = p.role
          WHERE p.id = $1
-         GROUP BY p.id, p.email, p.role, p.status, u.is_active`,
+         GROUP BY p.id, p.email, p.role, p.status, u.is_active, u.sessions_revoked_at`,
         [userId],
       );
       profile = res.rows[0] ?? null;
@@ -135,6 +154,27 @@ export class JwtAuthGuard implements CanActivate {
 
     if (!profile || !isUserRole(profile.role)) {
       throw new AppException(HttpStatus.FORBIDDEN, 'FORBIDDEN', 'User profile not provisioned');
+    }
+
+    const dbRevokedMs =
+      profile.sessions_revoked_at_ms !== null && profile.sessions_revoked_at_ms !== undefined
+        ? Number(profile.sessions_revoked_at_ms)
+        : null;
+    const validDbRevokedMs = dbRevokedMs !== null && Number.isFinite(dbRevokedMs) ? dbRevokedMs : null;
+    const effectiveRevokedBefore = Math.max(revokedBefore ?? -1, validDbRevokedMs ?? -1);
+    if (
+      effectiveRevokedBefore >= 0 &&
+      tokenIssuedAtMs !== undefined &&
+      tokenIssuedAtMs < effectiveRevokedBefore
+    ) {
+      if (revokedBefore === null && validDbRevokedMs !== null) {
+        await this.redis.revokeUserSessions(userId, validDbRevokedMs);
+      }
+      throw new AppException(
+        HttpStatus.UNAUTHORIZED,
+        'SESSION_REVOKED',
+        'Session has been revoked; please sign in again',
+      );
     }
 
     if (profile.status === 'inactive' || !profile.user_is_active) {
@@ -161,22 +201,8 @@ export class JwtAuthGuard implements CanActivate {
       status: profile.status,
       permissions: Array.isArray(profile.permissions) ? profile.permissions : [],
     };
+    setRequestActor(profile.id, profile.role);
 
     return true;
-  }
-
-  private extractToken(req: AuthenticatedRequest): string | null {
-    const cookieToken = req.cookies?.[SESSION_COOKIE_NAME];
-    if (typeof cookieToken === 'string' && cookieToken.trim().length > 0) {
-      return cookieToken.trim();
-    }
-
-    const authHeader = req.headers.authorization;
-    if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
-      const bearer = authHeader.slice(7).trim();
-      if (bearer.length > 0) return bearer;
-    }
-
-    return null;
   }
 }

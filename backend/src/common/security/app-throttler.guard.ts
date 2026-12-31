@@ -8,24 +8,10 @@ import {
   type ThrottlerStorage,
 } from '@nestjs/throttler';
 import jwt, { type JwtPayload } from 'jsonwebtoken';
-import { getJwtSecret, SESSION_COOKIE_NAME } from './jwt-auth.guard.js';
+import { getJwtSecret } from './jwt-auth.guard.js';
+import { extractSessionToken } from './token.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function extractTokenFromRawReq(req: Record<string, unknown>): string | null {
-  const cookies = req.cookies as Record<string, unknown> | undefined;
-  const cookieToken = cookies?.[SESSION_COOKIE_NAME];
-  if (typeof cookieToken === 'string' && cookieToken.trim().length > 0) {
-    return cookieToken.trim();
-  }
-  const headers = req.headers as Record<string, unknown> | undefined;
-  const authHeader = headers?.authorization;
-  if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
-    const bearer = authHeader.slice(7).trim();
-    if (bearer.length > 0) return bearer;
-  }
-  return null;
-}
 
 @Injectable()
 export class AppThrottlerGuard extends ThrottlerGuard {
@@ -38,7 +24,9 @@ export class AppThrottlerGuard extends ThrottlerGuard {
   }
 
   protected override async getTracker(req: Record<string, unknown>): Promise<string> {
-    const token = extractTokenFromRawReq(req);
+    const token = extractSessionToken(
+      req as { cookies?: unknown; headers?: { authorization?: unknown } },
+    );
     if (token) {
       try {
         const verified = jwt.verify(token, getJwtSecret(), {

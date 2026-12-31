@@ -1,7 +1,8 @@
-import { Module } from '@nestjs/common';
+import { type MiddlewareConsumer, Module, type NestModule } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { AllExceptionsFilter } from './common/http/all-exceptions.filter.js';
+import { RequestContextMiddleware } from './common/observability/request-context.middleware.js';
 import { AppThrottlerGuard } from './common/security/app-throttler.guard.js';
 import { DatabaseModule } from './common/infra/database.module.js';
 import { JwtAuthGuard } from './common/security/jwt-auth.guard.js';
@@ -46,4 +47,8 @@ import { TransactionsModule } from './modules/transactions/transactions.module.j
     { provide: APP_GUARD, useClass: RolesGuard },
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    consumer.apply(RequestContextMiddleware).forRoutes('*');
+  }
+}

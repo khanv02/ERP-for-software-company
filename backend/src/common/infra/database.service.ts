@@ -1,6 +1,7 @@
 import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import pg, { type Pool as PgPool, type PoolClient, type QueryResult, type QueryResultRow } from 'pg';
 import { handlePgError } from '../http/errors.js';
+import { recordDbQueryTiming } from '../observability/request-context.js';
 
 const { Pool, types } = pg;
 
@@ -40,12 +41,17 @@ export class DatabaseService implements OnModuleDestroy {
       throw new Error('Missing DATABASE_ADMIN_URL environment variable');
     }
 
+    const lockTimeoutMs = Math.max(500, Number(process.env.PG_LOCK_TIMEOUT_MS ?? 3_000));
+    const statementTimeoutMs = Math.max(1_000, Number(process.env.PG_STATEMENT_TIMEOUT_MS ?? 10_000));
+    const idleInTxTimeoutMs = Math.max(1_000, Number(process.env.PG_IDLE_IN_TX_TIMEOUT_MS ?? 15_000));
+    const pgOptions = `-c timezone=UTC -c lock_timeout=${lockTimeoutMs} -c statement_timeout=${statementTimeoutMs} -c idle_in_transaction_session_timeout=${idleInTxTimeoutMs}`;
+
     this.appPool = new Pool({
       connectionString: appUrl,
       max: Number(process.env.PG_POOL_MAX ?? 20),
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 5_000,
-      options: '-c timezone=UTC',
+      options: pgOptions,
     });
 
     this.adminPool = new Pool({
@@ -53,7 +59,7 @@ export class DatabaseService implements OnModuleDestroy {
       max: Number(process.env.PG_ADMIN_POOL_MAX ?? 10),
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 5_000,
-      options: '-c timezone=UTC',
+      options: pgOptions,
     });
   }
 
@@ -65,6 +71,7 @@ export class DatabaseService implements OnModuleDestroy {
     userId: string,
     fn: (client: PoolClient) => Promise<T>,
   ): Promise<T> {
+    const startNs = process.hrtime.bigint();
     const client = await this.appPool.connect();
     try {
       await client.query('BEGIN');
@@ -80,6 +87,7 @@ export class DatabaseService implements OnModuleDestroy {
       }
       handlePgError(error);
     } finally {
+      recordDbQueryTiming(Number(process.hrtime.bigint() - startNs) / 1_000_000);
       client.release();
     }
   }
@@ -90,6 +98,7 @@ export class DatabaseService implements OnModuleDestroy {
    * least-privilege directory projections, and SECURITY DEFINER SQL RPCs.
    */
   async withAdminTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+    const startNs = process.hrtime.bigint();
     const client = await this.adminPool.connect();
     try {
       await client.query('BEGIN');
@@ -104,6 +113,7 @@ export class DatabaseService implements OnModuleDestroy {
       }
       handlePgError(error);
     } finally {
+      recordDbQueryTiming(Number(process.hrtime.bigint() - startNs) / 1_000_000);
       client.release();
     }
   }
@@ -113,11 +123,29 @@ export class DatabaseService implements OnModuleDestroy {
     text: string,
     params: unknown[] = [],
   ): Promise<QueryResult<R>> {
+    const startNs = process.hrtime.bigint();
     try {
       return await this.adminPool.query<R>(text, params);
     } catch (error) {
       handlePgError(error);
+    } finally {
+      recordDbQueryTiming(Number(process.hrtime.bigint() - startNs) / 1_000_000);
     }
+  }
+
+  getPoolStats() {
+    return {
+      app: {
+        total: this.appPool.totalCount,
+        idle: this.appPool.idleCount,
+        waiting: this.appPool.waitingCount,
+      },
+      admin: {
+        total: this.adminPool.totalCount,
+        idle: this.adminPool.idleCount,
+        waiting: this.adminPool.waitingCount,
+      },
+    };
   }
 
   async onModuleDestroy(): Promise<void> {

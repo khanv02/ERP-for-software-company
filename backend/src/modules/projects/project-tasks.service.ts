@@ -195,21 +195,23 @@ export class ProjectTasksService {
           user.id,
         ],
       );
-      return res.rows[0];
+      const taskRow = res.rows[0];
+      await this.audit.record(
+        {
+          actor: user,
+          action: 'task.create',
+          entityType: 'project_task',
+          entityId: taskRow.id,
+          afterData: taskRow as unknown as Record<string, unknown>,
+        },
+        client,
+      );
+      return taskRow;
     });
 
     await this.redis.bumpReportsVersion('search');
 
-    const created = await this.hydrateTask(row);
-    await this.audit.record({
-      actor: user,
-      action: 'task.create',
-      entityType: 'project_task',
-      entityId: created.id,
-      afterData: created as unknown as Record<string, unknown>,
-    });
-
-    return created;
+    return this.hydrateTask(row);
   }
 
   async updateTask(
@@ -328,6 +330,17 @@ export class ProjectTasksService {
         }
         throw new AppException(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'Task not found');
       }
+      await this.audit.record(
+        {
+          actor: user,
+          action: 'task.update',
+          entityType: 'project_task',
+          entityId: id,
+          beforeData: existing as unknown as Record<string, unknown>,
+          afterData: updated as unknown as Record<string, unknown>,
+        },
+        client,
+      );
       return { beforeRow: existing, afterRow: updated };
     });
 
@@ -340,27 +353,11 @@ export class ProjectTasksService {
       fetchProjectCodes(this.db, [beforeRow.project_id, afterRow.project_id]),
       fetchProfileNames(this.db, assigneeIds),
     ]);
-    const before = toProjectTask(
-      beforeRow,
-      codes.get(beforeRow.project_id) ?? '',
-      beforeRow.assignee_id ? (names.get(beforeRow.assignee_id) ?? '') : '',
-    );
-    const after = toProjectTask(
+    return toProjectTask(
       afterRow,
       codes.get(afterRow.project_id) ?? '',
       afterRow.assignee_id ? (names.get(afterRow.assignee_id) ?? '') : '',
     );
-
-    await this.audit.record({
-      actor: user,
-      action: 'task.update',
-      entityType: 'project_task',
-      entityId: id,
-      beforeData: before as unknown as Record<string, unknown>,
-      afterData: after as unknown as Record<string, unknown>,
-    });
-
-    return after;
   }
 
   async deleteTask(user: AuthUser, id: string): Promise<{ id: string; deleted: true }> {
@@ -391,19 +388,20 @@ export class ProjectTasksService {
       if (!row) {
         throw new AppException(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'Task not found');
       }
+      await this.audit.record(
+        {
+          actor: user,
+          action: 'task.delete',
+          entityType: 'project_task',
+          entityId: id,
+          beforeData: row as unknown as Record<string, unknown>,
+        },
+        client,
+      );
       return row;
     });
 
     await this.redis.bumpReportsVersion('search');
-
-    const before = await this.hydrateTask(deletedRow);
-    await this.audit.record({
-      actor: user,
-      action: 'task.delete',
-      entityType: 'project_task',
-      entityId: id,
-      beforeData: before as unknown as Record<string, unknown>,
-    });
 
     return { id, deleted: true };
   }

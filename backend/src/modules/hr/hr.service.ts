@@ -21,7 +21,7 @@ import {
   assertNonEmptyPatch,
   throwStatusTransitionError,
 } from '../../common/http/errors.js';
-import { NotificationService } from '../../common/infra/notification.service.js';
+import { OutboxService } from '../../common/infra/outbox.service.js';
 import { RedisService } from '../../common/infra/redis.service.js';
 
 interface LeaveRequestRow {
@@ -109,7 +109,7 @@ export class HrService {
     @Inject(DatabaseService) private readonly db: DatabaseService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(RedisService) private readonly redis: RedisService,
-    @Inject(NotificationService) private readonly notifications: NotificationService,
+    @Inject(OutboxService) private readonly outbox: OutboxService,
   ) {}
 
   private async assertNoOverlappingLeave(
@@ -404,7 +404,18 @@ export class HrService {
         await throwStatusTransitionError(client, 'leave_requests', 'Leave request', id, 'draft');
       }
 
-      return toLeaveRequest(row);
+      const beforeLeave = toLeaveRequest(row);
+      await this.audit.record(
+        {
+          actor: user,
+          action: 'leave.delete',
+          entityType: 'leave_request',
+          entityId: id,
+          beforeData: beforeLeave as unknown as Record<string, unknown>,
+        },
+        client,
+      );
+      return beforeLeave;
     });
 
     if (before.status === 'rejected') {
@@ -412,14 +423,6 @@ export class HrService {
     } else {
       await this.redis.bumpReportsVersion('search');
     }
-
-    await this.audit.record({
-      actor: user,
-      action: 'leave.delete',
-      entityType: 'leave_request',
-      entityId: id,
-      beforeData: before as unknown as Record<string, unknown>,
-    });
 
     return { id, deleted: true };
   }
@@ -517,19 +520,21 @@ export class HrService {
       await client.query('SELECT * FROM public.rpc_approve_leave_request($1, $2)', [id, user.id]);
 
       const afterLeave = await this.fetchLeaveById(client, id);
+      await this.audit.record(
+        {
+          actor: user,
+          action: 'leave.approve',
+          entityType: 'leave_request',
+          entityId: id,
+          beforeData: beforeLeave as unknown as Record<string, unknown>,
+          afterData: afterLeave as unknown as Record<string, unknown>,
+        },
+        client,
+      );
       return { before: beforeLeave, after: afterLeave };
     });
 
     await this.redis.bumpReportsVersion('hr', 'search');
-
-    await this.audit.record({
-      actor: user,
-      action: 'leave.approve',
-      entityType: 'leave_request',
-      entityId: id,
-      beforeData: before as unknown as Record<string, unknown>,
-      afterData: after as unknown as Record<string, unknown>,
-    });
 
     return after;
   }
@@ -564,19 +569,21 @@ export class HrService {
       }
 
       const afterLeave = await this.fetchLeaveById(client, id);
+      await this.audit.record(
+        {
+          actor: user,
+          action: 'leave.reject',
+          entityType: 'leave_request',
+          entityId: id,
+          beforeData: beforeLeave as unknown as Record<string, unknown> | null,
+          afterData: afterLeave as unknown as Record<string, unknown>,
+        },
+        client,
+      );
       return { before: beforeLeave, after: afterLeave };
     });
 
     await this.redis.bumpReportsVersion('hr', 'search');
-
-    await this.audit.record({
-      actor: user,
-      action: 'leave.reject',
-      entityType: 'leave_request',
-      entityId: id,
-      beforeData: before as unknown as Record<string, unknown> | null,
-      afterData: after as unknown as Record<string, unknown>,
-    });
 
     return after;
   }
@@ -627,23 +634,27 @@ export class HrService {
         'SELECT public.rpc_lock_payroll_period($1, $2) AS result',
         [id, user.id],
       );
-      return res.rows[0].result;
+      const locked = res.rows[0].result;
+      await this.audit.record(
+        {
+          actor: user,
+          action: 'payroll_period.lock',
+          entityType: 'payroll_period',
+          entityId: id,
+          afterData: locked,
+        },
+        client,
+      );
+      const periodKey = typeof locked.periodKey === 'string' ? locked.periodKey : id;
+      await this.outbox.enqueue(
+        'slack.alert',
+        { text: `[ERP] Payroll period \`${periodKey}\` locked by ${user.email}.` },
+        client,
+      );
+      return locked;
     });
 
     await this.redis.bumpReportsVersion('hr', 'projects', 'finance', 'search');
-
-    await this.audit.record({
-      actor: user,
-      action: 'payroll_period.lock',
-      entityType: 'payroll_period',
-      entityId: id,
-      afterData: result,
-    });
-
-    const periodKey = typeof result.periodKey === 'string' ? result.periodKey : id;
-    void this.notifications.sendSlackAlert(
-      `[ERP] Payroll period \`${periodKey}\` locked by ${user.email}.`,
-    );
 
     return result;
   }

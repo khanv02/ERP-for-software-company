@@ -7,6 +7,8 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import type { ApiError } from '@erp/shared';
+import { logError } from '../observability/logger.js';
+import { getRequestId } from '../observability/request-context.js';
 
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
@@ -14,12 +16,19 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const ctx = host.switchToHttp();
     const res = ctx.getResponse<Response>();
 
+    const requestId = getRequestId();
+
     if (exception instanceof HttpException) {
       const status = exception.getStatus();
       const body = exception.getResponse();
 
       if (isApiErrorBody(body)) {
-        res.status(status).json(body);
+        res.status(status).json({
+          error: {
+            ...body.error,
+            ...(requestId ? { requestId } : {}),
+          },
+        });
         return;
       }
 
@@ -32,17 +41,19 @@ export class AllExceptionsFilter implements ExceptionFilter {
         error: {
           code: statusToCode(status),
           message: Array.isArray(message) ? message.join('; ') : String(message),
+          ...(requestId ? { requestId } : {}),
         },
       };
       res.status(status).json(payload);
       return;
     }
 
-    console.error('Unhandled backend exception:', exception);
+    logError('http.unhandled_exception', { err: exception });
     const payload: ApiError = {
       error: {
         code: 'INTERNAL_SERVER_ERROR',
         message: 'Internal server error',
+        ...(requestId ? { requestId } : {}),
       },
     };
     res.status(HttpStatus.INTERNAL_SERVER_ERROR).json(payload);

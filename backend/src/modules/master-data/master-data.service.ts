@@ -170,18 +170,21 @@ export class MasterDataService {
          RETURNING ${ACCOUNT_COLUMNS}`,
         [input.code, input.name, input.type, input.systemCode, input.isActive],
       );
-      return toAccount(res.rows[0]);
+      const account = toAccount(res.rows[0]);
+      await this.audit.record(
+        {
+          actor: user,
+          action: 'account.create',
+          entityType: 'account',
+          entityId: account.id,
+          afterData: account as unknown as Record<string, unknown>,
+        },
+        client,
+      );
+      return account;
     });
 
     await this.redis.bumpReportsVersion('finance', 'search');
-
-    await this.audit.record({
-      actor: user,
-      action: 'account.create',
-      entityType: 'account',
-      entityId: created.id,
-      afterData: created as unknown as Record<string, unknown>,
-    });
 
     return created;
   }
@@ -238,19 +241,23 @@ export class MasterDataService {
         `UPDATE public.accounts SET ${setSql} WHERE id = $${values.length} RETURNING ${ACCOUNT_COLUMNS}`,
         values,
       );
-      return { before: toAccount(existing), after: toAccount(updatedRes.rows[0]) };
+      const beforeAcc = toAccount(existing);
+      const afterAcc = toAccount(updatedRes.rows[0]);
+      await this.audit.record(
+        {
+          actor: user,
+          action: 'account.update',
+          entityType: 'account',
+          entityId: id,
+          beforeData: beforeAcc as unknown as Record<string, unknown>,
+          afterData: afterAcc as unknown as Record<string, unknown>,
+        },
+        client,
+      );
+      return { before: beforeAcc, after: afterAcc };
     });
 
     await this.redis.bumpReportsVersion('finance', 'search');
-
-    await this.audit.record({
-      actor: user,
-      action: 'account.update',
-      entityType: 'account',
-      entityId: id,
-      beforeData: before as unknown as Record<string, unknown>,
-      afterData: after as unknown as Record<string, unknown>,
-    });
 
     return after;
   }

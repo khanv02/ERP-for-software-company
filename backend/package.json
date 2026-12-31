@@ -7,7 +7,7 @@
     "dev": "tsx watch src/main.ts",
     "build": "tsc",
     "start": "node dist/main.js",
-    "test": "node --test test/common.test.mjs test/redis-tier12.test.mjs test/search-notifications.test.mjs test/tasks.test.mjs",
+    "test": "node --test test/common.test.mjs test/redis-tier12.test.mjs test/search-notifications.test.mjs test/tasks.test.mjs test/system-design.test.mjs",
     "test:integration": "node --test test/integration.test.mjs",
     "typecheck": "tsc --noEmit"
   },

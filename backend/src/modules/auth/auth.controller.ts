@@ -18,6 +18,7 @@ import {
 } from '@erp/shared';
 import type { AuthUser } from '../../common/security/auth.types.js';
 import { AllowInvited, CurrentUser, Public } from '../../common/security/decorators.js';
+import { extractSessionToken } from '../../common/security/token.js';
 import { ZodValidationPipe } from '../../common/http/zod-validation.pipe.js';
 import {
   AuthService,
@@ -51,18 +52,17 @@ export class AuthController {
   @Post('logout')
   @HttpCode(HttpStatus.OK)
   async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    const cookieToken = (req.cookies as Record<string, unknown> | undefined)?.[
-      this.authService.getCookieName()
-    ];
-    const authHeader = req.headers.authorization;
-    const token =
-      typeof cookieToken === 'string' && cookieToken.trim().length > 0
-        ? cookieToken.trim()
-        : typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
-          ? authHeader.slice(7).trim()
-          : null;
-
+    const token = extractSessionToken(req);
     await this.authService.revokeToken(token);
+    res.clearCookie(this.authService.getCookieName(), getClearSessionCookieOptions());
+    return { data: { ok: true } };
+  }
+
+  @AllowInvited()
+  @Post('logout-all')
+  @HttpCode(HttpStatus.OK)
+  async logoutAll(@CurrentUser() user: AuthUser, @Res({ passthrough: true }) res: Response) {
+    await this.authService.logoutAll(user);
     res.clearCookie(this.authService.getCookieName(), getClearSessionCookieOptions());
     return { data: { ok: true } };
   }

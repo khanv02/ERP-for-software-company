@@ -211,30 +211,33 @@ export class TimesheetsService {
         `SELECT ${INVOICE_COLUMNS} FROM public.invoices WHERE id = $1`,
         [summary.invoiceId],
       );
-      return {
+      const genResult = {
         invoice: toInvoice(invRes.rows[0]),
         billedTimesheetCount: Number(summary.billedTimesheetCount),
         billedHours: Number(summary.billedHours),
         billingRateUsd: Number(summary.billingRateUsd),
         totalUsd: Number(summary.totalUsd),
       };
+      await this.audit.record(
+        {
+          actor: user,
+          action: 'project.generate_invoice',
+          entityType: 'invoice',
+          entityId: genResult.invoice.id,
+          afterData: genResult.invoice as unknown as Record<string, unknown>,
+          metadata: {
+            projectId,
+            billedTimesheetCount: genResult.billedTimesheetCount,
+            billedHours: genResult.billedHours,
+            billingRateUsd: genResult.billingRateUsd,
+          },
+        },
+        client,
+      );
+      return genResult;
     });
 
     await this.redis.bumpReportsVersion('projects', 'finance', 'search');
-
-    await this.audit.record({
-      actor: user,
-      action: 'project.generate_invoice',
-      entityType: 'invoice',
-      entityId: result.invoice.id,
-      afterData: result.invoice as unknown as Record<string, unknown>,
-      metadata: {
-        projectId,
-        billedTimesheetCount: result.billedTimesheetCount,
-        billedHours: result.billedHours,
-        billingRateUsd: result.billingRateUsd,
-      },
-    });
 
     return result;
   }
@@ -504,6 +507,16 @@ export class TimesheetsService {
         await throwStatusTransitionError(client, 'timesheets', 'Timesheet', id, 'draft');
       }
 
+      await this.audit.record(
+        {
+          actor: user,
+          action: 'timesheet.delete',
+          entityType: 'timesheet',
+          entityId: id,
+          beforeData: row as unknown as Record<string, unknown>,
+        },
+        client,
+      );
       return row;
     });
 
@@ -512,15 +525,6 @@ export class TimesheetsService {
     } else {
       await this.redis.bumpReportsVersion('search');
     }
-
-    const before = await this.hydrateTimesheet(beforeRow);
-    await this.audit.record({
-      actor: user,
-      action: 'timesheet.delete',
-      entityType: 'timesheet',
-      entityId: id,
-      beforeData: before as unknown as Record<string, unknown>,
-    });
 
     return { id, deleted: true };
   }
@@ -675,6 +679,17 @@ export class TimesheetsService {
       if (res.rows.length === 0) {
         await throwStatusTransitionError(client, 'timesheets', 'Timesheet', id, 'submitted');
       }
+      await this.audit.record(
+        {
+          actor: user,
+          action: decision === 'approved' ? 'timesheet.approve' : 'timesheet.reject',
+          entityType: 'timesheet',
+          entityId: id,
+          beforeData: existing as unknown as Record<string, unknown>,
+          afterData: res.rows[0] as unknown as Record<string, unknown>,
+        },
+        client,
+      );
       return { beforeRow: existing, afterRow: res.rows[0] };
     });
 
@@ -684,26 +699,10 @@ export class TimesheetsService {
       fetchProfileNames(this.db, [beforeRow.employee_id]),
       fetchProjectCodes(this.db, [beforeRow.project_id]),
     ]);
-    const before = toTimesheet(
-      beforeRow,
-      names.get(beforeRow.employee_id) ?? '',
-      codes.get(beforeRow.project_id) ?? '',
-    );
-    const after = toTimesheet(
+    return toTimesheet(
       afterRow,
       names.get(afterRow.employee_id) ?? '',
       codes.get(afterRow.project_id) ?? '',
     );
-
-    await this.audit.record({
-      actor: user,
-      action: decision === 'approved' ? 'timesheet.approve' : 'timesheet.reject',
-      entityType: 'timesheet',
-      entityId: id,
-      beforeData: before as unknown as Record<string, unknown>,
-      afterData: after as unknown as Record<string, unknown>,
-    });
-
-    return after;
   }
 }

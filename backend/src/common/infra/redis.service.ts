@@ -222,6 +222,34 @@ export class RedisService implements OnModuleDestroy {
     }
   }
 
+  /**
+   * Revoke a single JWT session token by its `jti` claim for its remaining lifetime.
+   */
+  async revokeTokenJti(jti: string, ttlSec: number): Promise<void> {
+    const client = await this.ensureConnected();
+    if (!client) return;
+    try {
+      await client.set(
+        `revoked:jti:${jti}`,
+        '1',
+        'EX',
+        Math.max(1, Math.ceil(ttlSec)),
+      );
+    } catch {
+      // Ignore Redis write failure
+    }
+  }
+
+  async isTokenJtiRevoked(jti: string): Promise<boolean> {
+    const client = await this.ensureConnected();
+    if (!client) return false;
+    try {
+      return (await client.exists(`revoked:jti:${jti}`)) > 0;
+    } catch {
+      return false;
+    }
+  }
+
   async ping(): Promise<'up' | 'disabled' | 'down'> {
     if (!this.client) return 'disabled';
     try {
