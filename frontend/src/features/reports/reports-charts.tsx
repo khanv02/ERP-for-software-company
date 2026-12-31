@@ -104,29 +104,33 @@ export function ReportsCharts({ rows = [], isLive = false }: ReportsChartsProps)
 
   useGSAP(
     () => {
+      if (monthlySeries.length === 0 && costSegments.length === 0) return;
       const mm = gsap.matchMedia();
       mm.add('(prefers-reduced-motion: no-preference)', () => {
-        gsap.from('.report-bar', {
-          scaleY: 0,
-          duration: 0.6,
-          stagger: 0.04,
-          ease: 'power3.out',
-          transformOrigin: 'bottom center',
-          clearProps: 'transform',
-        });
-
-        gsap.from('.donut-ring', {
-          rotation: -35,
-          scale: 0.9,
-          opacity: 0,
-          duration: 0.7,
-          ease: 'power3.out',
-          transformOrigin: '50% 50%',
-          clearProps: 'transform,opacity',
-        });
+        if (monthlySeries.length > 0) {
+          gsap.from('.report-bar', {
+            scaleY: 0,
+            duration: 0.6,
+            stagger: 0.04,
+            ease: 'power3.out',
+            transformOrigin: 'bottom center',
+            clearProps: 'transform',
+          });
+        }
+        if (costSegments.length > 0) {
+          gsap.from('.donut-ring', {
+            rotation: -35,
+            scale: 0.9,
+            opacity: 0,
+            duration: 0.7,
+            ease: 'power3.out',
+            transformOrigin: '50% 50%',
+            clearProps: 'transform,opacity',
+          });
+        }
       });
     },
-    { scope: rootRef },
+    { scope: rootRef, dependencies: [monthlySeries.length, costSegments.length] },
   );
 
   let cumulativePct = 0;

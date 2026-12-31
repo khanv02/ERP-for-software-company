@@ -97,12 +97,16 @@ export function TransactionsView() {
   const canWriteInvoices = hasPermission('finance:invoices:write');
   const canWriteJournals = hasPermission('finance:journals:write');
 
-  const dateFormat = new Intl.DateTimeFormat(locale === 'vi' ? 'vi-VN' : 'en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    timeZone: 'UTC',
-  });
+  const dateFormat = useMemo(
+    () =>
+      new Intl.DateTimeFormat(locale === 'vi' ? 'vi-VN' : 'en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'UTC',
+      }),
+    [locale],
+  );
 
   const accountLabelMap = useMemo(
     () => new Map(accounts.map((a) => [a.id, { code: a.code, name: a.nameEn }])),
@@ -159,6 +163,7 @@ export function TransactionsView() {
 
   useGSAP(
     () => {
+      if (!isDevAuth || !paymentRef.current) return;
       const mm = gsap.matchMedia();
       mm.add('(prefers-reduced-motion: no-preference)', () => {
         gsap.from('.corp-card', {

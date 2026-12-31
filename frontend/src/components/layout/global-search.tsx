@@ -8,7 +8,7 @@ import type { GlobalSearchResponse, SearchEntityType, SearchHit } from '@erp/sha
 import { apiFetch } from '@/lib/api-client';
 import { useDevMockStore } from '@/lib/dev-mock-store';
 import { useLanguage } from '@/lib/i18n';
-import { erpKeys } from '@/lib/query-keys';
+import { erpKeys, useLiveQueryGate } from '@/lib/query-keys';
 import { useRole } from '@/lib/role-context';
 import { ERP_SEARCH_NAV_EVENT, type ErpSearchNavDetail } from '@/lib/use-query-search';
 import styles from './app-shell.module.css';
@@ -69,10 +69,11 @@ export function GlobalSearch() {
     };
   }, []);
 
+  const { liveReady } = useLiveQueryGate();
   const liveQuery = useQuery({
     queryKey: erpKeys.search(role, debounced),
     queryFn: () => fetchGlobalSearch(debounced),
-    enabled: !isDevAuth && debounced.length > 0,
+    enabled: liveReady && debounced.length > 0,
     staleTime: 20_000,
   });
 

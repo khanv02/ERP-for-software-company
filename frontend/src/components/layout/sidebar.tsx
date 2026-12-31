@@ -25,7 +25,7 @@ import { type AppRoute } from '@erp/shared';
 import { BrandLogo } from '@/components/ui/brand-logo';
 import { useLanguage } from '@/lib/i18n';
 import { useRole } from '@/lib/role-context';
-import { useRouteLoading } from './route-loading';
+import { useStartNavigation } from './route-loading';
 import styles from './app-shell.module.css';
 
 gsap.registerPlugin(useGSAP);
@@ -56,7 +56,7 @@ export function Sidebar() {
   const pathname = usePathname();
   const { locale, t } = useLanguage();
   const { role, allowedRoutes, defaultRoute, profile, logout } = useRole();
-  const { startNavigation } = useRouteLoading();
+  const startNavigation = useStartNavigation();
   const sidebarRef = useRef<HTMLElement>(null);
 
   const visibleGroups = useMemo<NavGroupDef[]>(() => {

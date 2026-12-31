@@ -52,15 +52,16 @@ export function useRoleMutations(
 ) {
   const { liveMode } = useLiveQueryGate();
   const queryClient = useQueryClient();
-  const { invalidateAuditLogs, invalidateDashboard } = useErpInvalidation();
+  const { invalidateAuditLogs } = useErpInvalidation();
   const { refreshSession } = useRole();
 
   const refresh = useCallback(async () => {
-    await queryClient.invalidateQueries({ queryKey: erpKeys.rolesAll });
-    invalidateAuditLogs();
-    invalidateDashboard();
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: erpKeys.rolesAll }),
+      invalidateAuditLogs(),
+    ]);
     await refreshSession();
-  }, [invalidateAuditLogs, invalidateDashboard, queryClient, refreshSession]);
+  }, [invalidateAuditLogs, queryClient, refreshSession]);
 
   const createRole = useMutation({
     mutationFn: async (input: CreateRoleInput) => {
@@ -142,7 +143,7 @@ export function useProfilesQuery(enabled = true) {
 export function useCreateUserMutation() {
   const { liveMode } = useLiveQueryGate();
   const { setProfiles } = useDevMockStore();
-  const { invalidateResources, invalidateAuditLogs } = useErpInvalidation();
+  const { invalidateWithOptions } = useErpInvalidation();
   const { reportSyncError } = useSyncError();
 
   const { mutateAsync } = useMutation({
@@ -165,8 +166,7 @@ export function useCreateUserMutation() {
           annualLeaveBalance: profile.annualLeaveBalance,
           ...(temporaryPassword ? { temporaryPassword } : {}),
         });
-        await invalidateResources('profiles');
-        invalidateAuditLogs();
+        await invalidateWithOptions(['profiles'], { dashboard: true, audit: true });
         return true;
       }
       setProfiles((prev) => [profile, ...prev]);
@@ -190,15 +190,14 @@ export function useCreateUserMutation() {
 export function useUpdateUserMutation() {
   const { liveMode } = useLiveQueryGate();
   const { setProfiles } = useDevMockStore();
-  const { invalidateResources, invalidateAuditLogs } = useErpInvalidation();
+  const { invalidateWithOptions } = useErpInvalidation();
   const { reportSyncError } = useSyncError();
 
   const { mutateAsync } = useMutation({
     mutationFn: async ({ id, input }: { id: string; input: UpdateUserInput }) => {
       if (liveMode) {
         await updateUserApi(id, input);
-        await invalidateResources('profiles');
-        invalidateAuditLogs();
+        await invalidateWithOptions(['profiles'], { dashboard: true, audit: true });
         return true;
       }
       setProfiles((prev) =>

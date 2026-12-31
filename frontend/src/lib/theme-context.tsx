@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -89,8 +90,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     applyTheme(theme === 'classic-light' ? 'dark-indigo' : 'classic-light');
   }, [applyTheme, theme]);
 
+  const value = useMemo(
+    () => ({ theme, setTheme: applyTheme, toggleTheme }),
+    [applyTheme, theme, toggleTheme],
+  );
+
   return (
-    <ThemeContext.Provider value={{ theme, setTheme: applyTheme, toggleTheme }}>
+    <ThemeContext.Provider value={value}>
       {children}
     </ThemeContext.Provider>
   );

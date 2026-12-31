@@ -30,8 +30,12 @@ export async function middleware(request: NextRequest) {
   const isLoginRoute = pathname === '/login';
   const isSetPasswordRoute = pathname === '/set-password';
 
+  // Strip any spoofed client header before setting the verified SSR session header below.
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.delete('x-erp-me');
+
   if (isHealthRoute) {
-    return NextResponse.next();
+    return NextResponse.next({ request: { headers: requestHeaders } });
   }
 
   // Isolated Dev Sandbox route: strictly unavailable in production builds.
@@ -39,17 +43,19 @@ export async function middleware(request: NextRequest) {
     if (!isDevRuntime) {
       return new NextResponse('Not Found', { status: 404 });
     }
-    return NextResponse.next();
+    return NextResponse.next({ request: { headers: requestHeaders } });
   }
 
   // Isolated Dev Mode session: allowed ONLY during `pnpm dev`, never overlaps Live Auth.
   if (isDevRuntime && request.cookies.get(DEV_MODE_COOKIE)?.value === '1' && !isLoginRoute) {
-    return NextResponse.next();
+    return NextResponse.next({ request: { headers: requestHeaders } });
   }
 
   const sessionToken = request.cookies.get(SESSION_COOKIE)?.value;
   if (!sessionToken) {
-    return isLoginRoute ? NextResponse.next() : redirectTo(request, '/login');
+    return isLoginRoute
+      ? NextResponse.next({ request: { headers: requestHeaders } })
+      : redirectTo(request, '/login');
   }
 
   const internalApiBase =
@@ -130,7 +136,8 @@ export async function middleware(request: NextRequest) {
     return redirectTo(request, getDefaultRouteForPermissions(activePermissions));
   }
 
-  return NextResponse.next();
+  requestHeaders.set('x-erp-me', encodeURIComponent(JSON.stringify(profile)));
+  return NextResponse.next({ request: { headers: requestHeaders } });
 }
 
 export const config = {

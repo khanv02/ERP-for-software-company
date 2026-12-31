@@ -9,7 +9,7 @@ import { useProfilesQuery } from '@/features/admin/queries';
 import { useLeaveRequestsQuery } from '@/features/hr/queries';
 import { useAccountsQuery } from '@/features/master-data/queries';
 import { useProjectsQuery, useTimesheetsQuery } from '@/features/projects/queries';
-import { fetchDashboard } from '@/features/reports/api';
+import { fetchDashboard, fetchNotificationSummary } from '@/features/reports/api';
 import { useInvoicesQuery, useJournalEntriesQuery } from '@/features/transactions/queries';
 import { useCurrency } from '@/lib/currency-context';
 import { useLanguage } from '@/lib/i18n';
@@ -57,11 +57,11 @@ export function DashboardOverview() {
   const canProjects = hasPermission('reports:projects');
   const { data: accounts } = useAccountsQuery(isExecutive && hasPermission('master_data:accounts:read'));
   const { data: journalEntries } = useJournalEntriesQuery(isExecutive && hasPermission('finance:journals:read'));
-  const { data: projects } = useProjectsQuery(isExecutive && (hasPermission('projects:read_all') || hasPermission('projects:manage_all')));
-  const { data: profiles } = useProfilesQuery(isExecutive && hasPermission('hr:profiles:read'));
-  const { data: leaveRequests } = useLeaveRequestsQuery(isExecutive && hasPermission('hr:profiles:read'));
-  const { data: timesheets } = useTimesheetsQuery(isExecutive && (hasPermission('projects:read_all') || hasPermission('projects:manage_all')));
-  const { data: invoices } = useInvoicesQuery(isExecutive && hasPermission('finance:invoices:read'));
+  const { data: projects } = useProjectsQuery(isDevAuth && isExecutive && (hasPermission('projects:read_all') || hasPermission('projects:manage_all')));
+  const { data: profiles } = useProfilesQuery(isDevAuth && isExecutive && hasPermission('hr:profiles:read'));
+  const { data: leaveRequests } = useLeaveRequestsQuery(isDevAuth && isExecutive && hasPermission('hr:profiles:read'));
+  const { data: timesheets } = useTimesheetsQuery(isDevAuth && isExecutive && (hasPermission('projects:read_all') || hasPermission('projects:manage_all')));
+  const { data: invoices } = useInvoicesQuery(isDevAuth && isExecutive && hasPermission('finance:invoices:read'));
   const { currency, setCurrency, formatMoney } = useCurrency();
   const walletRef = useRef<HTMLDivElement>(null);
   const sharesRef = useRef<HTMLUListElement>(null);
@@ -70,6 +70,13 @@ export function DashboardOverview() {
   const { data: liveDashboard } = useQuery({
     queryKey: erpKeys.dashboard(role, authSessionKey),
     queryFn: () => fetchDashboard(),
+    enabled: liveReady && isExecutive,
+  });
+
+  // Shares cache with Topbar (zero extra requests in Live Mode).
+  const { data: liveNotifSummary } = useQuery({
+    queryKey: erpKeys.notificationSummary(role, authSessionKey),
+    queryFn: fetchNotificationSummary,
     enabled: liveReady && isExecutive,
   });
 
@@ -116,9 +123,9 @@ export function DashboardOverview() {
     const pendingTimesheets =
       liveDashboard?.data.pm?.pendingTimesheets ??
       timesheets.filter((ts) => ts.status === 'submitted').length;
-    const submittedInvoices = invoices.filter(
-      (inv) => inv.status === 'submitted',
-    ).length;
+    const submittedInvoices = isDevAuth
+      ? invoices.filter((inv) => inv.status === 'submitted').length
+      : (liveNotifSummary?.data.pendingInvoices ?? 0);
 
     return {
       cashUsd,
@@ -126,7 +133,7 @@ export function DashboardOverview() {
       headcount,
       pendingApprovals: pendingLeaves + pendingTimesheets + submittedInvoices,
     };
-  }, [accounts, invoices, leaveRequests, liveDashboard, profiles, projects, timesheets]);
+  }, [accounts, invoices, isDevAuth, leaveRequests, liveDashboard, liveNotifSummary, profiles, projects, timesheets]);
 
   useGSAP(
     () => {
@@ -171,19 +178,23 @@ export function DashboardOverview() {
     { scope: sharesRef, dependencies: [role] },
   );
 
+  const dateFormat = useMemo(
+    () =>
+      new Intl.DateTimeFormat(locale === 'vi' ? 'vi-VN' : 'en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'UTC',
+      }),
+    [locale],
+  );
+
   // Role-scoped dashboard (V2): hide sensitive Finance Wallet from non-finance roles
   if (!isExecutive) {
     if (canHr) return <HrDashboardView />;
     if (canProjects) return <PmDashboardView />;
     return <HrDashboardView />;
   }
-
-  const dateFormat = new Intl.DateTimeFormat(locale === 'vi' ? 'vi-VN' : 'en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    timeZone: 'UTC',
-  });
 
   const statItems = [
     {

@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useState, type FormEvent } from "react";
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, RotateCcw, Save, Search, UserPlus } from "lucide-react";
 import { ROLES, inviteUserSchema, type UserRole } from "@erp/shared";
 import { Modal } from "@/components/ui/modal";
@@ -19,7 +19,7 @@ import { useDepartmentsQuery } from "@/features/master-data/queries";
 import { useCompanySettings } from "@/lib/company-settings";
 import { useLanguage } from "@/lib/i18n";
 import { paginate } from "@/lib/paginate";
-import { erpKeys } from "@/lib/query-keys";
+import { erpKeys, useLiveQueryGate } from "@/lib/query-keys";
 import { useRole } from "@/lib/role-context";
 import { useServerSearch } from "@/lib/use-query-search";
 
@@ -53,7 +53,8 @@ function formatJson(value: Record<string, unknown> | null): string {
 export function AdminView() {
   const { locale, t } = useLanguage();
   const queryClient = useQueryClient();
-  const { profile: me, me: meAccount, isDevAuth, authLoading, authSessionKey, hasPermission } = useRole();
+  const { profile: me, isDevAuth, authSessionKey, hasPermission } = useRole();
+  const { liveReady } = useLiveQueryGate();
   const canUsers = hasPermission("admin:users");
   const canRoles = hasPermission("admin:roles");
   const canSettings = hasPermission("admin:settings");
@@ -104,12 +105,8 @@ export function AdminView() {
       }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.meta.nextCursor ?? undefined,
-    enabled:
-      tab === "audit" &&
-      !isDevAuth &&
-      !authLoading &&
-      Boolean(meAccount) &&
-      meAccount?.status === "active",
+    enabled: tab === "audit" && liveReady,
+    placeholderData: keepPreviousData,
   });
 
   const auditLogs = useMemo(
@@ -560,7 +557,12 @@ export function AdminView() {
                 type="button"
                 className={styles.secondaryBtn}
                 onClick={() => {
-                  void resetSettings().then((ok) => setSettingsSaved(ok));
+                  void resetSettings().then((ok) => {
+                    setSettingsSaved(ok);
+                    if (ok && !isDevAuth) {
+                      void queryClient.invalidateQueries({ queryKey: erpKeys.auditLogsAll });
+                    }
+                  });
                 }}
               >
                 <RotateCcw size={15} aria-hidden />

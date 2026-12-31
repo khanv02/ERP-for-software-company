@@ -119,6 +119,8 @@ interface RoleContextValue {
   authLoading: boolean;
   authSessionKey: number;
   setDevMode: (enabled: boolean, initialRole?: UserRole) => void;
+  setSessionProfile: (profile: Profile) => void;
+  hydrateInitialMe: (profile: Profile) => void;
   refreshSession: () => Promise<Profile | null>;
   logout: () => Promise<void>;
 }
@@ -162,6 +164,34 @@ export function RoleProvider({ children }: { children: ReactNode }) {
   const [authSessionKey, setAuthSessionKey] = useState(0);
   const lastUserIdRef = useRef<string | null>(null);
   const authReqSeqRef = useRef(0);
+  const hydratedFromSsrRef = useRef(false);
+
+  const setSessionProfile = useCallback(
+    (data: Profile) => {
+      authReqSeqRef.current += 1;
+      const userChanged = lastUserIdRef.current !== null && lastUserIdRef.current !== data.id;
+      lastUserIdRef.current = data.id;
+      setMe(data);
+      setRoleState(data.role);
+      setLiveProfile(toRoleProfile(data));
+      setAuthLoading(false);
+      if (userChanged) {
+        setAuthSessionKey((k) => k + 1);
+        queryClient.clear();
+      }
+    },
+    [queryClient],
+  );
+
+  const hydrateInitialMe = useCallback((data: Profile) => {
+    if (hydratedFromSsrRef.current || lastUserIdRef.current === data.id) return;
+    hydratedFromSsrRef.current = true;
+    lastUserIdRef.current = data.id;
+    setMe(data);
+    setRoleState(data.role);
+    setLiveProfile(toRoleProfile(data));
+    setAuthLoading(false);
+  }, []);
 
   const applyUnauthenticated = useCallback(() => {
     const hadSession = lastUserIdRef.current !== null;
@@ -224,25 +254,11 @@ export function RoleProvider({ children }: { children: ReactNode }) {
     router.refresh();
   }, [devMode, queryClient, router]);
 
-  useEffect(() => {
-    if (!IS_DEV_RUNTIME) {
-      writeDevModeCookie(false);
-      window.localStorage.removeItem(DEV_MODE_KEY);
-      setDevModeState(false);
-      return;
-    }
-    const enabled =
-      hasDevModeCookie() && window.localStorage.getItem(DEV_MODE_KEY) === 'true';
-    setDevModeState(enabled);
-    if (enabled) {
-      setAuthLoading(false);
-    }
-  }, []);
-
   const setDevMode = useCallback(
     (enabled: boolean, initialRole?: UserRole) => {
       if (enabled && !IS_DEV_RUNTIME) return;
       authReqSeqRef.current += 1;
+      hydratedFromSsrRef.current = false;
       writeDevModeCookie(enabled);
       if (enabled) {
         window.localStorage.setItem(DEV_MODE_KEY, 'true');
@@ -273,16 +289,31 @@ export function RoleProvider({ children }: { children: ReactNode }) {
     [queryClient],
   );
 
+  // Single mount bootstrap: avoids firing a wasted /api/v1/me in Dev Mode or on /health.
   useEffect(() => {
-    if (devMode) {
-      if (!IS_DEV_RUNTIME) {
-        setDevModeState(false);
-        return;
-      }
+    if (!IS_DEV_RUNTIME) {
+      writeDevModeCookie(false);
+      window.localStorage.removeItem(DEV_MODE_KEY);
+    } else if (
+      hasDevModeCookie() &&
+      window.localStorage.getItem(DEV_MODE_KEY) === 'true'
+    ) {
+      setDevModeState(true);
       const saved = window.localStorage.getItem(STORAGE_KEY);
       if (isUserRole(saved)) {
         setRoleState(saved);
       }
+      setAuthLoading(false);
+      return;
+    }
+
+    if (hydratedFromSsrRef.current && lastUserIdRef.current !== null) {
+      setAuthLoading(false);
+      return;
+    }
+
+    const pathname = window.location.pathname;
+    if (pathname === '/health' || pathname === '/dev-mode' || pathname.startsWith('/dev-mode/')) {
       setAuthLoading(false);
       return;
     }
@@ -314,7 +345,7 @@ export function RoleProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, [devMode]);
+  }, []);
 
   const setRole = useCallback(
     (next: UserRole) => {
@@ -353,6 +384,8 @@ export function RoleProvider({ children }: { children: ReactNode }) {
       authLoading,
       authSessionKey,
       setDevMode,
+      setSessionProfile,
+      hydrateInitialMe,
       refreshSession,
       logout,
     };
@@ -361,6 +394,7 @@ export function RoleProvider({ children }: { children: ReactNode }) {
     authSessionKey,
     devMode,
     hasPermission,
+    hydrateInitialMe,
     liveProfile,
     logout,
     me,
@@ -369,6 +403,7 @@ export function RoleProvider({ children }: { children: ReactNode }) {
     role,
     setDevMode,
     setRole,
+    setSessionProfile,
   ]);
 
   return <RoleContext.Provider value={value}>{children}</RoleContext.Provider>;

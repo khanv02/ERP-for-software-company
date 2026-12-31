@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -12,13 +13,19 @@ import {
 import { usePathname } from 'next/navigation';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 
-interface RouteLoadingContextValue {
+interface RouteLoadingStateValue {
   isNavigating: boolean;
+}
+
+interface RouteLoadingActionsValue {
   startNavigation: (targetHref: string) => void;
 }
 
-const RouteLoadingContext = createContext<RouteLoadingContextValue>({
+const RouteLoadingStateContext = createContext<RouteLoadingStateValue>({
   isNavigating: false,
+});
+
+const RouteLoadingActionsContext = createContext<RouteLoadingActionsValue>({
   startNavigation: () => {},
 });
 
@@ -26,6 +33,9 @@ const SAFETY_TIMEOUT_MS = 12_000;
 
 export function RouteLoadingProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
+
   const [isNavigating, setIsNavigating] = useState(false);
   const timerRef = useRef<number | null>(null);
 
@@ -51,29 +61,40 @@ export function RouteLoadingProvider({ children }: { children: ReactNode }) {
 
   const startNavigation = useCallback(
     (targetHref: string) => {
-      if (targetHref === pathname) return;
+      if (targetHref === pathnameRef.current) return;
       setIsNavigating(true);
       if (timerRef.current !== null) {
         window.clearTimeout(timerRef.current);
       }
       timerRef.current = window.setTimeout(stopNavigation, SAFETY_TIMEOUT_MS);
     },
-    [pathname, stopNavigation],
+    [stopNavigation],
   );
 
+  const stateValue = useMemo(() => ({ isNavigating }), [isNavigating]);
+  const actionsValue = useMemo(() => ({ startNavigation }), [startNavigation]);
+
   return (
-    <RouteLoadingContext.Provider value={{ isNavigating, startNavigation }}>
-      {children}
-    </RouteLoadingContext.Provider>
+    <RouteLoadingActionsContext.Provider value={actionsValue}>
+      <RouteLoadingStateContext.Provider value={stateValue}>
+        {children}
+      </RouteLoadingStateContext.Provider>
+    </RouteLoadingActionsContext.Provider>
   );
+}
+
+export function useStartNavigation() {
+  return useContext(RouteLoadingActionsContext).startNavigation;
 }
 
 export function useRouteLoading() {
-  return useContext(RouteLoadingContext);
+  const { isNavigating } = useContext(RouteLoadingStateContext);
+  const { startNavigation } = useContext(RouteLoadingActionsContext);
+  return useMemo(() => ({ isNavigating, startNavigation }), [isNavigating, startNavigation]);
 }
 
 export function RouteLoadingOverlay() {
-  const { isNavigating } = useRouteLoading();
+  const { isNavigating } = useContext(RouteLoadingStateContext);
   if (!isNavigating) return null;
   return <LoadingSpinner overlay />;
 }

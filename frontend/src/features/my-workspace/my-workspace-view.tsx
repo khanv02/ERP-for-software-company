@@ -33,7 +33,8 @@ import {
   useUpdateLeaveRequestMutation,
 } from '@/features/hr/queries';
 import { fetchTasks } from '@/features/projects/api';
-import { INITIAL_DEV_TASKS, KanbanBoard } from '@/features/projects/kanban-board';
+import { KanbanBoard } from '@/features/projects/kanban-board';
+import { INITIAL_DEV_TASKS } from '@/features/projects/mock-data';
 import {
   useCreateTimesheetMutation,
   useDeleteTimesheetMutation,
@@ -46,7 +47,7 @@ import { downloadCsv } from '@/lib/csv';
 import { useCurrency } from '@/lib/currency-context';
 import { useLanguage } from '@/lib/i18n';
 import { paginate } from '@/lib/paginate';
-import { erpKeys } from '@/lib/query-keys';
+import { erpKeys, useLiveQueryGate } from '@/lib/query-keys';
 import { useRole } from '@/lib/role-context';
 import { ERP_SEARCH_NAV_EVENT, type ErpSearchNavDetail } from '@/lib/use-query-search';
 import { PayslipsPanel, type PayslipRow } from './payslips-panel';
@@ -103,7 +104,9 @@ export function MyWorkspaceView({ section }: MyWorkspaceViewProps = {}) {
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const { data: profiles } = useProfilesQuery(isDevAuth);
-  const { data: projects } = useProjectsQuery();
+  const { data: projects } = useProjectsQuery(
+    activeTab === 'tasks' || activeTab === 'timesheets' || modal === 'timesheet',
+  );
   const timesheetsQuery = useTimesheetsQuery();
   const leaveRequestsQuery = useLeaveRequestsQuery();
   const { data: payrollPeriods } = usePayrollPeriodsQuery();
@@ -167,8 +170,7 @@ export function MyWorkspaceView({ section }: MyWorkspaceViewProps = {}) {
     };
   }, [role, router, section]);
 
-  const liveTasksEnabled =
-    !isDevAuth && !authLoading && Boolean(me) && me?.status === 'active';
+  const { liveReady: liveTasksEnabled } = useLiveQueryGate();
 
   const tasksQuery = useQuery({
     queryKey: erpKeys.tasks(authSessionKey, '', ''),
