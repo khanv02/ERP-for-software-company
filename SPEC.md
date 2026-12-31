@@ -8,7 +8,7 @@ Build self-hosted Connected Modular Monolith ERP unifying Admin, Master Data, HR
 - TypeScript `strict: true`; `⊥` `any` (use `unknown` + Zod or `@erp/shared` DTOs).
 - Auth: self-hosted `scrypt` password hash + `HttpOnly; SameSite=Lax` JWT cookie (`erp_session`); `⊥` public signup at `/login`; `admin` provisions users.
 - BFF flow: `Browser → Next.js Middleware RBAC → NestJS /api/v1/* (JWT + Redis revocation/profile cache) → PostgreSQL 16 (erp_app NOBYPASSRLS + SET LOCAL app.current_user_id)`. `erp_admin` pool restricted strictly to auth, audit logs & atomic PL/pgSQL RPCs.
-- Redis 7 (`ioredis`): graceful degradation to PostgreSQL on outage; handles JWT revocation, distributed `@nestjs/throttler`, per-email login lockout, `Idempotency-Key` replay, FX cache, and cache-aside reads (`auth:profile`, `company_settings`, versioned RLS-scoped `dashboard`/`reports`/`search`).
+- Redis 7 (`ioredis` + `bullmq`): graceful degradation to PostgreSQL on outage; handles JWT revocation, distributed `@nestjs/throttler`, per-email login lockout, `Idempotency-Key` replay, FX cache, cache-aside reads (`auth:profile`, `company_settings`, versioned RLS-scoped `dashboard`/`reports`/`search`), and Hybrid Outbox → BullMQ relay (`erp-jobs`, `noeviction`).
 - Currency: single base currency `USD` (`NUMERIC(18, 2)`) in DB; FE handles `USD`/`VND`/`EUR` display conversion only.
 - Pagination: keyset/cursor by `(created_at DESC, id DESC)` (`?cursor=<base64url>&limit=<1..100>&q=<opt>`), `⊥` unbounded list queries.
 - Immutability: `locked` records (`timesheets`, `leave_requests`, `payroll_periods`, `journal_entries`) & `audit_logs` `⊥` `UPDATE`/`DELETE` via NestJS guard + DB trigger.
@@ -21,6 +21,7 @@ Build self-hosted Connected Modular Monolith ERP unifying Admin, Master Data, HR
 - `DATABASE_URL` (`erp_app`), `DATABASE_ADMIN_URL` (`erp_admin`), `REDIS_URL`, `JWT_SECRET`, `PORT`, `FRONTEND_URL` ! set for `backend/`.
 - `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_DEMO_LOGIN_ENABLED` ! set for `frontend/`.
 - `?` `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `SLACK_WEBHOOK_URL` (optional outbound invite emails & Slack alerts).
+- `?` `BULLMQ_ENABLED`, `BULLMQ_SCHEDULERS_ENABLED`, `BULLMQ_CONCURRENCY`, `OVERDUE_DIGEST_CRON` (BullMQ relay/scheduler controls).
 
 ### §I.db (`db/migrations/`)
 - `0001_schema.sql`: `users`, `departments`, `profiles`, `accounts`, `projects`, `payroll_periods`, `timesheets`, `leave_requests`, `journal_entries`, `journal_lines`, `invoices`, `company_settings`; views `v_reports_pnl`, `v_reports_department_cost`, `v_dashboard_summary`, `v_project_logged_hours`, `v_reports_project_hours`.
@@ -93,6 +94,7 @@ Build self-hosted Connected Modular Monolith ERP unifying Admin, Master Data, HR
 - `V18`: `∀` HTTP req → `X-Request-Id` propagated via `AsyncLocalStorage` across FE, structured JSON logs, SQL timings, `audit_logs.metadata.requestId` & `ApiError.error.requestId`; PG enforces `lock_timeout (3s) < statement_timeout (10s) < idle_in_tx (15s) < HTTP (20s) < Idempotency TTL (30s)`; `55P03→409`, `57014→504`.
 - `V19`: `∀` `Idempotency-Key` replay → SHA-256 canonical body hash checked via `timingSafeEqual`; payload mismatch → `422 IDEMPOTENCY_PAYLOAD_MISMATCH`.
 - `V20`: `∀` JWT logout → revokes `jti` only; `logout-all`/password/role/status revocation persists `users.sessions_revoked_at` in PG + Redis; `audit_logs` & `outbox_events` co-committed atomically via `SECURITY DEFINER` RPCs (zero plaintext passwords in outbox JSONB).
+- `V21`: `∀` outbox event → relayed to BullMQ (`erp-jobs`, isolated `RedisOptions`, `jobId = outbox-<id>-<attempt>`, priority `1` invites / `5` alerts, `concurrency: 5`, `limiter: 10/s`, PG keeps 5-attempt backoff & DLQ); Redis/BullMQ outage → immediate inline PG fallback (`V15`). Redis runs `noeviction`.
 
 ## §T Tasks
 id|status|task|cites
@@ -107,6 +109,7 @@ T29|x|Migrate FE server state from monolithic `erp-store.tsx` to colocated TanSt
 T30|x|Add PSA Project Billing & Profitability (`0007_psa_project_billing.sql`, `POST /api/v1/projects/:id/generate-invoice`, `GET /api/v1/reports/project-profitability`, billable timesheet checkbox, `BillProjectModal`, Margin cards + CSV export)|V2,V3,V4,V7,V10,V11,V15,V16
 T31|x|Add Dynamic Custom Roles (PBAC): `0008_dynamic_rbac.sql` (`roles`/`permissions`/`role_permissions`, `private.has_permission`, `executive` read-only role), `/api/v1/roles` CRUD with Redis invalidation, `@RequirePermission` across backend, permission-driven middleware/sidebar/views, live Admin Role Builder UI|V1,V2,V3,V10,V15,V17
 T32|x|Lean Production-Ready System Design Hardening: `AsyncLocalStorage` `X-Request-Id` JSON logging, PG timeout hierarchy (`3s/10s/15s`), `LifecycleService` + `/health/{live,ready}` (`503`), SHA-256 payload-bound idempotency, `jti` logout + `users.sessions_revoked_at` fallback, `0011_system_design_hardening.sql` (`outbox_events` + `SECURITY DEFINER` atomic audit/outbox RPCs + `OutboxWorkerService`), API CSP, Redis AOF & `127.0.0.1` Docker port binds|V1,V7,V15,V18,V19,V20
+T33|x|BullMQ Hybrid Outbox Relay & Job Schedulers: `bullmq` (`erp-jobs` queue/worker, isolated `ConnectionOptions`, `concurrency: 5`, `limiter: 10/s`, priority `1/5`), shared `dispatchOutboxEvent`, post-commit coalesced `nudge()`, `FxService` refresh-ahead (8m), daily overdue AR Slack digest (deduped), daily 30-day outbox pruning, Redis `noeviction`|V15,V20,V21
 
 ## §B Bugs
 id|date|cause|fix
