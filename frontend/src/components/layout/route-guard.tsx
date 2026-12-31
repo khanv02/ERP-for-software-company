@@ -2,9 +2,21 @@
 
 import { useEffect, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
+import {
+  canAccessRouteWithPermissions,
+  DEFAULT_ROLE_PERMISSIONS,
+  getDefaultRouteForPermissions,
+  type Profile,
+} from '@erp/shared';
 import { useRole } from '@/lib/role-context';
 
-export function RouteGuard({ children }: { children: ReactNode }) {
+export function RouteGuard({
+  children,
+  initialMe,
+}: {
+  children: ReactNode;
+  initialMe?: Profile | null;
+}) {
   const pathname = usePathname();
   const router = useRouter();
   const { authLoading, canAccess, defaultRoute } = useRole();
@@ -12,15 +24,28 @@ export function RouteGuard({ children }: { children: ReactNode }) {
   const isDevRoute =
     process.env.NODE_ENV !== 'production' &&
     (pathname === '/dev-mode' || pathname.startsWith('/dev-mode/'));
-  const allowed = isDevRoute || canAccess(pathname);
+
+  const ssrPerms = initialMe
+    ? (Array.isArray(initialMe.permissions)
+        ? initialMe.permissions
+        : (DEFAULT_ROLE_PERMISSIONS[initialMe.role] ?? []))
+    : null;
+  const effectiveLoading = authLoading && !ssrPerms;
+  const allowed =
+    isDevRoute ||
+    (authLoading && ssrPerms
+      ? canAccessRouteWithPermissions(ssrPerms, pathname)
+      : canAccess(pathname));
+  const fallbackRoute =
+    authLoading && ssrPerms ? getDefaultRouteForPermissions(ssrPerms) : defaultRoute;
 
   useEffect(() => {
-    if (!isDevRoute && !authLoading && !allowed) {
-      router.replace(defaultRoute);
+    if (!isDevRoute && !effectiveLoading && !allowed) {
+      router.replace(fallbackRoute);
     }
-  }, [allowed, authLoading, defaultRoute, isDevRoute, router]);
+  }, [allowed, effectiveLoading, fallbackRoute, isDevRoute, router]);
 
-  if ((!isDevRoute && authLoading) || !allowed) {
+  if ((!isDevRoute && effectiveLoading) || !allowed) {
     return null;
   }
 

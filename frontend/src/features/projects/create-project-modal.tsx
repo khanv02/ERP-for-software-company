@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { createProjectSchema, type Profile, type Project } from '@erp/shared';
 import { Modal } from '@/components/ui/modal';
 import styles from '@/components/ui/data-page.module.css';
@@ -41,6 +41,12 @@ export function CreateProjectModal({
   const effectivePmId = !canManageAllProjects
     ? defaultPmId
     : selectedPmId || pmCandidates[0]?.id || defaultPmId;
+
+  useEffect(() => {
+    if (open) {
+      setFormError(null);
+    }
+  }, [open]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();

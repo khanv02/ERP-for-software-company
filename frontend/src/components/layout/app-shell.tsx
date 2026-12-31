@@ -36,7 +36,7 @@ export function AppShell({
           <main className={styles.content}>
             <RouteLoadingOverlay />
             <SyncErrorBanner />
-            <RouteGuard>
+            <RouteGuard initialMe={initialMe}>
               <PageTransition>{children}</PageTransition>
             </RouteGuard>
           </main>

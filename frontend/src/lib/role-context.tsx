@@ -281,7 +281,7 @@ export function RoleProvider({ children }: { children: ReactNode }) {
         setAuthLoading(false);
       } else {
         setRoleState('employee');
-        setAuthLoading(true);
+        setAuthLoading(false);
       }
       setAuthSessionKey((k) => k + 1);
       queryClient.clear();
