@@ -83,7 +83,9 @@ export class HealthController {
       res.status(HttpStatus.SERVICE_UNAVAILABLE);
     }
 
-    const outboxStats = isReady && this.outbox ? await this.outbox.getQueueStats() : undefined;
+    const isProd = process.env.NODE_ENV === 'production';
+    const outboxStats =
+      !isProd && isReady && this.outbox ? await this.outbox.getQueueStats() : undefined;
 
     return {
       status,
@@ -93,9 +95,11 @@ export class HealthController {
         postgres,
         redis,
       },
-      ...(typeof this.db.getPoolStats === 'function' ? { pool: this.db.getPoolStats() } : {}),
+      ...(!isProd && typeof this.db.getPoolStats === 'function'
+        ? { pool: this.db.getPoolStats() }
+        : {}),
       ...(outboxStats ? { outbox: outboxStats } : {}),
-      eventLoopLagMs,
+      ...(!isProd ? { eventLoopLagMs } : {}),
     };
   }
 }

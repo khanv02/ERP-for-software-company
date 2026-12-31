@@ -94,14 +94,14 @@ export class IdempotencyInterceptor implements NestInterceptor {
 
     if (lock === 'exists') {
       const record = await this.redis.getJson<IdemRecord>(cacheKey);
+      if (record?.payloadHash && !hashesEqual(record.payloadHash, payloadHash)) {
+        throw new AppException(
+          HttpStatus.UNPROCESSABLE_ENTITY,
+          'IDEMPOTENCY_PAYLOAD_MISMATCH',
+          'Idempotency-Key was already used with a different request payload',
+        );
+      }
       if (record?.state === 'done') {
-        if (record.payloadHash && !hashesEqual(record.payloadHash, payloadHash)) {
-          throw new AppException(
-            HttpStatus.UNPROCESSABLE_ENTITY,
-            'IDEMPOTENCY_PAYLOAD_MISMATCH',
-            'Idempotency-Key was already used with a different request payload',
-          );
-        }
         res.status(record.statusCode);
         res.setHeader('Idempotency-Replayed', 'true');
         return of(record.body);

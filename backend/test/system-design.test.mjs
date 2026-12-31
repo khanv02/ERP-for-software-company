@@ -8,9 +8,11 @@ import {
   computePayloadHash,
   IdempotencyInterceptor,
 } from '../dist/common/http/idempotency.interceptor.js';
+import { parsePositiveIntEnv } from '../dist/common/infra/database.service.js';
 import { OutboxWorkerService } from '../dist/common/infra/outbox-worker.service.js';
-import { computeNextBackoffSec } from '../dist/common/infra/outbox.service.js';
+import { computeNextBackoffSec, OutboxService } from '../dist/common/infra/outbox.service.js';
 import { JwtAuthGuard } from '../dist/common/security/jwt-auth.guard.js';
+import { hashPassword } from '../dist/common/security/password.js';
 import { HealthController } from '../dist/health.controller.js';
 import { AuthService } from '../dist/modules/auth/auth.service.js';
 
@@ -113,7 +115,7 @@ test('IdempotencyInterceptor replays matching payload, rejects mismatch (422), a
     (err) => err.getStatus?.() === HttpStatus.UNPROCESSABLE_ENTITY && err.code === 'IDEMPOTENCY_PAYLOAD_MISMATCH',
   );
 
-  // In-progress lock -> 409
+  // In-progress lock with matching body -> 409
   const reqBusy = {
     ...req1,
     headers: { 'idempotency-key': 'idem-busy' },
@@ -123,6 +125,16 @@ test('IdempotencyInterceptor replays matching payload, rejects mismatch (422), a
   await assert.rejects(
     () => interceptor.intercept(makeContext(reqBusy, makeRes()), { handle: () => of({}) }),
     (err) => err.getStatus?.() === HttpStatus.CONFLICT && err.code === 'IDEMPOTENCY_IN_PROGRESS',
+  );
+
+  // In-progress lock with mismatched body -> fail fast 422
+  const reqBusyMismatch = {
+    ...reqBusy,
+    body: { amount: 999, note: 'different' },
+  };
+  await assert.rejects(
+    () => interceptor.intercept(makeContext(reqBusyMismatch, makeRes()), { handle: () => of({}) }),
+    (err) => err.getStatus?.() === HttpStatus.UNPROCESSABLE_ENTITY && err.code === 'IDEMPOTENCY_PAYLOAD_MISMATCH',
   );
 });
 
@@ -338,6 +350,171 @@ test('Outbox backoff and worker dispatch transitions handle delivered, unconfigu
     ['dead_letter', 'evt-4', 1, 'HTTP 400'],
     ['dead_letter', 'evt-5', 5, 'HTTP 502'],
   ]);
+});
+
+test('parsePositiveIntEnv falls back cleanly on missing, empty, or non-numeric values', () => {
+  assert.equal(parsePositiveIntEnv(undefined, 3000, 500), 3000);
+  assert.equal(parsePositiveIntEnv('', 3000, 500), 3000);
+  assert.equal(parsePositiveIntEnv('   ', 20, 1), 20);
+  assert.equal(parsePositiveIntEnv('abc', 3000, 500), 3000);
+  assert.equal(parsePositiveIntEnv('NaN', 20, 1), 20);
+  assert.equal(parsePositiveIntEnv('100', 3000, 500), 500);
+  assert.equal(parsePositiveIntEnv('2500.9', 3000, 500), 2500);
+});
+
+test('AuthService.logoutAll persists sessions_revoked_at, audits in-tx, and invalidates Redis', async () => {
+  const revokedMs = 1_750_000_000_000;
+  const sqlCalls = [];
+  const auditCalls = [];
+  const redisCalls = [];
+
+  const db = {
+    async withAdminTransaction(fn) {
+      return fn({
+        async query(sql, params) {
+          sqlCalls.push({ sql, params });
+          return { rows: [{ revoked_ms: String(revokedMs) }] };
+        },
+      });
+    },
+  };
+  const redis = {
+    async revokeUserSessions(userId, ms) {
+      redisCalls.push(['revokeUserSessions', userId, ms]);
+    },
+    async invalidateAuthProfile(userId) {
+      redisCalls.push(['invalidateAuthProfile', userId]);
+    },
+  };
+  const audit = {
+    async record(entry, client) {
+      auditCalls.push({ entry, inTx: Boolean(client) });
+    },
+  };
+
+  const authService = new AuthService(db, redis, audit);
+  await authService.logoutAll({
+    id: USER_A,
+    email: 'a@acme.dev',
+    role: 'employee',
+    status: 'active',
+    permissions: [],
+  });
+
+  assert.equal(sqlCalls.length, 1);
+  assert.match(sqlCalls[0].sql, /sessions_revoked_at\s*=\s*now\(\)/);
+  assert.equal(auditCalls.length, 1);
+  assert.equal(auditCalls[0].inTx, true);
+  assert.equal(auditCalls[0].entry.action, 'auth.logout_all');
+  assert.deepEqual(redisCalls, [
+    ['revokeUserSessions', USER_A, revokedMs],
+    ['invalidateAuthProfile', USER_A],
+  ]);
+});
+
+test('AuthService.login clamps iatMs strictly above DB sessions_revoked_at under clock skew', async () => {
+  const prevSecret = process.env.JWT_SECRET;
+  process.env.JWT_SECRET = TEST_SECRET;
+  try {
+    const futureRevokedMs = Date.now() + 60_000;
+    const passwordHash = await hashPassword('Password123!');
+    const db = {
+      async adminQuery() {
+        return {
+          rows: [
+            {
+              id: USER_A,
+              password_hash: passwordHash,
+              user_is_active: true,
+              sessions_revoked_at_ms: String(futureRevokedMs),
+              full_name: 'Alice',
+              email: 'a@acme.dev',
+              role: 'employee',
+              permissions: ['workspace:read'],
+              department_id: null,
+              position: 'Engineer',
+              contract_type: 'full_time',
+              annual_leave_balance: 12,
+              hourly_rate_usd: 50,
+              status: 'active',
+            },
+          ],
+        };
+      },
+    };
+    const redis = {
+      async getString() { return null; },
+      async del() {},
+    };
+    const audit = { async record() {} };
+
+    const authService = new AuthService(db, redis, audit);
+    const { token } = await authService.login({ email: 'a@acme.dev', password: 'Password123!' });
+    const decoded = jwt.verify(token, TEST_SECRET, { algorithms: ['HS256'] });
+    assert.ok(typeof decoded !== 'string' && decoded.iatMs >= futureRevokedMs + 1);
+  } finally {
+    if (prevSecret === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = prevSecret;
+  }
+});
+
+test('OutboxService.claimBatch quarantines exhausted stale leases and increments reclaimed attempts', async () => {
+  const sqlCalls = [];
+  const db = {
+    async withAdminTransaction(fn) {
+      return fn({
+        async query(sql, params) {
+          sqlCalls.push({ sql, params });
+          return { rows: [] };
+        },
+      });
+    },
+  };
+  const outbox = new OutboxService(db);
+  await outbox.claimBatch(10);
+
+  assert.equal(sqlCalls.length, 2);
+  assert.match(sqlCalls[0].sql, /SET status = 'dead_letter'/);
+  assert.match(sqlCalls[0].sql, /attempt_count \+ 1 >= max_attempts/);
+  assert.match(sqlCalls[1].sql, /CASE WHEN o\.status = 'processing' THEN o\.attempt_count \+ 1/);
+  assert.match(sqlCalls[1].sql, /attempt_count \+ 1 < max_attempts/);
+});
+
+test('HealthController hides internal pool/outbox/eventLoopLagMs telemetry in production', async () => {
+  const prevEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production';
+  let statsCalled = false;
+  try {
+    const db = {
+      async adminQuery() { return { rows: [] }; },
+      getPoolStats: () => ({ app: { total: 2, idle: 2, waiting: 0 }, admin: { total: 1, idle: 1, waiting: 0 } }),
+    };
+    const redis = { ping: async () => 'up' };
+    const lifecycle = {
+      isDraining: () => false,
+      getState: () => 'ready',
+      getUptimeSec: () => 10,
+      getEventLoopLagMs: () => 2.1,
+    };
+    const outbox = {
+      async getQueueStats() {
+        statsCalled = true;
+        return { pending: 3, processing: 0, deadLetter: 1 };
+      },
+    };
+    const controller = new HealthController(db, redis, lifecycle, outbox);
+    const res = makeRes();
+    const body = await controller.ready(res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(body.status, 'ok');
+    assert.equal('pool' in body, false);
+    assert.equal('outbox' in body, false);
+    assert.equal('eventLoopLagMs' in body, false);
+    assert.equal(statsCalled, false);
+  } finally {
+    if (prevEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevEnv;
+  }
 });
 
 test('handlePgError maps lock_timeout (55P03) and statement_timeout (57014)', () => {

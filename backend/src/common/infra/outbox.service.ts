@@ -65,18 +65,34 @@ export class OutboxService {
   async claimBatch(limit = 10): Promise<OutboxEventRow[]> {
     const safeLimit = Math.max(1, Math.min(50, Math.floor(limit)));
     return this.db.withAdminTransaction(async (client) => {
+      // Quarantine stale processing leases that would exceed max_attempts on reclaim
+      await client.query(
+        `UPDATE public.outbox_events
+         SET status = 'dead_letter',
+             attempt_count = max_attempts,
+             locked_at = NULL,
+             last_error = coalesce(last_error, 'Worker lease expired after max attempts'),
+             updated_at = now()
+         WHERE status = 'processing'
+           AND locked_at < now() - interval '60 seconds'
+           AND attempt_count + 1 >= max_attempts`,
+      );
+
       const res = await client.query<OutboxEventRow>(
         `WITH claimed AS (
            SELECT id
            FROM public.outbox_events
            WHERE (status = 'pending' AND next_attempt_at <= now())
-              OR (status = 'processing' AND locked_at < now() - interval '60 seconds')
+              OR (status = 'processing'
+                  AND locked_at < now() - interval '60 seconds'
+                  AND attempt_count + 1 < max_attempts)
            ORDER BY next_attempt_at ASC, id ASC
            LIMIT $1
            FOR UPDATE SKIP LOCKED
          )
          UPDATE public.outbox_events o
          SET status = 'processing',
+             attempt_count = CASE WHEN o.status = 'processing' THEN o.attempt_count + 1 ELSE o.attempt_count END,
              locked_at = now(),
              updated_at = now()
          FROM claimed
@@ -86,6 +102,17 @@ export class OutboxService {
       );
       return res.rows;
     });
+  }
+
+  async pruneDelivered(retentionDays = 30): Promise<number> {
+    const safeDays = Math.max(1, Math.floor(retentionDays));
+    const res = await this.db.adminQuery(
+      `DELETE FROM public.outbox_events
+       WHERE status = 'delivered'
+         AND delivered_at < now() - ($1 * interval '1 day')`,
+      [safeDays],
+    );
+    return res.rowCount ?? 0;
   }
 
   async markDelivered(id: string, note?: string): Promise<void> {

@@ -55,6 +55,7 @@ interface AuthLookupRow {
   annual_leave_balance: string | number;
   hourly_rate_usd: string | number;
   status: Profile['status'];
+  sessions_revoked_at_ms?: number | string | null;
 }
 
 function toProfile(row: AuthLookupRow): Profile {
@@ -183,6 +184,7 @@ export class AuthService {
          u.id,
          u.password_hash,
          u.is_active AS user_is_active,
+         floor(extract(epoch from u.sessions_revoked_at) * 1000)::bigint AS sessions_revoked_at_ms,
          p.full_name,
          p.email,
          p.role,
@@ -199,7 +201,7 @@ export class AuthService {
        LEFT JOIN public.roles r ON r.slug = p.role
        LEFT JOIN public.role_permissions rp ON rp.role_slug = p.role
        WHERE lower(u.email) = $1
-       GROUP BY u.id, u.password_hash, u.is_active, p.full_name, p.email, p.role, r.name,
+       GROUP BY u.id, u.password_hash, u.is_active, u.sessions_revoked_at, p.full_name, p.email, p.role, r.name,
                 p.department_id, p.position, p.contract_type, p.annual_leave_balance, p.hourly_rate_usd, p.status
        LIMIT 1`,
       [email],
@@ -225,7 +227,15 @@ export class AuthService {
 
     const user = toProfile(row);
     await this.redis.del(failKey);
-    const token = this.signSessionToken(user);
+    const revokedMs =
+      row.sessions_revoked_at_ms !== null && row.sessions_revoked_at_ms !== undefined
+        ? Number(row.sessions_revoked_at_ms)
+        : 0;
+    const iatMs =
+      Number.isFinite(revokedMs) && revokedMs > 0
+        ? Math.max(Date.now(), revokedMs + 1)
+        : Date.now();
+    const token = this.signSessionToken(user, iatMs);
     await this.audit.record({
       actor: { id: user.id, email: user.email, role: user.role },
       action: 'auth.login',

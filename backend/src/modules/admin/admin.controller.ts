@@ -66,7 +66,7 @@ export class UsersController {
     @CurrentUser() user: AuthUser,
     @Body(new ZodValidationPipe(inviteUserSchema)) body: InviteUserInput,
   ) {
-    const { user: created, temporaryPassword } = await this.adminService.inviteUserWithMeta(
+    const { user: created, temporaryPassword } = await this.adminService.inviteUser(
       user,
       body,
     );

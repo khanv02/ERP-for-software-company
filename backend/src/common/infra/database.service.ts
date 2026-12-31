@@ -20,6 +20,18 @@ export function normalizePgTimestamptz(raw: string): string {
   return iso;
 }
 
+export function parsePositiveIntEnv(
+  raw: string | undefined,
+  fallback: number,
+  min: number,
+): number {
+  const trimmed = raw?.trim();
+  if (!trimmed) return fallback;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.max(min, Math.floor(parsed));
+}
+
 // Keep `date` (OID 1082) as exact YYYY-MM-DD strings without local timezone shift
 types.setTypeParser(1082, (val: string) => val);
 // Keep `timestamptz` (OID 1184) as exact microsecond-precision ISO-8601 strings for keyset pagination
@@ -41,14 +53,14 @@ export class DatabaseService implements OnModuleDestroy {
       throw new Error('Missing DATABASE_ADMIN_URL environment variable');
     }
 
-    const lockTimeoutMs = Math.max(500, Number(process.env.PG_LOCK_TIMEOUT_MS ?? 3_000));
-    const statementTimeoutMs = Math.max(1_000, Number(process.env.PG_STATEMENT_TIMEOUT_MS ?? 10_000));
-    const idleInTxTimeoutMs = Math.max(1_000, Number(process.env.PG_IDLE_IN_TX_TIMEOUT_MS ?? 15_000));
+    const lockTimeoutMs = parsePositiveIntEnv(process.env.PG_LOCK_TIMEOUT_MS, 3_000, 500);
+    const statementTimeoutMs = parsePositiveIntEnv(process.env.PG_STATEMENT_TIMEOUT_MS, 10_000, 1_000);
+    const idleInTxTimeoutMs = parsePositiveIntEnv(process.env.PG_IDLE_IN_TX_TIMEOUT_MS, 15_000, 1_000);
     const pgOptions = `-c timezone=UTC -c lock_timeout=${lockTimeoutMs} -c statement_timeout=${statementTimeoutMs} -c idle_in_transaction_session_timeout=${idleInTxTimeoutMs}`;
 
     this.appPool = new Pool({
       connectionString: appUrl,
-      max: Number(process.env.PG_POOL_MAX ?? 20),
+      max: parsePositiveIntEnv(process.env.PG_POOL_MAX, 20, 1),
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 5_000,
       options: pgOptions,
@@ -56,7 +68,7 @@ export class DatabaseService implements OnModuleDestroy {
 
     this.adminPool = new Pool({
       connectionString: adminUrl,
-      max: Number(process.env.PG_ADMIN_POOL_MAX ?? 10),
+      max: parsePositiveIntEnv(process.env.PG_ADMIN_POOL_MAX, 10, 1),
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 5_000,
       options: pgOptions,

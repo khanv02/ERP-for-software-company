@@ -3,7 +3,10 @@ import test from 'node:test';
 import jwt from 'jsonwebtoken';
 import { lastValueFrom, of, throwError } from 'rxjs';
 import { AppException } from '../dist/common/http/errors.js';
-import { IdempotencyInterceptor } from '../dist/common/http/idempotency.interceptor.js';
+import {
+  computePayloadHash,
+  IdempotencyInterceptor,
+} from '../dist/common/http/idempotency.interceptor.js';
 import { JwtAuthGuard } from '../dist/common/security/jwt-auth.guard.js';
 import { hashPassword } from '../dist/common/security/password.js';
 import {
@@ -251,6 +254,7 @@ test('IdempotencyInterceptor acquires lock, stores response + statusCode, and re
     state: 'done',
     statusCode: 201,
     body: { data: { id: 'inv-42' } },
+    payloadHash: computePayloadHash(undefined),
   });
 
   // Replay request: handler must NOT execute again, statusCode=201 + header set

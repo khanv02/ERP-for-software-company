@@ -6,8 +6,11 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { logError, logInfo, logWarn } from '../observability/logger.js';
+import { parsePositiveIntEnv } from './database.service.js';
 import { type DeliveryResult, NotificationService } from './notification.service.js';
 import { type OutboxEventRow, OutboxService } from './outbox.service.js';
+
+const PRUNE_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
 
 @Injectable()
 export class OutboxWorkerService
@@ -16,6 +19,7 @@ export class OutboxWorkerService
   private timer: NodeJS.Timeout | null = null;
   private stopping = false;
   private activeBatch: Promise<number> | null = null;
+  private lastPruneMs = 0;
 
   constructor(
     @Inject(OutboxService) private readonly outbox: OutboxService,
@@ -28,10 +32,10 @@ export class OutboxWorkerService
       return;
     }
 
-    const intervalMs = Math.max(500, Number(process.env.OUTBOX_POLL_INTERVAL_MS ?? 3_000));
+    const intervalMs = parsePositiveIntEnv(process.env.OUTBOX_POLL_INTERVAL_MS, 3_000, 500);
     this.timer = setInterval(() => {
       if (this.stopping || this.activeBatch) return;
-      this.activeBatch = this.processOnce()
+      this.activeBatch = this.tick()
         .catch((err) => {
           logError('outbox.poll_failed', { err });
           return 0;
@@ -61,6 +65,25 @@ export class OutboxWorkerService
       clearInterval(this.timer);
       this.timer = null;
     }
+  }
+
+  private async tick(): Promise<number> {
+    const processed = await this.processOnce();
+    const now = Date.now();
+    if (!this.stopping && now - this.lastPruneMs >= PRUNE_INTERVAL_MS) {
+      this.lastPruneMs = now;
+      if (typeof this.outbox.pruneDelivered === 'function') {
+        try {
+          const pruned = await this.outbox.pruneDelivered(30);
+          if (pruned > 0) {
+            logInfo('outbox.pruned_delivered', { pruned });
+          }
+        } catch (err) {
+          logWarn('outbox.prune_failed', { err });
+        }
+      }
+    }
+    return processed;
   }
 
   async processOnce(limit = 10): Promise<number> {

@@ -248,12 +248,7 @@ export class AdminService {
     });
   }
 
-  async inviteUser(actor: AuthUser, input: InviteUserInput): Promise<Profile> {
-    const { user } = await this.inviteUserWithMeta(actor, input);
-    return user;
-  }
-
-  async inviteUserWithMeta(
+  async inviteUser(
     actor: AuthUser,
     input: InviteUserInput,
   ): Promise<{ user: Profile; temporaryPassword?: string }> {
